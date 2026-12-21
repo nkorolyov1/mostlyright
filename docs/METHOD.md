@@ -325,6 +325,9 @@ Such results are shown with their counts and marked as incomplete.
 - The list of what is new, on the page and in its feed, is made from the
   logs: the results are computed again as they stood at the end of each day
   (UTC), and the differences from one day to the next are listed.
+- Each question of the day keeps a page at an address made of its
+  identifier, which never changes. The page is written again as new replies
+  come in, and it is never removed.
 
 ## 7. Versions
 
@@ -340,6 +343,9 @@ Method 0.2 (21 December 2026): the parts of text of a reply are joined as
 they are. Method 0.1 put a line break between them, and on the first day of
 real runs this cut an answer line in two: a correct answer of Gemini 3.5
 Flash-Lite was read as unreadable. No run of method 0.1 is used.
+
+The page Method of the guide lists the versions in use and every change of
+the method and the pages, dated, from `src/knownanswer/changes.toml`.
 
 A report compares only runs with the same edition digest, prompt version,
 method version and decline option. It uses only logs of the wrong-suggestion

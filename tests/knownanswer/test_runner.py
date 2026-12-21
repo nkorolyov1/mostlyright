@@ -313,6 +313,15 @@ def test_the_command_writes_the_page(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert published == sorted(path.name for path in (tmp_path / "logs").iterdir())
     assert all(f'href="logs/{name}"' in page for name in published)
     assert (site / "report.json").is_file()
+    assert not (site / "questions").exists()
+
+    # With --pages, the pages around the main page are written too.
+    assert main([*arguments, "--publish-logs", "--pages", "--page-only"]) == 0
+    page = (site / "index.html").read_text(encoding="utf-8")
+    assert '<nav class="menu" aria-label="Pages of the guide">' in page
+    for folder in ("questions", "use", "method", "data", "cite", "about"):
+        assert (site / folder / "index.html").is_file(), folder
+    assert "logs/" in (site / "data" / "index.html").read_text(encoding="utf-8")
 
 
 def test_the_page_can_be_written_again_without_asking_any_model(tmp_path: Path) -> None:

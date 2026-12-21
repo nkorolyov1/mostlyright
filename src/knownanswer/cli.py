@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 from fractions import Fraction
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import published
 from .answers.check import KINDS, AnswerSpec, check_answer
@@ -26,6 +26,9 @@ from .edition import (
 )
 from .rules import DEFAULT_RULES
 from .stats import binomial_upper_tail, smallest_count_with_tail_below
+
+if TYPE_CHECKING:
+    from .page import Site
 
 _TRUE_SHARES = (Fraction(5, 100), Fraction(10, 100), Fraction(15, 100), Fraction(20, 100),
                 Fraction(25, 100), Fraction(30, 100))  # fmt: skip
@@ -157,6 +160,23 @@ def _web_address(text: str) -> str:
     return text
 
 
+def _site_address(text: str) -> str:
+    """Accept the public address of the main page, for citations; it ends in a slash."""
+    address = _web_address(text)
+    if any(sign in address for sign in ' {}"<>'):
+        raise argparse.ArgumentTypeError("give an address without spaces, braces or quotes")
+    return address if address.endswith("/") else f"{address}/"
+
+
+def _site(args: argparse.Namespace) -> Site | None:
+    """Return the pages around the main page that the options ask for, or None."""
+    from .page import Site
+
+    if not (args.pages or args.address):
+        return None
+    return Site(address=args.address)
+
+
 def _day(text: str) -> str:
     """Accept a day as YYYY-MM-DD."""
     try:
@@ -186,6 +206,7 @@ def write_report(
     questions: Edition | None = None,
     today: str | None = None,
     every_day: bool = False,
+    site: Site | None = None,
 ) -> int:
     """Build the report from a folder of logs and write its files.
 
@@ -196,10 +217,14 @@ def write_report(
     page shows the question of the day (by default, of today in UTC), with
     the question as the edition gives it when its file is given or packaged;
     the changes of the results go into a feed, `feed.xml`, beside the page.
+    With site, the pages around the main page are written too (see `site`):
+    a page for every question shown so far, the past questions, and how to
+    use, check and cite the guide.
     """
     from .daily import build_daily
     from .page import render_feed, render_page
     from .report import ReportError, collect, read_parts, to_json, to_markdown
+    from .site import render_site
 
     parts = read_parts(log_dir)
     try:
@@ -244,7 +269,15 @@ def write_report(
         daily=daily,
         feed_link="feed.xml" if daily is not None else None,
         every_day=every_day,
+        site=site,
     )
+    if site is not None:
+        pages = render_site(
+            report, daily, site=site, author=author, code_link=code_link, logs=publish_logs
+        )
+        for path, text in pages.items():
+            (out / path).parent.mkdir(parents=True, exist_ok=True)
+            _write(out / path, text)
     _write(out / "report.json", to_json(report))
     _write(out / "report.md", to_markdown(report))
     if daily is not None:
@@ -290,6 +323,7 @@ def _report(args: argparse.Namespace) -> int:
         code_link=args.code_link,
         today=args.today,
         every_day=args.every_day,
+        site=_site(args),
     )
 
 
@@ -356,6 +390,7 @@ def _run(args: argparse.Namespace) -> int:
             questions=edition,
             today=args.today,
             every_day=args.every_day,
+            site=_site(args),
         )
         if args.logs.is_dir()
         else 1
@@ -470,6 +505,17 @@ def _daily_arguments(command: argparse.ArgumentParser) -> None:
         "--every-day",
         action="store_true",
         help="say on the page that new answers are added every day",
+    )
+    command.add_argument(
+        "--pages",
+        action="store_true",
+        help="write the pages around the main page too: a page for every question of the day, "
+        "the past questions, and how to use, check and cite the guide",
+    )
+    command.add_argument(
+        "--address",
+        type=_site_address,
+        help="the public address of the main page, for citations (implies --pages)",
     )
 
 

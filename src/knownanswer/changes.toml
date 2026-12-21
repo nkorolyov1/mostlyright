@@ -1,0 +1,30 @@
+# What changed in the guide, the newest first: its method and its pages.
+#
+# The page "Method" lists these changes under Versions, beside the versions in
+# use, which the program reads from the logs.  Each change has a day (UTC), the
+# part it changes (method or pages), the new version for the method, and one
+# paragraph.  tests/knownanswer/test_site.py checks that the newest change of
+# the method names the version that the program uses.
+
+[[change]]
+date = 2026-12-21
+part = "pages"
+text = """Every question of the day keeps a page of its own, at an address that does not \
+change, and the past questions are listed in an archive. Pages on how to use the guide, its \
+method, its data and how to cite it, with a citation on the main page and on the page of \
+every question."""
+
+[[change]]
+date = 2026-12-21
+part = "pages"
+text = """A question of the day, chosen from the questions that a model answered wrongly, \
+with every model's reply to it; a list of what is new, day by day; and the same list as a \
+feed."""
+
+[[change]]
+date = 2026-12-21
+part = "method"
+version = "0.2"
+text = """The parts of text of a reply are joined as they are. Method 0.1 put a line break \
+between them, and on the first day of real runs this cut an answer line in two, so that a \
+correct answer was read as unreadable. No run of method 0.1 is used."""

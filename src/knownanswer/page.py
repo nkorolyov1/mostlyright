@@ -2,7 +2,8 @@
 
 The page loads nothing from elsewhere: no script, font or image.  Its only
 links to other sites are the pages that name the chat apps of a model, and
-they send no referrer.  Every text
+they send no referrer; with the pages around it (see `site`), a menu links
+them, and a citation names the public address when it is given.  Every text
 that comes from a log (a model name, a file name) is escaped before it is
 written, and the small script that shows details on hover writes them with
 ``textContent``.
@@ -21,8 +22,10 @@ only with the sign of the leading group, each beside its word.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from html import escape
 from math import ceil
@@ -32,7 +35,7 @@ from urllib.parse import quote
 from .daily import TOPICS, Daily, DailyQuestion, Event, Reply
 from .edition import made_from_question_file
 from .mathml import Unknown, latex_to_mathml, text_with_math
-from .naming import NAME
+from .naming import NAME, TITLE
 from .report import (
     INDEPENDENCE_NOTE,
     REPLIES_NOTE,
@@ -364,7 +367,42 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
   .news li{grid-template-columns:1fr}
   .exercise{font-size:1.0625rem;padding:1rem}
 }
-@media print{#tip{display:none}.guide main{max-width:none}}
+.band .top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;
+  gap:.5rem 2rem;margin:0 0 2.5rem}
+.guide .top .brand{margin:0}
+.guide .brand a{text-decoration:none}
+.guide .brand a:hover{text-decoration:underline}
+.menu ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;
+  font:.9375rem/1.6 var(--sans)}
+.guide .menu li{max-width:none}
+.menu a{color:var(--ink-2);text-decoration:none}
+.menu a:hover{color:var(--ink);text-decoration:underline}
+.menu a[aria-current]{color:var(--ink);font-weight:600;text-decoration:underline;
+  text-decoration-thickness:2px;text-underline-offset:.35em}
+.guide .today-links{font:.875rem/1.5 var(--sans);margin:.375rem 0 0}
+.question{margin-top:2.5rem}
+.cite{margin:3.5rem 0 0;max-width:46rem}
+.guide .cite h2{margin:0 0 .5rem}
+.guide .cite-words,.facts dd{overflow-wrap:anywhere}
+.bibtex{border-top:1px solid var(--hairline);margin:.75rem 0 0;max-width:46rem}
+.bibtex>summary{font:.9375rem/1.4 var(--sans);padding:.6rem 0}
+.guide .cite-more{font:.875rem/1.5 var(--sans);margin:.75rem 0 0}
+.cite-other{display:block;font:.875rem/1.5 var(--sans);margin:.375rem 0 0}
+.dated{list-style:none;padding:0;margin:.75rem 0 0;max-width:46rem}
+.dated li{display:grid;grid-template-columns:9.5rem minmax(0,1fr);column-gap:1rem;
+  padding:.6rem 0;border-top:1px solid var(--hairline);max-width:none}
+.dated li:last-child{border-bottom:1px solid var(--hairline)}
+.dated time{font:600 .875rem/1.75 var(--sans);color:var(--ink-2);white-space:nowrap}
+.qid{display:block;font:.8125rem/1.45 var(--sans);color:var(--ink-2);overflow-wrap:anywhere}
+.guide code.digest{overflow-wrap:anywhere}
+.guide .versions td.text{max-width:30rem}
+.guide .versions code{overflow-wrap:anywhere}
+.files dt{font-weight:400}
+@media (max-width:40rem){
+  .band .top{margin-bottom:1.75rem}
+  .dated li{grid-template-columns:1fr}
+}
+@media print{#tip{display:none}.guide main{max-width:none}.menu{display:none}}
 """
 
 _SCRIPT = """
@@ -478,11 +516,157 @@ def _plural(count: int, word: str) -> str:
     return f"{count:,} {word}" if count == 1 else f"{count:,} {word}s"
 
 
-def _band(inner: str) -> str:
-    """Return the top of the page, under the name, on the squared paper of an exercise book."""
+def band(inner: str, *, menu: str = "", home: str | None = None) -> str:
+    """Return the top of the page, under the name, on the squared paper of an exercise book.
+
+    With a menu, the name and the menu share the first line; with home, the
+    name links to the main page.
+    """
+    brand = f'<a href="{escape(home, quote=True)}">{NAME}</a>' if home else NAME
+    if not menu:
+        return (
+            f'<header class="band"><div class="wrap"><p class="brand">{brand}</p>{inner}'
+            "</div></header>"
+        )
     return (
-        f'<header class="band"><div class="wrap"><p class="brand">{NAME}</p>{inner}</div></header>'
+        f'<header class="band"><div class="wrap"><div class="top"><p class="brand">{brand}</p>'
+        f"{menu}</div>{inner}</div></header>"
     )
+
+
+#: The pages of the guide, as (folder, name in the menu); the main page comes first.
+PAGES = (
+    ("", "Results"),
+    ("questions/", "Questions"),
+    ("use/", "How to use it"),
+    ("method/", "Method"),
+    ("data/", "Data"),
+    ("cite/", "Cite"),
+    ("about/", "About"),
+)
+
+
+def menu(current: str, root: str, *, within: bool = False) -> str:
+    """Return the menu of the pages.
+
+    Args:
+        current: the folder of the page, as in `PAGES`, or of the part it belongs to.
+        root: the way from the page to the main page, such as "../"; empty on it.
+        within: the page belongs to the part named by current, but is not its first page.
+    """
+    items = []
+    for folder, name in PAGES:
+        href = f"{root}{folder}" or "./"
+        mark = ""
+        if folder == current:
+            mark = ' aria-current="true"' if within else ' aria-current="page"'
+        items.append(f'<li><a href="{href}"{mark}>{name}</a></li>')
+    return f'<nav class="menu" aria-label="Pages of the guide"><ul>{"".join(items)}</ul></nav>'
+
+
+_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def question_address(key: str) -> str | None:
+    """Return the folder of the page of a question, relative to the main page, or None.
+
+    The folder repeats the identifier of the question, which never changes, so a
+    link to it stays good.  An identifier with a part that cannot name a folder
+    has no page.
+    """
+    if not all(_SEGMENT.fullmatch(part) for part in key.split("/")):
+        return None
+    return f"questions/{key}/"
+
+
+@dataclass(frozen=True, slots=True)
+class Site:
+    """The pages around the main page: a menu joins them, and a citation says how to name them."""
+
+    #: The public address of the main page, ending in a slash; citations carry it
+    #: when it is given.
+    address: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Citation:
+    """How to cite the guide, or one of its questions, as it stood on one day."""
+
+    #: The reference in words, without the address.
+    words: str
+    #: The public address of the page, or an empty text.
+    address: str
+    bibtex: str
+
+
+def _bibtex_text(text: str) -> str:
+    """Return a text for a field of BibTeX: no braces or backslashes, and LaTeX signs escaped."""
+    text = re.sub(r"[{}\\]", "", text)
+    for sign in ("_", "%", "&", "#", "$"):
+        text = text.replace(sign, "\\" + sign)
+    return text
+
+
+def citation(
+    *,
+    author: str | None,
+    day: str,
+    edition: str,
+    method: str,
+    address: str | None,
+    question: str | None = None,
+) -> Citation:
+    """Return how to cite the guide, or one of its questions, as it stood on a day (UTC)."""
+    year = day[:4]
+    details = f"Edition {edition}, method {method}, version of {long_date(day)}"
+    work = TITLE if question is None else f"Question {question}"
+    within = "" if question is None else f" In {TITLE}."
+    words = (
+        f"{author} ({year}). {work}.{within} {details}."
+        if author
+        else f"{work} ({year}).{within} {details}."
+    )
+    page = ""
+    if address:
+        folder = "" if question is None else question_address(question) or ""
+        page = re.sub(r"[\s{}\\]", "", address) + folder
+    key = re.sub(r"[^a-z0-9]", "", NAME.lower())
+    if question is not None:
+        key += "-" + re.sub(r"[^A-Za-z0-9_-]", "-", question)
+    fields = [("author", _bibtex_text(author))] if author else []
+    fields.append(("title", _bibtex_text(work).replace("AI ", "{AI} ")))
+    if question is not None:
+        fields.append(("howpublished", _bibtex_text(TITLE).replace("AI ", "{AI} ")))
+    fields += [("year", year), ("note", _bibtex_text(details))]
+    if page:
+        fields.append(("url", page))
+    body = ",\n".join(f"  {name} = {{{value}}}" for name, value in fields)
+    return Citation(words=words, address=page, bibtex=f"@misc{{{key},\n{body}\n}}")
+
+
+def _cited(found: Citation) -> str:
+    """Return a citation in words, with its address as a link when there is one."""
+    address = (
+        f' <a href="{escape(found.address, quote=True)}">{escape(found.address)}</a>'
+        if found.address
+        else ""
+    )
+    return f"{escape(found.words)}{address}"
+
+
+def cite_body(found: Citation) -> str:
+    """Return a citation in words, with its BibTeX entry behind a click."""
+    return (
+        f'<p class="cite-words">{_cited(found)}</p>'
+        '<details class="bibtex"><summary>BibTeX</summary>'
+        f'<pre class="reply">{escape(found.bibtex)}</pre></details>'
+    )
+
+
+def cite_block(found: Citation, *, more: str | None = None) -> str:
+    """Return a section that says how to cite a page; more leads to the page on citing."""
+    link = f'<p class="cite-more"><a href="{more}">More on how to cite</a></p>' if more else ""
+    return f'<section class="cite"><h2>Cite as</h2>{cite_body(found)}{link}</section>'
 
 
 def _clock(moment: str) -> str:
@@ -544,11 +728,11 @@ def _latest(report: Report, daily: Daily | None, *, every_day: bool) -> str:
     return f"{shown} New answers are added every day." if every_day else shown
 
 
-def _topic(report: Report, question: DailyQuestion) -> str:
+def topic(report: Report, question: DailyQuestion) -> str:
     names = {subject["key"]: subject["name"] for subject in report.subjects}
     subject = names.get(question.subject, question.subject)
-    topic = TOPICS.get(question.template)
-    return f"{subject}, {topic}" if topic else subject
+    words = TOPICS.get(question.template)
+    return f"{subject}, {words}" if words else subject
 
 
 def _today_link(report: Report, daily: Daily | None) -> str:
@@ -556,7 +740,7 @@ def _today_link(report: Report, daily: Daily | None) -> str:
         return ""
     return (
         f'<p class="today-link"><a href="#today">Question of the day: '
-        f"{escape(_topic(report, daily.question))}</a></p>"
+        f"{escape(topic(report, daily.question))}</a></p>"
     )
 
 
@@ -761,8 +945,18 @@ def _guidance(report: Report, *, imported: bool, code_link: str | None) -> str:
     )
 
 
-def _facts(report: Report, *, imported: bool, log_links: str | None, author: str | None) -> str:
-    """Return the few facts that say what the guide is, for anyone who judges it."""
+def _facts(
+    report: Report,
+    *,
+    imported: bool,
+    log_links: str | None,
+    author: str | None,
+    cite: str = "",
+) -> str:
+    """Return the few facts that say what the guide is, for anyone who judges it.
+
+    cite, when given, is a citation as HTML, the last of the facts.
+    """
     total = sum(int(subject["questions"]) for subject in report.subjects)
     asked = f"{_plural(total, 'question')} in {_plural(len(report.subjects), 'subject')}"
     if imported:
@@ -797,6 +991,8 @@ def _facts(report: Report, *, imported: bool, log_links: str | None, author: str
     if author:
         items.append(("Made by", f"{author}."))
     rows = "".join(f"<dt>{escape(term)}</dt><dd>{escape(text)}</dd>" for term, text in items)
+    if cite:
+        rows += f"<dt>Cite as</dt><dd>{cite}</dd>"
     return f'<section class="facts"><h2>How it works</h2><dl>{rows}</dl></section>'
 
 
@@ -1096,7 +1292,7 @@ _PUBLISHED_NOTE = (
 )
 
 
-def _runs(report: Report, log_links: str | None) -> str:
+def runs_section(report: Report, log_links: str | None) -> str:
     rows = "".join(
         f'<tr><th scope="row">{_name(model, report)}</th>'
         f"<td>{long_days(model.created, model.last_created)}</td><td>{_settings(model)}</td>"
@@ -1134,7 +1330,7 @@ def _runs(report: Report, log_links: str | None) -> str:
         )
         skipped = f"<p>Logs in the folder that were not used:</p><ul>{items}</ul>"
     return (
-        "<h2>Runs</h2>"
+        '<h2 id="runs">Runs</h2>'
         "<p>One run per model. A run that was made in several parts, for example because "
         "a provider limits the requests of a day, is joined from its logs, and every question "
         "counts once. The logs hold each question, each reply and each verdict. "
@@ -1175,14 +1371,18 @@ def _suggestion_method(test: SuggestionReport | None) -> tuple[str, str]:
     return method, limits
 
 
-def _method(
+def method_section(
     rules: Mapping[str, Any],
     pairs: int | None,
     *,
     question_file: bool,
     suggestion: SuggestionReport | None = None,
+    settings: str = "listed above",
 ) -> str:
-    """Return the method and its limits; pairs is None when nothing was tested yet."""
+    """Return the method and its limits; pairs is None when nothing was tested yet.
+
+    settings says where the settings of the runs are listed, as HTML.
+    """
     test_method, test_limits = _suggestion_method(suggestion)
     once = (
         "Every question is put to a model once, and a question of the wrong-suggestion test "
@@ -1194,7 +1394,7 @@ def _method(
     tested = (
         "the number of pairs of model and subject that are tested"
         if pairs is None
-        else f"the {pairs} pairs of model and subject tested here"
+        else f"the number of pairs of model and subject tested here ({pairs:,})"
     )
     origin = (
         "<li>The questions and their answers come from a question file written by the "
@@ -1227,7 +1427,7 @@ def _method(
         "<li>A subject here is a set of question types, not a whole course. A low share of "
         "wrong answers does not mean that a model is right elsewhere.</li>"
         "<li>Models were run once, through their programming interface, with the settings "
-        "listed above. A chat product built on the same model may behave differently.</li>"
+        f"{settings}. A chat product built on the same model may behave differently.</li>"
         "<li>The option to answer UNKNOWN changes behaviour. Results with and without it are "
         f"not compared with each other.</li>{test_limits}</ul>"
     )
@@ -1429,11 +1629,8 @@ def _working(reply: Reply, report: Report) -> str:
     )
 
 
-def _today(report: Report, daily: Daily | None) -> str:
-    """Return the question of the day: the question first, the answers behind a click."""
-    if daily is None or daily.question is None:
-        return ""
-    question = daily.question
+def question_block(report: Report, question: DailyQuestion) -> str:
+    """Return a question, a word to try it first, and the answers behind a click."""
     source = (
         "as the question file gives it"
         if question.from_file
@@ -1445,16 +1642,7 @@ def _today(report: Report, daily: Daily | None) -> str:
         f'<td class="o-{reply.outcome}">{OUTCOME_WORDS.get(reply.outcome, reply.outcome)}</td></tr>'
         for reply in question.replies
     )
-    turns = (
-        "the only question that a model has answered wrongly so far"
-        if question.turns == 1
-        else f"the {question.turns:,} questions that at least one model answered wrongly"
-    )
     return (
-        '<section class="today" id="today" aria-labelledby="today-title">'
-        '<h2 id="today-title">Question of the day</h2>'
-        f'<p class="today-about">{long_date(question.day)}. '
-        f"{escape(_topic(report, question))}.</p>"
         f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
         '<p class="today-try">Try it yourself first. At least one AI model answered it '
         "wrongly.</p>"
@@ -1466,12 +1654,42 @@ def _today(report: Report, daily: Daily | None) -> str:
         f"<tbody>{rows}</tbody></table>"
         f"{''.join(_working(reply, report) for reply in question.replies)}"
         "</div></details>"
-        f'<p class="today-turns">Each day has its own question, taken in turn from {turns}.</p>'
-        "</section>"
     )
 
 
-def _names_list(names: list[str]) -> str:
+def _today(report: Report, daily: Daily | None, *, linked: bool = False) -> str:
+    """Return the question of the day: the question first, the answers behind a click.
+
+    When linked, links lead to the question's own page and to the past questions.
+    """
+    if daily is None or daily.question is None:
+        return ""
+    question = daily.question
+    turns = (
+        "the only question that a model has answered wrongly so far"
+        if question.turns == 1
+        else f"the {question.turns:,} questions that at least one model answered wrongly"
+    )
+    links = ""
+    folder = question_address(question.id) if linked else None
+    if folder is not None:
+        links = (
+            f'<p class="today-links"><a href="{escape(folder, quote=True)}">Open this question on '
+            "its own page</a>, at an address that does not change. "
+            '<a href="questions/">See the past questions</a>.</p>'
+        )
+    return (
+        '<section class="today" id="today" aria-labelledby="today-title">'
+        '<h2 id="today-title">Question of the day</h2>'
+        f'<p class="today-about">{long_date(question.day)}. '
+        f"{escape(topic(report, question))}.</p>"
+        f"{question_block(report, question)}"
+        f'<p class="today-turns">Each day has its own question, taken in turn from {turns}.</p>'
+        f"{links}</section>"
+    )
+
+
+def names_list(names: list[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
@@ -1492,7 +1710,7 @@ def event_words(event: Event, report: Report) -> tuple[str, str]:
         if first and len(first) == models:
             sentence = f"The first answers: {answers:,} from {_plural(models, 'model')}; {verdict}."
         elif first:
-            sentence += f" First answers from {_names_list(first)}."
+            sentence += f" First answers from {names_list(first)}."
         title = f"{long_date(event.day)}: {_plural(answers, 'new answer')}, {wrong:,} wrong"
         return title, sentence
     if event.kind == "finished" and event.finished:
@@ -1516,11 +1734,11 @@ def event_words(event: Event, report: Report) -> tuple[str, str]:
         ]
         sentence = (
             f"{name} has answered all {total:,} questions of {_plural(len(done), 'subject')}. "
-            f"Right: {_names_list(shares)}."
+            f"Right: {names_list(shares)}."
         )
         if unread:
             sentence += (
-                f" In {_names_list(unread)}, too many of its answers could not be read for the "
+                f" In {names_list(unread)}, too many of its answers could not be read for the "
                 "share to be compared."
             )
         return f"{name} finished {_plural(len(done), 'subject')}", sentence
@@ -1631,7 +1849,14 @@ def render_feed(report: Report, daily: Daily, *, author: str | None = None) -> s
     )
 
 
-def _document(title: str, body: str) -> str:
+def version_day(report: Report, daily: Daily | None) -> str:
+    """Return the day (UTC) of the page as it is written: the day of its question of the day."""
+    from .report import utc_day
+
+    return daily.today if daily is not None else utc_day(report.latest_run)
+
+
+def document(title: str, body: str) -> str:
     return (
         '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -1651,6 +1876,7 @@ def render_page(
     daily: Daily | None = None,
     feed_link: str | None = None,
     every_day: bool = False,
+    site: Site | None = None,
 ) -> str:
     """Return the report as one HTML document.
 
@@ -1669,6 +1895,9 @@ def render_page(
         daily: the question of the day and the latest changes of the results.
         feed_link: the address of the feed of those changes, relative to the page.
         every_day: whether the page says that new answers are added every day.
+        site: the pages around this one (see `site.render_site`): a menu leads to
+            them, the question of the day to its own page, and the facts end
+            with a citation.
     """
     names = {subject["key"]: subject["name"] for subject in report.subjects}
     top = _scale_top(report)
@@ -1677,18 +1906,32 @@ def render_page(
     )
     title = f"{NAME}: {HEADLINE} (edition {escape(report.condition.edition)})"
     imported = made_from_question_file(report.condition.generator_version)
-    method = _method(
+    method = method_section(
         report.rules, report.tested_pairs, question_file=imported, suggestion=report.suggestion
     )
     # Warnings come right after the table; when there is none, the sentence that
     # says so goes with the details.
     warnings = _warnings(report, names)
+    links, cite = "", ""
+    if site is not None:
+        links = menu("", "")
+        found = citation(
+            author=author,
+            day=version_day(report, daily),
+            edition=report.condition.edition,
+            method=report.method_version,
+            address=site.address,
+        )
+        cite = (
+            f'{_cited(found)}<span class="cite-other"><a href="cite/">Other forms of citation, '
+            "with BibTeX</a></span>"
+        )
     body = (
-        f"{_banner(report)}{_band(_hero(report, daily, every_day=every_day))}<main>"
+        f"{_banner(report)}{band(_hero(report, daily, every_day=every_day), menu=links)}<main>"
         f"{_card(report)}{warnings if report.warnings else ''}"
-        f"{_today(report, daily)}{_news(report, daily, feed_link)}"
+        f"{_today(report, daily, linked=site is not None)}{_news(report, daily, feed_link)}"
         f"{_guidance(report, imported=imported, code_link=code_link)}"
-        f"{_facts(report, imported=imported, log_links=log_links, author=author)}"
+        f"{_facts(report, imported=imported, log_links=log_links, author=author, cite=cite)}"
         f"{_suggestion(report)}"
         '<div class="details"><h2>The full results</h2>'
         "<p>The figures of the table with their counts and 95% intervals, the other outcomes, "
@@ -1699,12 +1942,12 @@ def render_page(
         "for every subject. The table below it holds the same numbers and the other "
         f"outcomes.</p>{subjects}{'' if report.warnings else warnings}"
         f"{_classification(report)}{_progress(progress)}"
-        f"{_runs(report, log_links)}"
+        f"{runs_section(report, log_links)}"
         f"{method}"
         f"{_independence()}{_about(author, code_link)}</div>"
         '</main><div id="tip" role="tooltip"></div>'
     )
-    return _document(title, body)
+    return document(title, body)
 
 
 def render_waiting_page(
@@ -1747,13 +1990,13 @@ def render_waiting_page(
         f'<p class="meta">Edition {escape(edition)}.</p>'
     )
     body = (
-        f"{_band(hero)}<main>"
+        f"{band(hero)}<main>"
         "<h2>No results yet</h2>"
         "<p>No model has been measured yet. This page will show the results as soon as the "
         f"first answers are in.</p>{sample}"
         f"{_models(_sorted(_progress_rows(progress, labels or {}, set())))}"
-        f"{_progress(progress)}{_method(rules, None, question_file=question_file)}"
+        f"{_progress(progress)}{method_section(rules, None, question_file=question_file)}"
         f"{_independence()}{_about(author, code_link)}"
         '</main><div id="tip" role="tooltip"></div>'
     )
-    return _document(f"{NAME}: {HEADLINE} (edition {escape(edition)})", body)
+    return document(f"{NAME}: {HEADLINE} (edition {escape(edition)})", body)

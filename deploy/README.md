@@ -210,6 +210,29 @@ withdrawn. The same list is in `feed.xml`, an Atom feed beside the page, which
 a feed reader can follow. Both are made from the logs, day by day, as the
 results stood at the end of each day.
 
+## The pages around the main page
+
+With `--address` (or `--pages`), the command also writes a menu and the pages
+around the main page, each in a folder of its own:
+
+| Folder | What it holds |
+|---|---|
+| `questions/` | the past questions of the day, by date |
+| `questions/EDITION/SUBJECT/TYPE/NUMBER/` | one question: its page keeps the address made of the question's identifier, so a link on a worksheet stays good |
+| `use/` | how students and teachers can use the guide |
+| `method/` | the method, the rule of the question of the day, the versions in use and what changed (`src/knownanswer/changes.toml`) |
+| `data/` | the published files, the runs with their logs, and the licence |
+| `cite/` | how to cite the guide, one question, or the data |
+| `about/` | who makes the guide, and its independence |
+
+`--address` is the public address of the main page; the citations carry it.
+Without it, `--pages` writes the same pages with citations that name no
+address. A question's page is never removed: when it is no longer among the
+questions of the day, it stays as it was last written. When the method or the
+pages change, add the change to `src/knownanswer/changes.toml`, the newest
+first; a test checks that the newest change of the method names the version
+in use.
+
 To rehearse a run before a key exists, put a model whose identifier begins
 with `mockllm/` into a file of models of its own and give the command
 folders of its own for `--logs`, `--state` and `--site`. Such a model calls

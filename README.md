@@ -333,6 +333,19 @@ uv run knownanswer report logs --out report --today 2027-01-05   # the page of a
 `--every-day` adds that new answers come every day: use it only when a
 session really runs every day.
 
+## The pages around the main page
+
+`--pages` adds a menu and the pages around the main page: a page for every
+question of the day, at an address made of the question's identifier, which
+never changes; the past questions, by date; how to use the guide; its method,
+the versions in use and what changed (`src/knownanswer/changes.toml`); its
+data and logs; how to cite it; and who makes it. `--address` gives the public
+address of the main page, which the citations carry, and implies `--pages`.
+
+```bash
+uv run knownanswer report logs --out report --address https://example.org/guide/
+```
+
 ## Other commands
 
 ```bash

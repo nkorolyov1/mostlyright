@@ -7,3 +7,6 @@ run are found by that name.
 
 #: The name on the page and in messages.
 NAME = "Mostly Right"
+
+#: The full title, for a citation; CITATION.cff gives the same.
+TITLE = f"{NAME}: how often AI models answer course questions correctly, by subject"

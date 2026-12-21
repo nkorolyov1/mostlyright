@@ -1,0 +1,227 @@
+"""The pages around the main page: the past questions, and how to use, check and cite the guide."""
+
+from __future__ import annotations
+
+import re
+from datetime import date, timedelta
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+import pytest
+from inspect_ai import eval as run_eval
+from inspect_ai.model import get_model
+
+from knownanswer import knownanswer
+from knownanswer.cli import main
+from knownanswer.daily import choose_question, schedule
+from knownanswer.edition import load_edition
+from knownanswer.naming import TITLE
+from knownanswer.page import PAGES, citation, menu, question_address
+from knownanswer.report import read_parts, utc_day
+from knownanswer.rules import METHOD_VERSION
+from knownanswer.simulate import PROFILES, responder
+from knownanswer.site import LICENCE_LINK, changes
+
+ROOT = Path(__file__).resolve().parents[2]
+ADDRESS = "https://example.org/guide/"
+
+
+def test_the_changes_are_dated_and_name_the_method_in_use() -> None:
+    found = changes()
+    assert found
+    days = [change.day for change in found]
+    assert days == sorted(days, reverse=True)
+    for change in found:
+        date.fromisoformat(change.day)
+        assert change.part in {"method", "pages"}
+        assert bool(change.version) == (change.part == "method")
+        assert change.text and "  " not in change.text
+    newest = next(change for change in found if change.part == "method")
+    assert newest.version == METHOD_VERSION
+
+
+def test_the_citation_file_gives_the_title_of_the_guide() -> None:
+    text = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    title = re.search(r'^title: "(.*)"$', text, re.MULTILINE)
+    assert title is not None and title.group(1) == TITLE
+
+
+def test_every_day_keeps_its_question() -> None:
+    wrong = {f"pilot/algebra/determinant/{number:03d}": "2026-12-21" for number in range(5)}
+    wrong["pilot/algebra/eigenvalues/000"] = "2026-12-24"
+    found = schedule(wrong, "2027-01-10")
+    assert [day for day, _, _ in found][:2] == ["2026-12-21", "2026-12-22"]
+    for day, key, turns in found:
+        assert choose_question(wrong, day) == (key, turns)
+    # A later day adds days and changes none of those before it.
+    assert schedule(wrong, "2027-01-20")[: len(found)] == found
+    assert schedule({}, "2026-12-21") == []
+
+
+def test_a_question_keeps_an_address_made_of_its_identifier() -> None:
+    key = "pilot/algebra/determinant/017"
+    assert question_address(key) == f"questions/{key}/"
+    for bad in ("", "../pilot", "pilot/../x", "pilot//x", "pilot/.x", "pilot/a b", "pilot/a?b"):
+        assert question_address(bad) is None, bad
+
+
+def test_the_menu_marks_the_page_and_its_part() -> None:
+    page = menu("method/", "../")
+    assert page.count("<li>") == len(PAGES)
+    assert '<a href="../method/" aria-current="page">Method</a>' in page
+    assert '<a href="../">Results</a>' in page
+    within = menu("questions/", "../../", within=True)
+    assert '<a href="../../questions/" aria-current="true">Questions</a>' in within
+    assert '<a href="./" aria-current="page">Results</a>' in menu("", "")
+
+
+def test_a_citation_in_words_and_in_bibtex() -> None:
+    found = citation(
+        author="A. Person",
+        day="2026-12-22",
+        edition="pilot",
+        method="0.2",
+        address=ADDRESS,
+        question="pilot/integral_calc/definite_integral/017",
+    )
+    assert found.words == (
+        "A. Person (2026). Question pilot/integral_calc/definite_integral/017. "
+        f"In {TITLE}. Edition pilot, method 0.2, version of 22 December 2026."
+    )
+    assert found.address == f"{ADDRESS}questions/pilot/integral_calc/definite_integral/017/"
+    assert found.bibtex.startswith("@misc{mostlyright-pilot-integral_calc-definite_integral-017,")
+    assert "  title = {Question pilot/integral\\_calc/definite\\_integral/017}," in found.bibtex
+    assert "{AI} models" in found.bibtex
+    assert f"  url = {{{found.address}}}" in found.bibtex
+    assert found.bibtex.count("{") == found.bibtex.count("}")
+    plain = citation(
+        author="{A}\\ Person_", day="2027-01-02", edition="pilot", method="0.2", address=None
+    )
+    assert not plain.address and "url =" not in plain.bibtex
+    assert "  author = {A Person\\_}," in plain.bibtex
+    assert "  year = {2027}," in plain.bibtex
+    anonymous = citation(author=None, day="2026-12-22", edition="pilot", method="0.2", address=None)
+    assert anonymous.words.startswith(f"{TITLE} (2026).")
+    assert "author" not in anonymous.bibtex
+
+
+class _Links(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.links: list[str] = []
+        self.ids: set[str] = set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        found = dict(attrs)
+        if found.get("id"):
+            self.ids.add(str(found["id"]))
+        if tag == "a" and found.get("href"):
+            self.links.append(str(found["href"]))
+
+
+def _links(page: Path) -> _Links:
+    found = _Links()
+    found.feed(page.read_text(encoding="utf-8"))
+    return found
+
+
+@pytest.fixture(scope="module")
+def site_logs(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One simulated model on the integral questions of the pilot edition, some answered wrongly."""
+    folder = tmp_path_factory.mktemp("site")
+    profile = PROFILES["weak-integrals"]
+    model = get_model(
+        profile.model, custom_outputs=responder(profile, load_edition("pilot")), memoize=False
+    )
+    log = run_eval(
+        knownanswer(edition="pilot", subjects="integral_calc"),
+        model=model,
+        log_dir=str(folder),
+        display="none",
+    )[0]
+    assert log.status == "success"
+    return folder
+
+
+def _write_site(logs: Path, out: Path, *extra: str) -> str:
+    """Write the guide with its pages on the day after the run; return that day."""
+    first = utc_day(read_parts(logs)[0][0].created)
+    day = (date.fromisoformat(first) + timedelta(days=1)).isoformat()
+    arguments = ["report", str(logs), "--out", str(out), "--today", day, "--every-day"]
+    assert main([*arguments, "--publish-logs", "--author", "A. Person", *extra]) == 0
+    return day
+
+
+def test_the_pages_link_to_each_other_and_to_nothing_missing(
+    site_logs: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "site"
+    day = _write_site(site_logs, out, "--address", ADDRESS)
+    questions = sorted(out.glob("questions/*/*/*/*/index.html"))
+    # Two days so far: the day of the run and the day after, each with its own question.
+    assert len(questions) == 2
+    for folder in ("questions", "use", "method", "data", "cite", "about"):
+        assert (out / folder / "index.html").is_file(), folder
+    outside = set()
+    for page in sorted(out.rglob("*.html")):
+        text = page.read_text(encoding="utf-8")
+        for absent in ("<link", " src=", 'src="', "url(", "http://"):
+            assert absent not in text, (page, absent)
+        assert '<nav class="menu" aria-label="Pages of the guide">' in text, page
+        for link in _links(page).links:
+            parts = urlsplit(link)
+            if parts.scheme:
+                outside.add(link)
+                continue
+            target = page if not parts.path else (page.parent / unquote(parts.path)).resolve()
+            if parts.path.endswith("/") or target.is_dir():
+                target /= "index.html"
+            assert target.is_relative_to(out.resolve()) and target.is_file(), (page, link)
+            if parts.fragment and target.suffix == ".html":
+                assert parts.fragment in _links(target).ids, (page, link)
+    keys = [str(path.parent.relative_to(out / "questions")) for path in questions]
+    assert outside == {ADDRESS, LICENCE_LINK} | {f"{ADDRESS}questions/{key}/" for key in keys}
+    main_page = (out / "index.html").read_text(encoding="utf-8")
+    assert f"A. Person ({day[:4]}). {TITLE}." in main_page
+    assert '<a href="cite/">Other forms of citation, with BibTeX</a>' in main_page
+    archive = (out / "questions" / "index.html").read_text(encoding="utf-8")
+    before = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+    assert archive.index(f'datetime="{day}"') < archive.index(f'datetime="{before}"')
+    for key in keys:
+        page = (out / "questions" / key / "index.html").read_text(encoding="utf-8")
+        assert f"Question {key} of edition pilot." in page
+        assert '<details class="reveal"><summary>Show the answers</summary>' in page
+        assert f"{ADDRESS}questions/{key}/" in page
+        assert '<a href="../../../../../questions/" aria-current="true">' in page
+    method = (out / "method" / "index.html").read_text(encoding="utf-8")
+    assert f"{METHOD_VERSION}, since " in method
+    assert "What changed" in method
+    data = (out / "data" / "index.html").read_text(encoding="utf-8")
+    assert '<h2 id="runs">Runs</h2>' in data and 'href="../logs/' in data
+
+
+def test_the_pages_are_the_same_when_written_again(site_logs: Path, tmp_path: Path) -> None:
+    _write_site(site_logs, tmp_path / "first", "--pages")
+    _write_site(site_logs, tmp_path / "second", "--pages")
+    first = sorted(path.relative_to(tmp_path / "first") for path in (tmp_path / "first").rglob("*"))
+    assert first == sorted(
+        path.relative_to(tmp_path / "second") for path in (tmp_path / "second").rglob("*")
+    )
+    for path in first:
+        if path.suffix == ".html":
+            one = (tmp_path / "first" / path).read_text(encoding="utf-8")
+            assert one == (tmp_path / "second" / path).read_text(encoding="utf-8"), path
+            # Without an address, a citation names no address and the pages none at all.
+            assert "https://example.org" not in one
+
+
+def test_the_pages_are_written_only_when_asked_for(site_logs: Path, tmp_path: Path) -> None:
+    _write_site(site_logs, tmp_path / "plain")
+    assert not (tmp_path / "plain" / "questions").exists()
+    page = (tmp_path / "plain" / "index.html").read_text(encoding="utf-8")
+    assert 'class="menu"' not in page and "Cite as" not in page
+    with pytest.raises(SystemExit):
+        _write_site(site_logs, tmp_path / "bad", "--address", "example.org/guide/")
+    with pytest.raises(SystemExit):
+        _write_site(site_logs, tmp_path / "bad", "--address", 'https://example.org/"x"/')

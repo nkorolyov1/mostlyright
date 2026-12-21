@@ -12,7 +12,7 @@ import hashlib
 import tomllib
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from importlib import resources
 from typing import Any
@@ -158,6 +158,11 @@ class Daily:
     question: DailyQuestion | None
     #: The changes of the results, the newest first.
     events: tuple[Event, ...]
+    #: The question of every day so far, the newest first, as (day, question id).
+    shown: tuple[tuple[str, str], ...] = ()
+    #: Every question shown so far, by its id, with the answers given to it.  Its day
+    #: is the latest day on which it was the question of the day.
+    questions: dict[str, DailyQuestion] = field(default_factory=dict)
 
 
 def _allowed(report: Report) -> Callable[[str], bool]:
@@ -188,22 +193,24 @@ def _order(day: str, key: str) -> str:
     return hashlib.sha256(f"{day}/{key}".encode()).hexdigest()
 
 
-def choose_question(wrong: dict[str, str], today: str) -> tuple[str | None, int]:
-    """Return the question of a day, and how many questions take turns.
+def schedule(wrong: dict[str, str], until: str) -> list[tuple[str, str, int]]:
+    """Return the question of every day up to a day, the oldest first.
 
-    The questions that take turns on a day are those answered wrongly before
-    that day; before the first such day, those answered wrongly on it.  Each
-    day takes, of the questions not shown on the latest days, the first in an
-    order drawn from the day: every question is shown once before any is shown
-    again, or, with more than `MEMORY` questions, no question is shown twice
-    within that many days.  The choice depends on the logs and the day alone.
+    Each item is the day, the id of its question, and how many questions took
+    turns that day.  The questions that take turns on a day are those answered
+    wrongly before that day; before the first such day, those answered wrongly
+    on it.  Each day takes, of the questions not shown on the latest days, the
+    first in an order drawn from the day: every question is shown once before
+    any is shown again, or, with more than `MEMORY` questions, no question is
+    shown twice within that many days.  The choice depends on the logs and the
+    day alone, and a later log does not change the question of an earlier day.
     """
+    found: list[tuple[str, str, int]] = []
     if not wrong:
-        return None, 0
+        return found
     day = date.fromisoformat(min(wrong.values()))
-    last = date.fromisoformat(today)
+    last = date.fromisoformat(until)
     shown: list[str] = []
-    chosen, turns = None, 0
     while day <= last:
         iso = day.isoformat()
         pool = sorted(key for key, first in wrong.items() if first < iso) or sorted(
@@ -214,9 +221,18 @@ def choose_question(wrong: dict[str, str], today: str) -> tuple[str | None, int]
             recent = set(shown[-memory:]) if memory else set()
             chosen = min((key for key in pool if key not in recent), key=lambda k: _order(iso, k))
             shown.append(chosen)
-            turns = len(pool)
+            found.append((iso, chosen, len(pool)))
         day += timedelta(days=1)
-    return chosen, turns
+    return found
+
+
+def choose_question(wrong: dict[str, str], today: str) -> tuple[str | None, int]:
+    """Return the question of a day, and how many questions take turns (see `schedule`)."""
+    found = schedule(wrong, today)
+    if not found:
+        return None, 0
+    _, key, turns = found[-1]
+    return key, turns
 
 
 def _notes(condition: Condition) -> dict[tuple[str, str], list[tuple[str, Note]]]:
@@ -271,14 +287,30 @@ def daily_question(
     edition: Edition | None = None,
 ) -> DailyQuestion | None:
     """Return the question of a day, or None when no model has answered a question wrongly."""
-    from .edition import made_from_question_file
-    from .tasks import question_of
-
     allowed = _allowed(report)
     key, turns = choose_question(first_wrong(runs, allowed), today)
     if key is None:
         return None
-    notes = _notes(report.condition)
+    return _question(
+        report, runs, key, day=today, turns=turns, edition=edition, notes=_notes(report.condition)
+    )
+
+
+def _question(
+    report: Report,
+    runs: list[Run],
+    key: str,
+    *,
+    day: str,
+    turns: int,
+    edition: Edition | None,
+    notes: dict[tuple[str, str], list[tuple[str, Note]]],
+) -> DailyQuestion:
+    """Return a question with every answer that a model of the guide gave to it."""
+    from .edition import made_from_question_file
+    from .tasks import question_of
+
+    allowed = _allowed(report)
     replies, sample = [], None
     for model in report.models:
         run = next((run for run in runs if run.model == model.model), None)
@@ -301,7 +333,7 @@ def daily_question(
         plain, latex = str(metadata.get("reference", "")), ""
     answer = next(iter(run.answers[key] for run in runs if key in run.answers))
     return DailyQuestion(
-        day=today,
+        day=day,
         id=key,
         subject=answer.subject,
         template=answer.template,
@@ -404,16 +436,28 @@ def build_daily(
     edition: Edition | None = None,
     rules: Rules = DEFAULT_RULES,
 ) -> Daily:
-    """Return the question of the day and the changes of the results, from the logs of a report."""
+    """Return the question of the day and the changes of the results, from the logs of a report.
+
+    Every question shown so far comes with it, for the pages that keep them.
+    """
     allowed = _allowed(report)
-    shown = [part for part in parts if allowed(part.model)]
-    runs, _ = join_runs(shown, report.condition)
-    snapshots = history(shown, report.condition, rules)
+    counted = [part for part in parts if allowed(part.model)]
+    runs, _ = join_runs(counted, report.condition)
+    snapshots = history(counted, report.condition, rules)
     used = [part for run in runs for part in run.used]
     latest = max((part.completed or part.created for part in used), default=report.latest_run)
+    days = schedule(first_wrong(runs, allowed), today)
+    last_shown = {key: (day, turns) for day, key, turns in days}
+    notes = _notes(report.condition)
+    questions = {
+        key: _question(report, runs, key, day=day, turns=turns, edition=edition, notes=notes)
+        for key, (day, turns) in sorted(last_shown.items())
+    }
     return Daily(
         today=today,
         latest=latest,
-        question=daily_question(report, runs, today, edition),
+        question=questions[days[-1][1]] if days else None,
         events=tuple(events(snapshots, [subject["key"] for subject in report.subjects])),
+        shown=tuple((day, key) for day, key, _ in reversed(days)),
+        questions=questions,
     )
