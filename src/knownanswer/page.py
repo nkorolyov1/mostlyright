@@ -47,6 +47,7 @@ from .report import (
     SubjectResult,
     SuggestionReport,
     SuggestionResult,
+    finished_runs,
     interval,
     percent,
     shown_name,
@@ -524,9 +525,18 @@ def _name(model: ModelResult | SuggestionResult, report: Report) -> str:
 
 
 def _scale_top(report: Report) -> float:
-    """Return the right end of the axis shared by all the plots of a report."""
+    """Return the right end of the axis shared by all the plots of a report.
+
+    Only the runs that the plots show count: a run that has only begun has a
+    wide interval, which would stretch every plot though it is not drawn.
+    """
     highest = max(
-        (result.incorrect.high for model in report.models for result in model.subjects.values()),
+        (
+            result.incorrect.high
+            for model in report.models
+            for result in model.subjects.values()
+            if result.complete
+        ),
         default=0.0,
     )
     wanted = max(highest, 2 * report.rules["warning_threshold"])
@@ -1035,14 +1045,7 @@ def _card(report: Report, *, subject_link: Callable[[str], str] | None = None) -
 
     head = "".join(f'<th scope="col">{heading(subject)}</th>' for subject in report.subjects)
     finished = {
-        subject["key"]: sum(
-            1
-            for model in report.models
-            if (found := model.subjects.get(subject["key"])) is not None
-            and found.complete
-            and found.measured
-        )
-        for subject in report.subjects
+        subject["key"]: finished_runs(report, subject["key"]) for subject in report.subjects
     }
     rows = []
     for model in _card_order(report):
@@ -1074,9 +1077,7 @@ def subject_card(report: Report, key: str, name: str) -> str:
     """
     minimum = int(report.rules["minimum_questions"])
     found = {model.model: model.subjects.get(key) for model in report.models}
-    finished = sum(
-        1 for result in found.values() if result is not None and result.complete and result.measured
-    )
+    finished = finished_runs(report, key)
 
     def order(model: ModelResult) -> tuple[int, float, str]:
         result = found[model.model]
@@ -1136,8 +1137,9 @@ def _guidance(report: Report, *, imported: bool, code_link: str | None) -> str:
     )
     return (
         '<div class="guidance"><section><h2>If you are a student</h2>'
-        "<p>Find your subject in the table. A model in the leading group was right as often "
-        f"as the best one there. Where a model has a warning, more than {threshold} of its "
+        "<p>Find your subject in the list at the top of the page, or in the table above. A "
+        "model in the leading group was right as often as the best model in that subject. "
+        f"Where a model has a warning, more than {threshold} of its "
         "answers in that subject were wrong: check what it tells you against your course or "
         "a second source.</p>"
         "<p>A model that does well in one subject can do worse in another, and the chat app "
@@ -1386,9 +1388,18 @@ def _split(result: SubjectResult) -> str:
     )
 
 
-def _subject_row(model: ModelResult, result: SubjectResult, report: Report) -> str:
+def _subject_row(
+    model: ModelResult, result: SubjectResult, report: Report, *, compared: bool
+) -> str:
+    """Return the row of one model in the table of a subject.
+
+    The leading group is given only when ``compared``, as in the table at the top.
+    """
     scope = "" if result.complete else f" ({result.scored} of {result.expected} questions)"
-    leading = "\u2013" if result.leading is None else "Yes" if result.leading.leading else "No"
+    if result.leading is None or not compared:
+        leading = "\u2013"
+    else:
+        leading = "Yes" if result.leading.leading else "No"
     if result.warning is None:
         warned = "\u2013"
     elif result.warning.warned:
@@ -1430,7 +1441,10 @@ def _subject_body(report: Report, key: str, name: str, top: float) -> str:
     ordered = sorted(present, key=lambda m: (m.subjects[key].incorrect.share, m.model))
     complete = [model for model in ordered if model.subjects[key].complete]
     plot = _plot(report, key, name, complete, top) if complete else ""
-    rows = "".join(_subject_row(model, model.subjects[key], report) for model in ordered)
+    compared = finished_runs(report, key) >= 2
+    rows = "".join(
+        _subject_row(model, model.subjects[key], report, compared=compared) for model in ordered
+    )
     return (
         f"{plot}"
         '<div class="scroll"><table>'

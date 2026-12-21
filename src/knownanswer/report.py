@@ -999,7 +999,22 @@ def warning_sentence(warning: dict[str, Any], subject_name: str, name: str | Non
     )
 
 
+def finished_runs(report: Report, key: str) -> int:
+    """Return how many models have answered every question of a subject, with a decision.
+
+    The leading group is shown only when there are at least two: a model alone
+    in a subject leads by default, and a reader would take the mark for a win
+    over the models still running.
+    """
+    return sum(
+        1
+        for model in report.models
+        if (found := model.subjects.get(key)) is not None and found.complete and found.measured
+    )
+
+
 def _markdown_subject(report: Report, key: str, name: str) -> list[str]:
+    compared = finished_runs(report, key) >= 2
     lines = [
         f"### {name}",
         "",
@@ -1013,7 +1028,10 @@ def _markdown_subject(report: Report, key: str, name: str) -> list[str]:
         questions = (
             str(result.scored) if result.complete else f"{result.scored} of {result.expected}"
         )
-        leading = "–" if result.leading is None else "yes" if result.leading.leading else "no"
+        if result.leading is None or not compared:
+            leading = "–"
+        else:
+            leading = "yes" if result.leading.leading else "no"
         warned = "–" if result.warning is None else "WARNING" if result.warning.warned else "no"
         lines.append(
             f"| {_markdown_name(report, model.model)} | {questions} "
@@ -1134,7 +1152,15 @@ def to_markdown(report: Report) -> str:
         ]
     else:
         lines.append("No warning in this edition.")
-    lines += ["", "## Results by subject", ""]
+    lines += [
+        "",
+        "## Results by subject",
+        "",
+        "A model in the leading group was right as often as the best model in the subject, as "
+        "far as an exact paired test on the same questions can tell. The column is filled once "
+        "at least two models have answered every question of the subject.",
+        "",
+    ]
     for subject in report.subjects:
         lines += _markdown_subject(report, subject["key"], subject["name"])
     if report.suggestion is not None:

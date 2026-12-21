@@ -24,12 +24,20 @@ from knownanswer.site import render_site
 SUBJECTS = "algebra,integral_calc"
 
 
-def _run(profile: Profile, edition: str, log_dir: Path, subjects: str | None = SUBJECTS) -> None:
+def _run(
+    profile: Profile,
+    edition: str,
+    log_dir: Path,
+    subjects: str | None = SUBJECTS,
+    *,
+    limit: int | None = None,
+) -> None:
     model = get_model(profile.model, custom_outputs=responder(profile, load_edition(edition)))
     log = run_eval(
         knownanswer(edition=edition, subjects=subjects),
         model=model,
         log_dir=str(log_dir),
+        limit=limit,
         display="none",
     )[0]
     assert log.status == "success"
@@ -138,7 +146,13 @@ def test_the_table_at_the_top_marks_the_leading_group_and_the_warning(report: Re
     weak = card.index("simulated-weak-integrals")
     assert card.index('class="mark mark-warn"') > weak
     assert "If you are a student" in page
+    assert "Find your subject in the list at the top of the page, or in the table above." in page
     assert "If you are a teacher" in page
+    # With two runs finished, the table of each subject and the report name the leading group.
+    for subject in SUBJECTS.split(","):
+        start = page.index(f'<h3 id="{subject}">')
+        assert "<td>Yes</td>" in page[start : page.index("</table>", start)]
+    assert "| yes |" in to_markdown(report)
     assert "No maker of a model has paid for this guide or approved it." in page
     # The table comes before the details.
     assert page.index('<table class="card"') < page.index("<h2>Results by subject</h2>")
@@ -151,6 +165,26 @@ def test_a_model_alone_in_a_subject_is_not_marked_as_leading(tmp_path: Path) -> 
     page = render_page(alone)
     assert 'class="mark mark-lead"' not in page
     assert '<span class="pick-state">Every question answered</span>' in page
+    # Nor in the table of the subject, nor in the report in Markdown.
+    start = page.index('<h3 id="algebra">')
+    table = page[start : page.index("</table>", start)]
+    assert "<td>Yes</td>" not in table
+    assert "<td>\u2013</td><td>No</td></tr>" in table
+    markdown = to_markdown(alone)
+    assert "| yes |" not in markdown
+    assert "The column is filled once at least two models have answered every question" in markdown
+
+
+def test_a_run_that_has_only_begun_does_not_stretch_the_plots(tmp_path: Path) -> None:
+    """The axis fits the runs that the plots show; three answers give a wide interval."""
+    _run(PROFILES["steady"], "pilot", tmp_path, subjects="algebra")
+    _run(PROFILES["weak-integrals"], "pilot", tmp_path, subjects="algebra", limit=3)
+    report = collect(tmp_path)
+    begun = next(m for m in report.models if m.model.endswith("weak-integrals"))
+    assert not begun.subjects["algebra"].complete
+    assert begun.subjects["algebra"].incorrect.high > 0.5
+    # The axis ends at twice the threshold, 20%, so the threshold stands halfway.
+    assert '<span style="left:50.00%">Threshold 10%</span>' in render_page(report)
 
 
 def test_a_share_is_never_rounded_to_all_or_nothing() -> None:
