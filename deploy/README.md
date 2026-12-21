@@ -145,6 +145,39 @@ What follows from it:
   third-party content were read in full; the rest was searched for clauses
   on publishing, names and outputs.
 
+### Anthropic and OpenAI (read on 21 December 2026)
+
+Both are called at their own paid interfaces. This too is a reading, not
+legal advice.
+
+| Maker | Terms read | Publishing measured results | Naming the maker and the model | Publishing replies |
+|---|---|---|---|---|
+| Anthropic | Commercial Terms (in force since 17 June 2025), Usage Policy (8 December 2026), credit terms (4 March 2024) | Not mentioned. | No clause on it. Anthropic may name its customers (G). Nothing may mislead about where content comes from (Usage Policy). | They belong to the customer (B). Readers must be told that facts in them are not to be relied on without checking (D.3). Not to build or train competing models, nor to help another do so (D.4). |
+| OpenAI | Services Agreement (in force since 1 January 2026), Usage Policies (17 December 2026), Sharing and publication policy (14 November 2022) | Allowed: the Usage Policies name model evaluation and benchmarking among the permitted uses, and the publication policy welcomes research on its interface. | Not without OpenAI's written permission: neither party puts the other's name or logo on its websites, or speaks in public of their relationship (Services Agreement, 10). | They belong to the customer (4.1). Not to develop competing models (3.3 e). Outputs, those of evaluations included, must not be supplied as training material for models meant to replace OpenAI's (Usage Policies). |
+
+What follows from it:
+
+- Anthropic's models can be shown by name once their run is paid for. The
+  page already does what the terms ask: it says that a reply can be wrong
+  and gives the verdict beside it.
+- OpenAI's models stay switched off, like those of DeepSeek and Z.ai, until
+  OpenAI has agreed in writing that its name and its results are shown. Ask
+  in the same letter whether the full replies may be published in the logs,
+  since the rule on training material reaches outputs of evaluations. If
+  OpenAI agrees to the names but not to the replies, the published logs
+  must leave out the text of OpenAI's replies, which the program cannot do
+  yet.
+- The API credits that come with the Max, Ultra and Team plans of Claude
+  fall under the credit terms: only the holder of the account may use them
+  (B.2). Nothing in them limits a measurement.
+- A ChatGPT plan does not pay for OpenAI's interface: it needs an account
+  of its own, with credit. Open it only after OpenAI's answer: the account
+  accepts the Services Agreement, and its section 10 would then also cover
+  the line on the page that names OpenAI as the maker of gpt-oss-120b.
+- Of these terms, the clauses on publishing, names, outputs and use were
+  read word for word; the rest was searched. Read them again on the day you
+  publish.
+
 ## Keys
 
 A key is created in your own account at the provider, by you. Write it into

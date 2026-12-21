@@ -456,3 +456,70 @@ checked = 2026-12-21
 app = "Claude (web, desktop and mobile apps)"
 plans = "Free plan with limited use; paid plans give more"
 source = "https://claude.com/pricing"
+
+# Models called at their maker directly: OpenAI's two models behind ChatGPT.
+# OpenAI's help page on choosing a model in ChatGPT (read 21 December 2026)
+# says that the Free and Go plans use GPT-6 Luna by default in Chat, and
+# lists GPT-6.2 Sol in the model picker of Plus.  OpenAI publishes no match
+# between the levels of ChatGPT (such as Instant) and the effort of its paid
+# interface.  The effort here is Medium, the interface's default for GPT-6
+# Luna (OpenAI's page on reasoning, read the same day); its page on GPT-6.2
+# Sol names no default.  It is written out, so that the report shows it; a
+# run at another effort is a new run.
+#
+# OpenAI's Services Agreement (section 10) allows neither party, without the
+# other's written permission, to put the other's name on its websites or to
+# speak in public of their relationship.  Both models stay switched off
+# until OpenAI has agreed in writing (deploy/README.md).
+
+[[model]]
+id = "openai/gpt-6-luna"
+name = "GPT-6 Luna"
+where = "Model by OpenAI, called through OpenAI's paid interface."
+cost = "paid"
+key = "OPENAI_API_KEY"
+connections = 4
+enabled = false
+# The price of prompts up to 272,000 tokens; every question here is far shorter.
+price = { input = 0.10, output = 0.50 }
+budget_usd = 2.00
+
+[model.generate]
+max_tokens = 16000
+reasoning_effort = "medium"
+
+[model.chat]
+checked = 2026-12-21
+
+[[model.chat.offers]]
+app = "ChatGPT (web, desktop and mobile apps)"
+plans = "Free and Go plans, where it is the default model in Chat"
+source = "https://help.openai.com/en/articles/20001354-gpt-6-and-other-models-in-chatgpt"
+
+[[model]]
+id = "openai/gpt-6.2-sol"
+name = "GPT-6.2 Sol"
+where = "Model by OpenAI, called through OpenAI's paid interface."
+cost = "paid"
+key = "OPENAI_API_KEY"
+connections = 4
+enabled = false
+# The price of prompts up to 272,000 tokens; every question here is far shorter.
+price = { input = 2.00, output = 10.00 }
+budget_usd = 20.00
+
+[model.generate]
+max_tokens = 16000
+# GPT-6.2 Sol always reasons: the interface refuses the effort "none".
+reasoning_effort = "medium"
+
+# The same page lists GPT-6.2 Sol in the model picker of Plus and of eligible
+# Enterprise accounts, and says that where Chat and Work are joined, the
+# default setting starts at Instant and can show GPT-6.2 Sol or GPT-6.3 Astra.
+[model.chat]
+checked = 2026-12-21
+
+[[model.chat.offers]]
+app = "ChatGPT (web, desktop and mobile apps)"
+plans = "Plus, and eligible Enterprise accounts, in the model picker"
+source = "https://help.openai.com/en/articles/20001354-gpt-6-and-other-models-in-chatgpt"
