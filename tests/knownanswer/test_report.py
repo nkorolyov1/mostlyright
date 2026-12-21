@@ -117,7 +117,7 @@ def test_every_form_says_that_replies_are_by_ai_and_that_the_guide_is_independen
 def test_the_page_names_its_maker_and_links_its_code_only_when_asked(report: Report) -> None:
     page = render_page(report, author="A. Person", code_link="https://example.org/code/")
     assert (
-        "<h2>About</h2><p>This guide is made by A. Person. Its code, method and questions "
+        "<h2>About</h2><p>Mostly Right is made by A. Person. Its code, method and questions "
         'are open: <a href="https://example.org/code/">example.org/code</a>.</p>'
     ) in page
     assert "<h2>About</h2>" not in render_page(report)

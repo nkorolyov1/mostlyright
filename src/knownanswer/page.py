@@ -21,13 +21,18 @@ only with the sign of the leading group, each beside its word.
 from __future__ import annotations
 
 import json
+import uuid
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from html import escape
 from math import ceil
 from typing import Any
 from urllib.parse import quote
 
+from .daily import TOPICS, Daily, DailyQuestion, Event, Reply
 from .edition import made_from_question_file
+from .mathml import Unknown, latex_to_mathml, text_with_math
+from .naming import NAME
 from .report import (
     INDEPENDENCE_NOTE,
     REPLIES_NOTE,
@@ -133,7 +138,8 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
   background-image:linear-gradient(var(--grid) 1px,transparent 1px),
     linear-gradient(90deg,var(--grid) 1px,transparent 1px);
   background-size:1.5rem 1.5rem}
-.band .wrap{padding-top:3.75rem;padding-bottom:2.25rem}
+.band .wrap{padding-top:2rem;padding-bottom:2.25rem}
+.guide .brand{font:700 1.25rem/1.2 var(--serif);letter-spacing:-.005em;margin:0 0 2.5rem}
 .guide h1{font:700 clamp(2.125rem,5.5vw,3.25rem)/1.08 var(--serif);letter-spacing:-.015em;
   margin:0 0 1rem;max-width:22ch}
 .guide .lead{font-size:1.3125rem;line-height:1.45;max-width:38rem;margin:0 0 1rem}
@@ -281,7 +287,8 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 #tip strong{display:block;font-size:.9375rem;font-weight:600}
 #tip span{display:block;opacity:.82}
 @media (max-width:40rem){
-  .band .wrap{padding-top:2.5rem;padding-bottom:1.75rem}
+  .band .wrap{padding-top:1.5rem;padding-bottom:1.75rem}
+  .guide .brand{margin-bottom:1.75rem}
   .guide .lead{font-size:1.1875rem}
   .card-scroll{overflow:visible}
   .guide .card thead{position:absolute;width:1px;height:1px;overflow:hidden;
@@ -313,6 +320,49 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
   .guide .models tbody th{font-weight:600}
   .guide .models td::before{content:attr(data-label);display:block;
     font-size:.75rem;color:var(--ink-2)}
+}
+.guide .today-link{font:600 .9375rem/1.5 var(--sans);margin:1.25rem 0 0}
+.today{margin:3.5rem 0 0;max-width:46rem}
+.guide .today h2{margin:0 0 .25rem}
+.guide .today p{max-width:none}
+.today-about{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:0 0 1rem}
+.exercise{background-color:var(--band);border:1px solid var(--grid);
+  border-left:3px solid var(--rule);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),
+    linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:1.5rem 1.5rem;padding:1.125rem 1.25rem;margin:0 0 1rem;
+  font-size:1.1875rem;line-height:1.75;overflow-x:auto}
+.guide .exercise p{margin:0}
+.guide math{font-size:1.05em}
+.exercise math,.reveal math{math-style:normal}
+.guide .today-try{margin:0 0 1rem}
+.reveal{border-top:2px solid var(--rule);border-bottom:1px solid var(--hairline)}
+.reveal>summary{font:600 1rem/1.4 var(--sans);padding:.8rem 0}
+.reveal-body{padding:0 0 1rem}
+.guide .right{margin:.25rem 0 .75rem}
+.guide .replies{margin:0 0 1rem;width:100%}
+.guide .replies td.given{white-space:normal;overflow-wrap:anywhere}
+.o-correct{color:var(--good);font-weight:600}
+.o-incorrect{color:var(--critical-ink);font-weight:600}
+.o-declined,.o-invalid{color:var(--ink-2);font-weight:600}
+.working,.where{margin:.5rem 0 0;border-top:1px solid var(--hairline)}
+.working>summary,.where>summary{font:.9375rem/1.4 var(--sans);padding:.6rem 0}
+.guide pre.reply{font:.8125rem/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  white-space:pre-wrap;overflow-wrap:anywhere;max-height:28rem;overflow:auto;margin:0 0 .5rem;
+  padding:.75rem 1rem;background:var(--wash);border-radius:4px}
+.reply-note,.checked-by{font:.8125rem/1.45 var(--sans);color:var(--ink-2);margin:0 0 .75rem}
+.guide .today-turns{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:.75rem 0 0}
+.news{margin:3.5rem 0 0;max-width:46rem}
+.guide .news h2{margin:0 0 .5rem}
+.news ul{list-style:none;padding:0;margin:.75rem 0 0}
+.news li{display:grid;grid-template-columns:9.5rem minmax(0,1fr);column-gap:1rem;
+  padding:.6rem 0;border-top:1px solid var(--hairline);max-width:none}
+.news li:last-child{border-bottom:1px solid var(--hairline)}
+.news time{font:600 .875rem/1.75 var(--sans);color:var(--ink-2);white-space:nowrap}
+.guide .news-feed{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:.75rem 0 0}
+@media (max-width:40rem){
+  .news li{grid-template-columns:1fr}
+  .exercise{font-size:1.0625rem;padding:1rem}
 }
 @media print{#tip{display:none}.guide main{max-width:none}}
 """
@@ -429,11 +479,31 @@ def _plural(count: int, word: str) -> str:
 
 
 def _band(inner: str) -> str:
-    """Return the top of the page, on the squared paper of an exercise book."""
-    return f'<header class="band"><div class="wrap">{inner}</div></header>'
+    """Return the top of the page, under the name, on the squared paper of an exercise book."""
+    return (
+        f'<header class="band"><div class="wrap"><p class="brand">{NAME}</p>{inner}</div></header>'
+    )
 
 
-def _hero(report: Report) -> str:
+def _clock(moment: str) -> str:
+    """Return the time of an ISO date and time in UTC, such as 11:43 UTC; empty without one."""
+    try:
+        when = datetime.fromisoformat(moment)
+    except ValueError:
+        return ""
+    if len(moment) <= 10:
+        return ""
+    return (when if when.tzinfo is None else when.astimezone(UTC)).strftime("%H:%M UTC")
+
+
+def utc_long_date(moment: str) -> str:
+    """Return the day of an ISO date and time in UTC, in words."""
+    from .report import utc_day
+
+    return long_date(utc_day(moment))
+
+
+def _hero(report: Report, daily: Daily | None = None, *, every_day: bool = False) -> str:
     counts = sorted({subject["questions"] for subject in report.subjects})
     per_subject = (
         f"{counts[0]} questions per subject"
@@ -459,8 +529,34 @@ def _hero(report: Report) -> str:
         f"{_plural(len(report.subjects), 'subject')}. Every answer is checked by computation, "
         "not by another AI model. The table below shows how often each one was right.</p>"
         f'<p class="meta">Edition {escape(report.condition.edition)}{source}, {per_subject}. '
-        f"Latest run {long_date(report.latest_run)}. Method version "
+        f"{_latest(report, daily, every_day=every_day)} Method version "
         f"{escape(report.method_version)}. {option}</p>"
+        f"{_today_link(report, daily)}"
+    )
+
+
+def _latest(report: Report, daily: Daily | None, *, every_day: bool) -> str:
+    """Return when the latest answers were given, and whether more come every day."""
+    if daily is None:
+        return f"Latest run {long_date(report.latest_run)}."
+    clock = _clock(daily.latest)
+    shown = f"Latest answers {utc_long_date(daily.latest)}{f' at {clock}' if clock else ''}."
+    return f"{shown} New answers are added every day." if every_day else shown
+
+
+def _topic(report: Report, question: DailyQuestion) -> str:
+    names = {subject["key"]: subject["name"] for subject in report.subjects}
+    subject = names.get(question.subject, question.subject)
+    topic = TOPICS.get(question.template)
+    return f"{subject}, {topic}" if topic else subject
+
+
+def _today_link(report: Report, daily: Daily | None) -> str:
+    if daily is None or daily.question is None:
+        return ""
+    return (
+        f'<p class="today-link"><a href="#today">Question of the day: '
+        f"{escape(_topic(report, daily.question))}</a></p>"
     )
 
 
@@ -1102,7 +1198,7 @@ def _method(
     )
     origin = (
         "<li>The questions and their answers come from a question file written by the "
-        "maker of this edition; this guide did not generate them. Before use, every answer "
+        f"maker of this edition; {NAME} did not generate them. Before use, every answer "
         "was read back by the answer checker, and an antiderivative was used only when its "
         "derivative equals the integrand. The other answers were not computed a second "
         "time.</li>"
@@ -1146,7 +1242,7 @@ def _about(author: str | None, code_link: str | None) -> str:
     """Return who makes the guide and where its code is, when they are given."""
     sentences = []
     if author:
-        sentences.append(f"This guide is made by {escape(author)}.")
+        sentences.append(f"{NAME} is made by {escape(author)}.")
     if code_link:
         shown = code_link.split("://", 1)[-1].rstrip("/")
         sentences.append(
@@ -1287,6 +1383,254 @@ def _progress(progress: Sequence[Mapping[str, Any]]) -> str:
     )
 
 
+OUTCOME_WORDS = {
+    "correct": "Right",
+    "incorrect": "Wrong",
+    "declined": "Declined",
+    "invalid": "Unreadable",
+}
+
+
+def _math(latex: str, plain: str) -> str:
+    """Return an answer drawn from its LaTeX, or its plain form in code type."""
+    if latex:
+        try:
+            return latex_to_mathml(latex)
+        except Unknown:
+            pass
+    return f"<code>{escape(plain)}</code>"
+
+
+def _given(reply: Reply) -> str:
+    if reply.outcome == "declined":
+        return "UNKNOWN" if reply.given.strip().upper() == "UNKNOWN" else "No answer"
+    if not reply.given:
+        return '<span class="quiet">No final answer found</span>'
+    return f"<code>{escape(reply.given)}</code>"
+
+
+def _working(reply: Reply, report: Report) -> str:
+    name = escape(shown_name(report, reply.model))
+    ask = " and find the mistake" if reply.outcome == "incorrect" else ""
+    note = ""
+    if reply.note is not None:
+        note = (
+            '<details class="where"><summary>Where it went wrong</summary>'
+            f"<p>{text_with_math(reply.note.text)}</p>"
+            f'<p class="checked-by">Checked by computation on {long_date(reply.note.checked)}.</p>'
+            "</details>"
+        )
+    return (
+        f'<details class="working"><summary>Read how {name} worked it out{ask}</summary>'
+        f'<pre class="reply">{escape(reply.text)}</pre>'
+        '<p class="reply-note">Generated by an AI model and shown as it was given, with its '
+        "formulas in LaTeX.</p></details>"
+        f"{note}"
+    )
+
+
+def _today(report: Report, daily: Daily | None) -> str:
+    """Return the question of the day: the question first, the answers behind a click."""
+    if daily is None or daily.question is None:
+        return ""
+    question = daily.question
+    source = (
+        "as the question file gives it"
+        if question.from_file
+        else "computed in two independent ways that agree"
+    )
+    rows = "".join(
+        f'<tr><th scope="row">{escape(shown_name(report, reply.model))}</th>'
+        f'<td class="given">{_given(reply)}</td>'
+        f'<td class="o-{reply.outcome}">{OUTCOME_WORDS.get(reply.outcome, reply.outcome)}</td></tr>'
+        for reply in question.replies
+    )
+    turns = (
+        "the only question that a model has answered wrongly so far"
+        if question.turns == 1
+        else f"the {question.turns:,} questions that at least one model answered wrongly"
+    )
+    return (
+        '<section class="today" id="today" aria-labelledby="today-title">'
+        '<h2 id="today-title">Question of the day</h2>'
+        f'<p class="today-about">{long_date(question.day)}. '
+        f"{escape(_topic(report, question))}.</p>"
+        f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
+        '<p class="today-try">Try it yourself first. At least one AI model answered it '
+        "wrongly.</p>"
+        '<details class="reveal"><summary>Show the answers</summary><div class="reveal-body">'
+        f'<p class="right">The right answer is {_math(question.answer_latex, question.answer)}, '
+        f"{source}.</p>"
+        '<table class="replies"><thead><tr><th scope="col">Model</th>'
+        '<th scope="col">Its final answer</th><th scope="col">Verdict</th></tr></thead>'
+        f"<tbody>{rows}</tbody></table>"
+        f"{''.join(_working(reply, report) for reply in question.replies)}"
+        "</div></details>"
+        f'<p class="today-turns">Each day has its own question, taken in turn from {turns}.</p>'
+        "</section>"
+    )
+
+
+def _names_list(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def event_words(event: Event, report: Report) -> tuple[str, str]:
+    """Return the title and the sentence of a change of the results."""
+    subjects = {subject["key"]: subject["name"] for subject in report.subjects}
+    subject = subjects.get(event.subject, event.subject)
+    name = shown_name(report, event.model) if event.model else ""
+    result = event.result
+    if event.kind == "answers":
+        answers = sum(item.answers for item in event.answered)
+        wrong = sum(item.wrong for item in event.answered)
+        models = len(event.answered)
+        were = "was" if wrong == 1 else "were"
+        verdict = f"{wrong:,} of them {were} wrong" if wrong else "none of them was wrong"
+        sentence = f"{_plural(answers, 'new answer')} from {_plural(models, 'model')}; {verdict}."
+        first = [shown_name(report, item.model) for item in event.answered if item.first]
+        if first and len(first) == models:
+            sentence = f"The first answers: {answers:,} from {_plural(models, 'model')}; {verdict}."
+        elif first:
+            sentence += f" First answers from {_names_list(first)}."
+        title = f"{long_date(event.day)}: {_plural(answers, 'new answer')}, {wrong:,} wrong"
+        return title, sentence
+    if event.kind == "finished" and event.finished:
+        done = [(subjects.get(key, key), found) for key, found in event.finished]
+        unread = [where for where, found in done if not found.measured]
+        if len(done) == 1:
+            [(where, found)] = done
+            share = shown_share(found.correct.count, found.scored)
+            sentence = (
+                f"{name} has answered all {found.scored:,} questions of {where}: "
+                f"{found.correct.count:,} right ({share})."
+            )
+            if unread:
+                sentence += (
+                    " Too many of its answers could not be read for this share to be compared."
+                )
+            return f"{name} finished {where}: {share} right", sentence
+        total = sum(found.scored for _, found in done)
+        shares = [
+            f"{shown_share(found.correct.count, found.scored)} in {where}" for where, found in done
+        ]
+        sentence = (
+            f"{name} has answered all {total:,} questions of {_plural(len(done), 'subject')}. "
+            f"Right: {_names_list(shares)}."
+        )
+        if unread:
+            sentence += (
+                f" In {_names_list(unread)}, too many of its answers could not be read for the "
+                "share to be compared."
+            )
+        return f"{name} finished {_plural(len(done), 'subject')}", sentence
+    if event.kind == "warning" and result is not None:
+        sentence = (
+            f"Warning: {name} in {subject}. {result.incorrect.count:,} of {result.scored:,} "
+            f"answers were wrong ({percent(result.incorrect.share)}; 95% interval "
+            f"{interval(result.incorrect)})."
+        )
+        return f"Warning: {name} in {subject}", sentence
+    if event.kind == "withdrawn":
+        sentence = (
+            f"The warning about {name} in {subject} no longer holds. With {event.pairs:,} pairs "
+            "of model and subject now tested, the test for a warning is stricter, and its share "
+            "of wrong answers no longer passes it."
+        )
+        return f"Warning withdrawn: {name} in {subject}", sentence
+    return long_date(event.day), ""
+
+
+def _news(report: Report, daily: Daily | None, feed_link: str | None, shown: int = 6) -> str:
+    """Return the latest changes of the results, the newest first."""
+    if daily is None or not daily.events:
+        return ""
+    items = "".join(
+        f'<li><time datetime="{escape(event.day)}">{long_date(event.day)}</time>'
+        f"<span>{escape(event_words(event, report)[1])}</span></li>"
+        for event in daily.events[:shown]
+    )
+    feed = (
+        f'<p class="news-feed">Every change is also in a feed that a feed reader can follow: '
+        f'<a href="{escape(feed_link, quote=True)}">{escape(feed_link)}</a>.</p>'
+        if feed_link
+        else ""
+    )
+    return (
+        '<section class="news" aria-labelledby="news-title"><h2 id="news-title">What\u2019s new'
+        f"</h2><ul>{items}</ul>{feed}</section>"
+    )
+
+
+#: The namespace of the identifiers of the feed and its entries.
+_FEED_IDS = uuid.UUID("a8f0c5d2-63e1-4b7a-9c2e-5d41f07b9e36")
+
+
+def _feed_id(text: str) -> str:
+    return f"urn:uuid:{uuid.uuid5(_FEED_IDS, text)}"
+
+
+def _stamp(moment: str) -> str:
+    """Return an ISO date, or date and time, as an Atom time in UTC."""
+    try:
+        when = datetime.fromisoformat(moment)
+    except ValueError:
+        return f"{moment[:10]}T00:00:00Z"
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return when.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _feed_text(event: Event, report: Report) -> str:
+    """Return the text of a feed entry: its sentence, and for answers each model's share."""
+    sentence = event_words(event, report)[1]
+    if event.kind != "answers":
+        return sentence
+    subjects = {subject["key"]: subject["name"] for subject in report.subjects}
+    lines = [sentence, ""]
+    for item in event.answered:
+        where = ", ".join(f"{subjects.get(key, key)} {count:,}" for key, count in item.subjects)
+        lines.append(
+            f"{shown_name(report, item.model)}: {_plural(item.answers, 'answer')} ({where}), "
+            f"{item.wrong:,} wrong."
+        )
+    return "\n".join(lines)
+
+
+def render_feed(report: Report, daily: Daily, *, author: str | None = None) -> str:
+    """Return the changes of the results as an Atom feed, which lives beside the page."""
+    subjects = {subject["key"]: subject["name"] for subject in report.subjects}
+    entries = []
+    for event in daily.events:
+        keys = [event.subject] if event.subject else [key for key, _ in event.finished]
+        category = "".join(
+            f'<category term="{escape(key)}" label="{escape(subjects.get(key, key))}"/>'
+            for key in keys
+        )
+        entries.append(
+            "<entry>"
+            f"<title>{escape(event_words(event, report)[0], quote=False)}</title>"
+            f"<id>{_feed_id(report.condition.edition_sha256 + '/' + event.key)}</id>"
+            '<link rel="alternate" type="text/html" href="./"/>'
+            f"<updated>{_stamp(event.when)}</updated>{category}"
+            f'<content type="text">{escape(_feed_text(event, report), quote=False)}</content>'
+            "</entry>"
+        )
+    updated = max((event.when for event in daily.events), default=daily.latest, key=_stamp)
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en">'
+        f"<title>{escape(NAME)}: what\u2019s new</title>"
+        f"<subtitle>{escape(HEADLINE)}</subtitle>"
+        f"<id>{_feed_id('feed/' + report.condition.edition_sha256)}</id>"
+        '<link rel="alternate" type="text/html" href="./"/>'
+        '<link rel="self" type="application/atom+xml" href="feed.xml"/>'
+        f"<updated>{_stamp(updated)}</updated>"
+        f"<author><name>{escape(author or NAME, quote=False)}</name></author>"
+        f"{''.join(entries)}</feed>\n"
+    )
+
+
 def _document(title: str, body: str) -> str:
     return (
         '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
@@ -1304,6 +1648,9 @@ def render_page(
     labels: Mapping[str, Mapping[str, Any]] | None = None,
     author: str | None = None,
     code_link: str | None = None,
+    daily: Daily | None = None,
+    feed_link: str | None = None,
+    every_day: bool = False,
 ) -> str:
     """Return the report as one HTML document.
 
@@ -1319,13 +1666,16 @@ def render_page(
             lists the models of the unfinished runs as well.
         author: the person who makes the guide; an About section names them.
         code_link: the address of the code of the guide, linked in that section.
+        daily: the question of the day and the latest changes of the results.
+        feed_link: the address of the feed of those changes, relative to the page.
+        every_day: whether the page says that new answers are added every day.
     """
     names = {subject["key"]: subject["name"] for subject in report.subjects}
     top = _scale_top(report)
     subjects = "".join(
         _subject(report, subject["key"], subject["name"], top) for subject in report.subjects
     )
-    title = f"{HEADLINE} Edition {escape(report.condition.edition)}"
+    title = f"{NAME}: {HEADLINE} (edition {escape(report.condition.edition)})"
     imported = made_from_question_file(report.condition.generator_version)
     method = _method(
         report.rules, report.tested_pairs, question_file=imported, suggestion=report.suggestion
@@ -1334,8 +1684,9 @@ def render_page(
     # says so goes with the details.
     warnings = _warnings(report, names)
     body = (
-        f"{_banner(report)}{_band(_hero(report))}<main>{_card(report)}"
-        f"{warnings if report.warnings else ''}"
+        f"{_banner(report)}{_band(_hero(report, daily, every_day=every_day))}<main>"
+        f"{_card(report)}{warnings if report.warnings else ''}"
+        f"{_today(report, daily)}{_news(report, daily, feed_link)}"
         f"{_guidance(report, imported=imported, code_link=code_link)}"
         f"{_facts(report, imported=imported, log_links=log_links, author=author)}"
         f"{_suggestion(report)}"
@@ -1405,4 +1756,4 @@ def render_waiting_page(
         f"{_independence()}{_about(author, code_link)}"
         '</main><div id="tip" role="tooltip"></div>'
     )
-    return _document(f"{HEADLINE} Edition {escape(edition)}", body)
+    return _document(f"{NAME}: {HEADLINE} (edition {escape(edition)})", body)

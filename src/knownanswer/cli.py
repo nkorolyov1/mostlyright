@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import sys
 import zipfile
 from collections.abc import Mapping, Sequence
+from datetime import UTC, date, datetime
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+from . import published
 from .answers.check import KINDS, AnswerSpec, check_answer
 from .edition import (
     DEFAULT_PER_TEMPLATE,
+    Edition,
     build_edition,
     load_edition,
     made_from_question_file,
@@ -98,12 +102,10 @@ def _verify_edition(args: argparse.Namespace) -> int:
     return 1
 
 
-#: An account of a provider, as some providers name it in their error messages:
-#: ``org_`` or ``org-`` and 20 or more letters and digits, as in a rate-limit
-#: message that names the organisation whose limit was reached.
-_ACCOUNT_ID = re.compile(rb"\borg[_-][0-9A-Za-z]{20,}")
+#: The accounts of providers (see `published.ACCOUNT_ID`), in the bytes of a log.
+_ACCOUNT_ID = re.compile(published.ACCOUNT_ID.pattern.encode())
 #: What the published copy of a log holds in place of an account.
-ACCOUNT_ID_REMOVED = b"[account id removed]"
+ACCOUNT_ID_REMOVED = published.ACCOUNT_ID_REMOVED.encode()
 
 
 def _copy_log(source: Path, target: Path) -> None:
@@ -155,6 +157,21 @@ def _web_address(text: str) -> str:
     return text
 
 
+def _day(text: str) -> str:
+    """Accept a day as YYYY-MM-DD."""
+    try:
+        return date.fromisoformat(text).isoformat()
+    except ValueError:
+        raise argparse.ArgumentTypeError("give a day as YYYY-MM-DD") from None
+
+
+def _write(path: Path, text: str) -> None:
+    """Write a file whole: a reader sees the old file or the new one, never a part."""
+    partial = path.with_name(f".{path.name}.partial")
+    partial.write_text(text, encoding="utf-8")
+    os.replace(partial, path)
+
+
 def write_report(
     log_dir: Path,
     out: Path,
@@ -166,22 +183,51 @@ def write_report(
     publish_logs: bool = False,
     author: str | None = None,
     code_link: str | None = None,
+    questions: Edition | None = None,
+    today: str | None = None,
+    every_day: bool = False,
 ) -> int:
-    """Build the report from a folder of logs and write its three files.
+    """Build the report from a folder of logs and write its files.
 
     With publish_logs, the logs that the report uses are copied to a folder
     `logs` beside the page, without the accounts of providers that their error
     messages may name, and the page links to them.  With author and
-    code_link, the page names who makes the guide and links its code.
+    code_link, the page names who makes the guide and links its code.  The
+    page shows the question of the day (by default, of today in UTC), with
+    the question as the edition gives it when its file is given or packaged;
+    the changes of the results go into a feed, `feed.xml`, beside the page.
     """
-    from .page import render_page
-    from .report import ReportError, collect, to_json, to_markdown
+    from .daily import build_daily
+    from .page import render_feed, render_page
+    from .report import ReportError, collect, read_parts, to_json, to_markdown
 
+    parts = read_parts(log_dir)
     try:
-        report = collect(log_dir, edition=edition, decline_option=decline, labels=labels)
+        report = collect(
+            log_dir, edition=edition, decline_option=decline, labels=labels, parts=parts
+        )
     except ReportError as problem:
         print(f"No report: {problem}", file=sys.stderr)
         return 1
+    if questions is None:
+        try:
+            questions = load_edition(report.condition.edition)
+        except (OSError, ValueError):
+            questions = None
+    daily = None
+    try:
+        daily = build_daily(
+            parts[0],
+            report,
+            today=today or datetime.now(UTC).date().isoformat(),
+            edition=questions,
+        )
+    except Exception as problem:  # the page is written without these parts
+        print(
+            "The question of the day and the latest changes are left out of the page: "
+            f"{type(problem).__name__}: {problem}",
+            file=sys.stderr,
+        )
     out.mkdir(parents=True, exist_ok=True)
     if publish_logs:
         names = {name for model in report.models for name in model.log_files}
@@ -195,10 +241,15 @@ def write_report(
         labels=labels,
         author=author,
         code_link=code_link,
+        daily=daily,
+        feed_link="feed.xml" if daily is not None else None,
+        every_day=every_day,
     )
-    (out / "report.json").write_text(to_json(report), encoding="utf-8")
-    (out / "report.md").write_text(to_markdown(report), encoding="utf-8")
-    (out / "index.html").write_text(page, encoding="utf-8")
+    _write(out / "report.json", to_json(report))
+    _write(out / "report.md", to_markdown(report))
+    if daily is not None:
+        _write(out / "feed.xml", render_feed(report, daily, author=author))
+    _write(out / "index.html", page)
     models, warnings = len(report.models), len(report.warnings)
     test = ""
     if report.suggestion is not None:
@@ -237,6 +288,8 @@ def _report(args: argparse.Namespace) -> int:
         publish_logs=args.publish_logs,
         author=args.author,
         code_link=args.code_link,
+        today=args.today,
+        every_day=args.every_day,
     )
 
 
@@ -300,6 +353,9 @@ def _run(args: argparse.Namespace) -> int:
             publish_logs=args.publish_logs,
             author=args.author,
             code_link=args.code_link,
+            questions=edition,
+            today=args.today,
+            every_day=args.every_day,
         )
         if args.logs.is_dir()
         else 1
@@ -316,7 +372,7 @@ def _run(args: argparse.Namespace) -> int:
             author=args.author,
             code_link=args.code_link,
         )
-        (args.site / "index.html").write_text(page, encoding="utf-8")
+        _write(args.site / "index.html", page)
         print(f"No model has a scored answer yet: {args.site / 'index.html'} says so.")
     return 0
 
@@ -404,6 +460,19 @@ def _power(args: argparse.Namespace) -> int:
     return 0
 
 
+def _daily_arguments(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--today",
+        type=_day,
+        help="the day of the question of the day, as YYYY-MM-DD (by default today, in UTC)",
+    )
+    command.add_argument(
+        "--every-day",
+        action="store_true",
+        help="say on the page that new answers are added every day",
+    )
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="knownanswer",
@@ -442,6 +511,7 @@ def _parser() -> argparse.ArgumentParser:
     report.add_argument(
         "--code-link", type=_web_address, help="address of the guide's code, linked on the page"
     )
+    _daily_arguments(report)
     report.set_defaults(run=_report)
 
     run = commands.add_parser(
@@ -469,6 +539,7 @@ def _parser() -> argparse.ArgumentParser:
         help="ask nothing; write the page from the logs as they are (needs --site)",
     )
     run.add_argument("--display", default="none", choices=("none", "plain", "log", "rich"))
+    _daily_arguments(run)
     run.set_defaults(run=_run)
 
     simulate = commands.add_parser("simulate", help="run simulated models and build a report")

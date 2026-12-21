@@ -294,7 +294,7 @@ def test_the_command_writes_the_page(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert "<h2>No results yet</h2>" in page
     assert "Model A" in page
     assert "KNOWNANSWER_ABSENT_KEY" not in page
-    assert "This guide is made by A. Person." in page
+    assert "Mostly Right is made by A. Person." in page
     assert '<a href="https://example.org/code">example.org/code</a>' in page
     assert "Some App: Free plan" in page
     assert "Checked on 21 December 2026" in page

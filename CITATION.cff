@@ -11,9 +11,9 @@ message: >-
   If you use this software, its question editions or its results, please cite
   it with the data below.
 type: software
-title: "KnownAnswer: how often AI models answer course questions correctly, by subject"
+title: "Mostly Right: how often AI models answer course questions correctly, by subject"
 abstract: >-
-  KnownAnswer measures how often an AI model gives a right answer, a wrong
+  Mostly Right measures how often an AI model gives a right answer, a wrong
   answer or no answer to university course questions, subject by subject. Its
   own questions are generated from templates. Every reference answer is
   computed in two independent ways before a model is asked, and a program

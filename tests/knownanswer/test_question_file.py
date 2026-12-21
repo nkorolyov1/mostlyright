@@ -249,7 +249,7 @@ def test_a_question_that_cannot_be_used_is_refused(question: str, problem: str) 
     [
         ('subject = "algebra"\n[[question]]\nprompt = "Q"', "name must be the name"),
         ('name = "Bad Name"\n[[question]]\nprompt = "Q"', "name must be the name"),
-        ('name = "pilot"\n[[question]]\nprompt = "Q"', "belongs to an edition of KnownAnswer"),
+        ('name = "pilot"\n[[question]]\nprompt = "Q"', "belongs to an edition of Mostly Right"),
         ('name = "a"\n[[questions]]\nprompt = "Q"', "(write each question as a [[question]]"),
         ('name = "a"\n', "the file has no questions"),
         ('name = "a"\nsubject = "physics"\n[[question]]\nprompt = "Q"', "unknown subject"),

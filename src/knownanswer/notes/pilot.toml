@@ -1,0 +1,119 @@
+# Where a reply went wrong: the notes shown with the question of the day.
+#
+# Each note belongs to one reply, named by its question, its model and the
+# start of the SHA-256 digest of the reply as the page shows it; with any other
+# reply, the note is not shown.  Every number in a note was computed again, and
+# tests/knownanswer/test_notes.py repeats those computations.
+edition_sha256 = "81365348266e6be16e5f02dff0f283bae23ed21ce9d0a7b01026b9d7745fa380"
+
+[[note]]
+question = "pilot/algebra/determinant/014"
+model = "google/gemini-3.5-flash-lite"
+reply_sha256 = "6d2ddee5fdbd8c0e"
+checked = 2026-12-21
+text = '''
+The row operations are right: the matrix they give has the same determinant. The slip
+is in the expansion along its third column, which the reply says is zero except in
+row 3. That column is $(0, 0, 1, 5)$: the entry 5 in row 4 adds a term of
+$5 \cdot 68 = 340$, which the reply leaves out. So $\det(A) = 1072 + 340 = 1412$.
+'''
+
+[[note]]
+question = "pilot/algebra/determinant/017"
+model = "google/gemini-3.5-flash-lite"
+reply_sha256 = "8c30e4140c6f059f"
+checked = 2026-12-21
+text = '''
+The two minors are right: $M_{22} = -393$ and $M_{24} = -178$. The slip is in the sign
+of the cofactor of the entry $-1$ in row 2, column 4: $(-1)^{2+4} = 1$, so its term is
+$(-1) \cdot M_{24}$, and the reply makes it $+M_{24}$. Then
+$\det(A) = -3 \cdot (-393) - (-178) = 1357$.
+'''
+
+[[note]]
+question = "pilot/algebra/determinant/020"
+model = "google/gemini-3.5-flash-lite"
+reply_sha256 = "86fa40f20b930f37"
+checked = 2026-12-21
+text = '''
+The row operations are right, and so is the $3 \times 3$ determinant, 1692. The slip is
+in the expansion along the first column: its only entry that is not zero is 1, in
+row 2, so $\det(A) = 1 \cdot (-1)^{2+1} \cdot 1692 = -1692$. The reply writes that entry
+as $-1$, so its two minus signs cancel.
+'''
+
+[[note]]
+question = "pilot/algebra/determinant/032"
+model = "google/gemini-3.5-flash-lite"
+reply_sha256 = "6b88bda6f84d546a"
+checked = 2026-12-21
+text = '''
+The row operations are right. The slip is in the expansion of $B$ along its first
+column, which mixes two forms of the matrix: the first term uses the minor of the
+reduced matrix, whose row 3 is $(0, 5, 12)$, while the last term uses the entry 11
+that row 3 held before. Either form alone gives $\det(B) = 952$, for example
+$8 \cdot 119$ from the reduced one, so $\det(A) = -952$.
+'''
+
+[[note]]
+question = "pilot/algebra/determinant/047"
+model = "google/gemini-3.5-flash-lite"
+reply_sha256 = "615ee8847a08d794"
+checked = 2026-12-21
+text = '''
+The expansion along the first row is right, and so is $\det(M_{12}) = 138$. The slip
+is in $\det(M_{11})$: along its third row, the signs of the cofactors are plus, minus,
+plus, and the reply uses minus, plus, minus. With the right signs,
+$\det(M_{11}) = (-2)(33) - (1)(-19) = -47$, not 47, and
+$\det(A) = -(-47) - 5 \cdot 138 = -643$.
+'''
+
+[[note]]
+question = "pilot/algebra/eigenvalues/006"
+model = "google/gemini-3.5-flash-lite"
+reply_sha256 = "aba7d51ce2f3b46f"
+checked = 2026-12-21
+text = '''
+The characteristic polynomial is set up correctly; the slip is in the product
+$19 \cdot 26$, which is 494, not 490. So
+$\det(A - \lambda I) = \lambda^2 + 7\lambda + 6 = (\lambda + 1)(\lambda + 6)$, and the
+eigenvalues are $-1$ and $-6$. A quick check: the product of the eigenvalues equals
+the determinant of the matrix, $19 \cdot (-26) + 500 = 6$, while $(-2)(-5) = 10$.
+'''
+
+[[note]]
+question = "pilot/algebra/eigenvalues/036"
+model = "google/gemini-3.5-flash-lite"
+reply_sha256 = "8c7d7ce5d4c064dc"
+checked = 2026-12-21
+text = '''
+The characteristic polynomial is set up correctly; the slip is in the product
+$(-15)(23)$, which is $-345$, not $-351$. So the polynomial is
+$\lambda^2 - 8\lambda + 15 = (\lambda - 3)(\lambda - 5)$, and the eigenvalues are 3 and 5.
+A quick check: the product of the eigenvalues equals the determinant of the matrix,
+$(-15)(23) - (30)(-12) = 15$, while $(4 - \sqrt{7})(4 + \sqrt{7}) = 9$.
+'''
+
+[[note]]
+question = "pilot/algebra/linear_system/002"
+model = "google/gemini-3.5-flash-lite"
+reply_sha256 = "3eb5236211f151e4"
+checked = 2026-12-21
+text = '''
+The values of $y$ and $z$ are right. The slip is in the last step for $x$:
+$\frac{6}{5} = \frac{66}{55}$, not $\frac{330}{55}$. So
+$x = -\frac{796}{55} + \frac{66}{55} = -\frac{730}{55} = -\frac{146}{11}$. A check that
+finds it: with $x = -\frac{466}{55}$, the second equation gives $5x - 2y = 30$, not 6.
+'''
+
+[[note]]
+question = "pilot/algebra/linear_system/011"
+model = "google/gemini-3.5-flash-lite"
+reply_sha256 = "328bfc769eb4d251"
+checked = 2026-12-21
+text = '''
+The first steps are right. The slip is in subtracting Equation 7 from Equation 1 to
+eliminate $z$: $-4z - 4z = -8z$, so $z$ is still there, and the reply drops it. Adding
+the two equations eliminates $z$ and gives $x - 9y = \frac{31}{3}$. With Equation 6,
+this gives $y = -\frac{44}{39}$, then $x = \frac{7}{39}$ and $z = -\frac{82}{39}$.
+'''

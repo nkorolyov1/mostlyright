@@ -1,4 +1,4 @@
-# KnownAnswer
+# Mostly Right
 
 How often does an AI model give a right answer, a wrong answer or no answer
 to a course question, and does that depend on the subject?
@@ -9,6 +9,10 @@ the two apart. This project measures it, subject by subject, in a way that
 anyone can repeat, and publishes the result as a guide: which models answered
 how often correctly, and where a model answered wrongly too often to be
 relied on.
+
+The program keeps the project's first name, `knownanswer`, for its package,
+its command, its Inspect task and its folders on a server: the logs of every
+run are found by that name.
 
 The name says how the project's own questions work: the answer to each
 question is known before any model is asked, because a program computed it.
@@ -283,7 +287,7 @@ packaged edition: `edition = "my-questions.jsonl"` in the file of models, or
 
 Before you rely on it:
 
-- **The answers are yours.** KnownAnswer did not set the questions, so it
+- **The answers are yours.** Mostly Right did not set the questions, so it
   cannot know that an answer is right, and a wrong answer in the file counts
   against every model that answers the question correctly. It refuses what it
   can show to be unusable, and names every problem of the file at once: an
@@ -292,7 +296,7 @@ Before you rely on it:
   whose derivative is not the integrand. It prints every answer as it read it:
   check, for example, that `1/2x` was meant as x/2, which is how it is read.
 - **Exact answers only, in the six subjects.** Proofs, explanations and
-  answers in words cannot be checked without a judge model, which KnownAnswer
+  answers in words cannot be checked without a judge model, which Mostly Right
   does not use.
 - **A small set gives counts, not verdicts.** With fewer than 100 questions in
   a subject the guide shows how many answers of each model were right, wrong
@@ -305,6 +309,29 @@ Before you rely on it:
 - **The guide says where the questions come from.** The page of an edition
   made from a question file says so, and does not claim that its answers were
   computed twice.
+
+## The question of the day
+
+The page has a question of the day: one of the questions that at least one
+model answered wrongly, to try before opening the answers. Behind a click are
+the right answer, each model's final answer and verdict, and each model's
+whole reply, so a student can find the mistake and a teacher can use it in
+class. Where a reply went wrong can be explained in a note (in
+`src/knownanswer/notes`): a note is tied to one reply by the digest of its
+text, and every number in it is computed again by the tests.
+
+The questions take turns, and the choice depends on the logs and the date
+(in UTC) alone: written again on the same day, the page shows the same
+question. Below it, the page lists what is new, day by day: the answers, the
+subjects a model has finished, and the warnings given or withdrawn. The same
+list is in `feed.xml` beside the page, for a feed reader.
+
+```bash
+uv run knownanswer report logs --out report --today 2027-01-05   # the page of another day
+```
+
+`--every-day` adds that new answers come every day: use it only when a
+session really runs every day.
 
 ## Other commands
 

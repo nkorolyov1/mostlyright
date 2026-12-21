@@ -1,0 +1,9 @@
+[Unit]
+Description=Mostly Right: a new question of the day when the day begins (UTC)
+
+[Timer]
+OnCalendar=*-*-* 00:05:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

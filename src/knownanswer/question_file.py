@@ -14,7 +14,7 @@ one ``[[question]]`` table for each question::
     integrand = "3x^2 + 2"
     answer = "x^3 + 2x"
 
-KnownAnswer did not set these questions, so it cannot know that an answer is
+Mostly Right did not set these questions, so it cannot know that an answer is
 right.  It refuses what it can show to be unusable, and names every problem of
 the file at once: keys that it does not know, an answer that the answer reader
 cannot read or that has no real value, a decimal where an exact value is
@@ -70,6 +70,7 @@ from .answers.expr import (
 )
 from .answers.parse import ParseError, normalize, parse_expression, split_items
 from .edition import QUESTION_FILE_GENERATOR, Edition, digest, packaged_editions
+from .naming import NAME
 from .questions import SUBJECTS, Question
 from .questions.base import latex
 
@@ -182,7 +183,7 @@ def _file_problems(raw: Mapping[str, Any]) -> list[str]:
             'hyphens, such as "calculus-midterm-2027"'
         )
     elif name in packaged_editions():
-        problems.append(f"the name {name} belongs to an edition of KnownAnswer; choose another")
+        problems.append(f"the name {name} belongs to an edition of {NAME}; choose another")
     subject = raw.get("subject")
     if subject is not None and subject not in SUBJECTS:
         problems.append(f"unknown subject {subject!r}; choose from {', '.join(SUBJECTS)}")

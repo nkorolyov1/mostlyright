@@ -1,7 +1,7 @@
-# Running KnownAnswer on a server
+# Running Mostly Right on a server
 
 One session a day asks every model the questions that are still open, inside
-the limits of its provider, and writes the page. Nothing of KnownAnswer
+the limits of its provider, and writes the page. Nothing of Mostly Right
 listens on the network: the command starts, works and ends. A web server that
 is already there shows the folder that holds the page.
 
@@ -20,7 +20,7 @@ explains the file of models and what a session does.
 | `/var/lib/knownanswer/logs` | the logs. They are the only memory of a run: keep a copy. |
 | `/var/lib/knownanswer/state` | the count of today's requests and `status.json` |
 | `/var/lib/knownanswer/site` | the page, before it is copied |
-| `/etc/systemd/system/knownanswer-*` | two services and a timer |
+| `/etc/systemd/system/knownanswer-*` | two services and two timers |
 
 The command runs as a user that exists only while it runs and can write only
 below `/var/lib/knownanswer`. It gets the keys from systemd and cannot read
@@ -161,40 +161,54 @@ without billing: with billing switched on, the same models are charged.
 ## First start
 
 ```bash
-systemctl start knownanswer-sample           # a sample page from simulated models
 knownanswer_dry() ( set -a; . /etc/knownanswer/keys.env; set +a
     /opt/knownanswer/venv/bin/knownanswer run --models /etc/knownanswer/models.toml \
     --logs /var/lib/knownanswer/logs --state /var/lib/knownanswer/state --dry-run )
 knownanswer_dry                              # what a session would do; calls nothing
 systemctl start knownanswer-run              # one session now
 systemctl enable --now knownanswer-run.timer # one session every day at 10:20 UTC
+systemctl enable --now knownanswer-page.timer # a new question of the day at 00:05 UTC
 ```
 
 The dry run reads the keys the way the service does; the parentheses keep
 them out of your shell. Before any model has a scored answer, the page says
-so and links to the sample. The sample is made from simulated models and
-says so on every figure. After an update, `systemctl start knownanswer-sample`
-makes it again with the new program.
+so. To try the program first, `knownanswer simulate` makes a page from
+simulated models on your own computer; it says on every figure that its data
+is simulated. Such a page is for checking the program, not for publishing.
 
 The page itself is written again by the next session. To write it at once
-with the new program, while no session is running and without asking any
-model, run the command of the service with `--page-only`, as the service's
-own user, then copy the page:
+with the new program, without asking any model, start the service that
+writes it for a new day; it waits for nothing and copies the page:
 
 ```bash
-systemd-run --wait --collect -p DynamicUser=yes -p User=knownanswer \
-    -p "StateDirectory=knownanswer knownanswer/home knownanswer/cache" \
-    -p WorkingDirectory=/var/lib/knownanswer \
-    -p Environment=HOME=/var/lib/knownanswer/home \
-    -p Environment=INSPECT_CACHE_DIR=/var/lib/knownanswer/cache \
-    /opt/knownanswer/venv/bin/knownanswer run --models /etc/knownanswer/models.toml \
-    --logs /var/lib/knownanswer/logs --state /var/lib/knownanswer/state \
-    --site /var/lib/knownanswer/site --sample-link sample/ --publish-logs \
-    --author "Your Name" --page-only
-/opt/knownanswer/publish.sh
+systemctl start knownanswer-page             # skipped while a session runs
 ```
 
-Give it the options of the `ExecStart` line of `knownanswer-run.service`.
+Its options are those of `knownanswer-run.service`, with `--page-only`:
+when you change the options of one, change the other.
+
+## The question of the day and what is new
+
+Below the table, the page shows a question of the day: one of the questions
+that at least one model answered wrongly, with every model's final answer,
+its verdict and its whole reply behind a click. The questions take turns, and
+the choice depends on the logs and the day (in UTC) alone: the page written
+again on the same day shows the same question. `knownanswer-page.timer`
+writes the page again at 00:05 UTC, asking no model, so that the question
+changes when the day begins; while a session runs, it does nothing, and the
+session writes the page when it ends. `--today YYYY-MM-DD` shows the page of
+another day, for example to look at tomorrow's question.
+
+Where a reply went wrong can be explained in a note: the files in
+`src/knownanswer/notes` hold them, each tied to one reply by the digest of its
+text, so a note is never shown with another reply. Every number in a note is
+computed again by `tests/knownanswer/test_notes.py`.
+
+Below the question, the page lists what is new: the answers of each day, the
+subjects that a model has finished, and the warnings that were given or
+withdrawn. The same list is in `feed.xml`, an Atom feed beside the page, which
+a feed reader can follow. Both are made from the logs, day by day, as the
+results stood at the end of each day.
 
 To rehearse a run before a key exists, put a model whose identifier begins
 with `mockllm/` into a file of models of its own and give the command
@@ -208,7 +222,7 @@ holds a simulated model is marked as simulated data.
 ```bash
 journalctl -u knownanswer-run -n 40          # one line for each model, each session
 cat /var/lib/knownanswer/state/status.json   # the same, with the reason when a model waits
-systemctl list-timers knownanswer-run.timer  # when the next session starts
+systemctl list-timers 'knownanswer-*'        # when the next session and the next page start
 ```
 
 A session can last an hour or more, because requests are spaced out;
@@ -248,7 +262,7 @@ Without the line, or with `false`, there is no test. A model gets the
 questions of the test in the sessions after its run is finished: 600 more
 questions with the pilot edition, inside the same daily limits and spending
 limits. The page shows the results in a section of its own once they are
-in; the sample shows that section too, from simulated models. The dry run of
+in. The dry run of
 the first start (`knownanswer_dry`) says, for each model, how far its test
 is and what the next session would ask.
 
@@ -287,12 +301,13 @@ Do not delete them: they are the evidence for the page that was shown before.
 
 ```bash
 systemctl disable --now knownanswer-run.timer    # no more sessions
+systemctl disable --now knownanswer-page.timer   # no more pages for a new day
 systemctl stop knownanswer-run                   # end a session that is under way
 ```
 
 A session that is stopped loses nothing: the answers that were scored are in
 its log, and the next session asks only the rest.
 
-To remove everything: delete the three units in `/etc/systemd/system`, run
+To remove everything: delete the four units in `/etc/systemd/system`, run
 `systemctl daemon-reload`, and delete `/opt/knownanswer`, `/etc/knownanswer`
 and, after copying the logs, `/var/lib/private/knownanswer`.

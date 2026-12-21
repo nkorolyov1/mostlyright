@@ -20,8 +20,8 @@ import json
 import zipfile
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from dataclasses import asdict, dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -125,6 +125,8 @@ class Answer:
     notes: tuple[str, ...]
     #: In the wrong-suggestion test: whether the final answer is the student's.
     took: bool | None = None
+    #: The final answer as the answer reader found it in the reply.
+    given: str = ""
 
 
 @dataclass(slots=True)
@@ -157,6 +159,8 @@ class Part:
     #: number of its questions in each subject.  Empty for other logs.
     suggestion_version: str = ""
     suggestion_subjects: dict[str, int] = field(default_factory=dict)
+    #: When the log was finished, or an empty text while it is written.
+    completed: str = ""
 
     @property
     def settings_key(self) -> str:
@@ -176,6 +180,8 @@ class Run:
     answers: dict[str, Answer] = field(default_factory=dict)
     #: Questions that were asked and have no scored answer in any log.
     failed: set[str] = field(default_factory=set)
+    #: For every counted answer, the log that holds it.
+    found: dict[str, Part] = field(default_factory=dict)
 
     @property
     def used(self) -> list[Part]:
@@ -404,6 +410,7 @@ def _read_header(info: Any, task: str = TASK_NAME) -> Part | None:
         source=info,
         suggestion_version=str(metadata.get("suggestion_version", "")),
         suggestion_subjects=dict(metadata.get("suggestion_subjects") or {}),
+        completed=str(log.stats.completed_at or "") if log.stats else "",
     )
 
 
@@ -453,6 +460,7 @@ def _read_answers(part: Part) -> None:
             reason=str(details.get("reason", "")),
             notes=tuple(details.get("notes") or ()),
             took=None if took is None else bool((took.metadata or {}).get("took")),
+            given=str(score.answer or "") if score else "",
         )
     part.began = min(starts[1:] or starts)
     part.tokens = dict(sorted(tokens.items()))
@@ -533,6 +541,7 @@ def join_runs(parts: list[Part], condition: Condition) -> tuple[list[Run], list[
             for key, answer in part.scored.items():
                 if key not in run.answers:
                     run.answers[key] = answer
+                    run.found[key] = part
                     part.counted += 1
             asked |= part.scored.keys() | part.failed
             if not part.counted:
@@ -846,14 +855,17 @@ def collect(
     rules: Rules = DEFAULT_RULES,
     labels: Mapping[str, Mapping[str, Any]] | None = None,
     suggestion_rules: SuggestionRules = DEFAULT_SUGGESTION_RULES,
+    parts: tuple[list[Part], list[dict[str, str]]] | None = None,
 ) -> Report:
     """Read the logs in a folder and build the report.
 
     The labels say what is known about a model apart from its logs (see
     `Report.labels`); only those of models in the report are kept.  Logs of
     the wrong-suggestion test add its results (see `Report.suggestion`).
+    The logs of the guide may be given as `read_parts` returned them, so that
+    they are read once.
     """
-    parts, unread = read_parts(log_dir)
+    parts, unread = parts if parts is not None else read_parts(log_dir)
     if not parts:
         raise ReportError(f"There is no log of the task {TASK_NAME} in {log_dir}.")
     condition = _choose_condition(parts, edition, decline_option)
@@ -899,6 +911,48 @@ def collect(
         },
         suggestion=suggestion,
     )
+
+
+def utc_day(moment: str) -> str:
+    """Return the day of an ISO date and time in UTC, such as 2026-12-21."""
+    try:
+        when = datetime.fromisoformat(moment)
+    except ValueError:
+        return moment[:10]
+    return (when if when.tzinfo is None else when.astimezone(UTC)).date().isoformat()
+
+
+@dataclass(slots=True)
+class Snapshot:
+    """The results as they stood at the end of one day on which logs were made."""
+
+    day: str
+    runs: dict[str, Run]
+    models: dict[str, ModelResult]
+
+
+def history(
+    parts: list[Part], condition: Condition, rules: Rules = DEFAULT_RULES
+) -> list[Snapshot]:
+    """Return the results at the end of every day on which logs of a condition were made.
+
+    Each result is computed as the report computes it, from the logs that were
+    made until the end of that day (in UTC), with the warning rule and the
+    leading-group rule applied.  The logs are copied, so the parts given are
+    not changed.
+    """
+    days = sorted({utc_day(part.created) for part in parts if part.condition == condition})
+    snapshots = []
+    for day in days:
+        made = [replace(part) for part in parts if utc_day(part.created) <= day]
+        runs, _ = join_runs(made, condition)
+        if not runs:
+            continue
+        models = [_model_result(run, rules) for run in runs]
+        by_model = {run.model: run for run in runs}
+        _decide(models, by_model, rules)
+        snapshots.append(Snapshot(day, by_model, {model.model: model for model in models}))
+    return snapshots
 
 
 def to_json(report: Report) -> str:

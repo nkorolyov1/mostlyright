@@ -84,7 +84,7 @@ earlier. The `pilot` edition has no salt and makes no such claim.
 
 `knownanswer import-edition` makes an edition from a question file: questions
 and answers written by a person, such as a teacher's own exercises. Such an
-answer is not computed a second time, because KnownAnswer did not set the
+answer is not computed a second time, because Mostly Right did not set the
 question. Each answer must be read by the answer reader, have a real value
 (for an expression, at enough points between -3 and 3) and be marked correct
 by the checker in its stored form, in LaTeX and as the file wrote it; a set
@@ -310,6 +310,21 @@ Such results are shown with their counts and marked as incomplete.
   it. If the reply shows an error of the checker, the checker is corrected,
   the method version changes, and the runs are scored again.
 - A report built from simulated models says so on every page and figure.
+- The page shows a question of the day, chosen from the logs and the date
+  alone. The questions that at least one model answered wrongly in logs
+  created before that day (on the first such day, the ones of that day) take
+  turns; a simulated model counts only in a report of simulated models. Each
+  day takes the question that comes first in an order fixed by the SHA-256
+  digest of the day and the question's identifier, among those not shown
+  lately: a question comes back only after all the others, or, when more
+  than 31 take turns, after at least 30 others. Every reply to it is shown as
+  it was given, with provider account identifiers removed.
+- A note on where a reply went wrong names that reply by the SHA-256 digest
+  of its text, and is never shown with another reply. Every number in a note
+  is computed again by the tests of the guide.
+- The list of what is new, on the page and in its feed, is made from the
+  logs: the results are computed again as they stood at the end of each day
+  (UTC), and the differences from one day to the next are listed.
 
 ## 7. Versions
 

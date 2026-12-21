@@ -1,5 +1,5 @@
 [Unit]
-Description=KnownAnswer: one session a day, after the providers' daily limits have started anew
+Description=Mostly Right: one session a day, after the providers' daily limits have started anew
 
 [Timer]
 # 10:20 UTC is after midnight UTC and after midnight Pacific time, in winter

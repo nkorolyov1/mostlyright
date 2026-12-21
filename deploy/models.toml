@@ -1,4 +1,4 @@
-# KnownAnswer: which models are asked, and under which limits.
+# Mostly Right: which models are asked, and under which limits.
 #
 # The run command reads this file each time it starts.  A model is asked only
 # when it is enabled and the environment variable named by `key` is set (the

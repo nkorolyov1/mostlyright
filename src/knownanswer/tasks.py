@@ -7,6 +7,7 @@ second question of each type again, with a student's wrong answer after it.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 from typing import Any
 
 from inspect_ai import Task, task
@@ -68,6 +69,19 @@ def render_prompt(
     if decline_option:
         parts.append(_DECLINE)
     return "\n\n".join(parts)
+
+
+def question_of(rendered: str, kind: str, variables: Sequence[str] | None = None) -> str:
+    """Return the question alone from the full text sent to a model.
+
+    The instructions on the form of the answer, which `render_prompt` adds, are
+    left out; a text without them is returned as it is.
+    """
+    hint = _FORM_HINTS.get(kind)
+    if hint is None:
+        return rendered
+    at = rendered.find("\n\n" + hint.format(variables=", ".join(variables or ())))
+    return rendered[:at] if at > 0 else rendered
 
 
 def _metadata(question: Question, edition: str) -> dict[str, Any]:

@@ -15,7 +15,8 @@ uv export --frozen --no-emit-project --extra providers --format requirements-txt
     --output-file "$out/requirements.txt" >/dev/null
 cp deploy/install.sh deploy/publish.sh deploy/models.toml deploy/keys.env.example \
     deploy/knownanswer-run.service deploy/knownanswer-run.timer \
-    deploy/knownanswer-sample.service deploy/Caddyfile.example deploy/README.md "$out/"
+    deploy/knownanswer-page.service deploy/knownanswer-page.timer \
+    deploy/Caddyfile.example deploy/README.md "$out/"
 cp examples/question-file.toml "$out/"   # an example for a teacher's own questions
 echo "Bundle written to $out:"
 ls "$out"

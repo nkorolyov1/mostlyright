@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install or update KnownAnswer on a Linux server that has systemd and Python 3.11 or newer.
+# Install or update Mostly Right on a Linux server that has systemd and Python 3.11 or newer.
 #
 # Run it as root from the folder that holds this script, the wheel of the
 # package and requirements.txt (see deploy/README.md for how that folder is
@@ -35,7 +35,7 @@ chmod 600 /etc/knownanswer/keys.env
 
 echo "3/4 Units for systemd"
 install -m 644 "$here/knownanswer-run.service" "$here/knownanswer-run.timer" \
-    "$here/knownanswer-sample.service" /etc/systemd/system/
+    "$here/knownanswer-page.service" "$here/knownanswer-page.timer" /etc/systemd/system/
 systemctl daemon-reload
 
 echo "4/4 Check: the program starts and reads the file of models"
@@ -45,8 +45,8 @@ echo "4/4 Check: the program starts and reads the file of models"
 cat <<'NEXT'
 
 Installed.  Next steps, each of them yours to take:
-  systemctl start knownanswer-sample        # once: the sample from simulated models
   systemctl start knownanswer-run           # one session now (writes the page)
   systemctl enable --now knownanswer-run.timer   # one session every day
+  systemctl enable --now knownanswer-page.timer  # a new question of the day at 00:05 UTC
   journalctl -u knownanswer-run -n 30       # what the last session did
 NEXT

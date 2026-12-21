@@ -1,4 +1,4 @@
-# KnownAnswer: course questions by subject, checked by computation
+# Mostly Right: course questions by subject, checked by computation
 
 `knownanswer` asks a model 1,200 university mathematics questions in six
 subjects and sorts every reply into one of four outcomes: correct, incorrect,

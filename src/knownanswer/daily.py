@@ -1,0 +1,419 @@
+"""What changes on the page from day to day: the question of the day and what is new.
+
+Both come from the logs and the date alone, like the rest of the page: the
+page written again on the same day shows the same question, and anyone with
+the logs can write the same page.  This module finds the facts; the page
+puts them into words.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import tomllib
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date, timedelta
+from importlib import resources
+from typing import Any
+
+from .edition import Edition
+from .published import without_accounts
+from .report import (
+    SIMULATED_PREFIX,
+    Condition,
+    Part,
+    Report,
+    Run,
+    Snapshot,
+    SubjectResult,
+    history,
+    join_runs,
+    utc_day,
+)
+from .rules import DEFAULT_RULES, Rules
+
+#: At most this many of the latest questions of the day are not chosen again.
+MEMORY = 30
+
+#: The topics of the templates, as a reader names them.
+TOPICS = {
+    "exponential_equation": "exponential equations",
+    "inverse_function_value": "inverse functions",
+    "quadratic_extreme_value": "the largest or smallest value of a quadratic",
+    "trig_exact_value": "exact values of trigonometric functions",
+    "determinant": "determinants",
+    "eigenvalues": "eigenvalues",
+    "linear_system": "systems of linear equations",
+    "root_symmetric_function": "roots of polynomials",
+    "derivative_expression": "derivatives",
+    "derivative_value": "derivatives at a point",
+    "limit_value": "limits",
+    "tangent_line": "tangent lines",
+    "antiderivative": "indefinite integrals",
+    "area_between_curves": "the area between two curves",
+    "definite_integral": "definite integrals",
+    "improper_integral": "improper integrals",
+    "critical_point": "critical points",
+    "directional_derivative": "directional derivatives",
+    "double_integral": "iterated integrals",
+    "partial_derivative_value": "partial derivatives",
+    "geometric_series": "geometric series",
+    "sequence_limit": "limits of sequences",
+    "taylor_coefficient": "Maclaurin series",
+    "telescoping_series": "telescoping series",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Note:
+    """Where a reply went wrong, written for the guide; every number in it was computed again."""
+
+    text: str
+    checked: str
+
+
+@dataclass(frozen=True, slots=True)
+class Reply:
+    """What one model answered to the question of the day."""
+
+    model: str
+    outcome: str
+    #: The final answer as the answer reader found it.
+    given: str
+    #: The reply as the model wrote it, without the accounts of providers.
+    text: str
+    note: Note | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DailyQuestion:
+    """The question of one day, with every answer that a model of the guide gave to it."""
+
+    day: str
+    id: str
+    subject: str
+    template: str
+    #: The question as the models read it, without the instructions on the form of
+    #: the answer.  Formulas stand between $ signs.
+    prompt: str
+    answer: str
+    #: The right answer in LaTeX, or an empty text when only the plain form is known.
+    answer_latex: str
+    replies: tuple[Reply, ...]
+    #: How many questions take turns: those that at least one model answered wrongly.
+    turns: int
+    #: Whether the questions and answers come from a question file.
+    from_file: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Answered:
+    """The answers that one model gave on one day."""
+
+    model: str
+    answers: int
+    wrong: int
+    #: Whether these are its first answers in the guide.
+    first: bool
+    #: The answers in each subject, in the order of the subjects.
+    subjects: tuple[tuple[str, int], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Event:
+    """One change of the results.
+
+    The kind is answers (the answers of a day), finished (a model answered every
+    question of one or more subjects that day), warning (a warning holds), or
+    withdrawn (a warning no longer holds).
+    """
+
+    day: str
+    #: When the latest answer of that day was given, as an ISO date and time.
+    when: str
+    kind: str
+    model: str = ""
+    subject: str = ""
+    result: SubjectResult | None = None
+    answered: tuple[Answered, ...] = ()
+    #: For a withdrawn warning: how many pairs of model and subject were tested.
+    pairs: int = 0
+    #: For finished: each subject finished that day, with its result.
+    finished: tuple[tuple[str, SubjectResult], ...] = ()
+
+    @property
+    def key(self) -> str:
+        """Return a text that names the event and stays the same in every new page."""
+        return f"{self.day}/{self.kind}/{self.model}/{self.subject}"
+
+
+@dataclass(frozen=True, slots=True)
+class Daily:
+    """The parts of the page that change from day to day."""
+
+    today: str
+    #: When the latest answer was given, as an ISO date and time.
+    latest: str
+    question: DailyQuestion | None
+    #: The changes of the results, the newest first.
+    events: tuple[Event, ...]
+
+
+def _allowed(report: Report) -> Callable[[str], bool]:
+    """Return whether the answers of a model count.
+
+    Those of real models count; those of simulated models only when all are simulated.
+    """
+    if report.simulated == "all":
+        return lambda model: True
+    return lambda model: not model.startswith(SIMULATED_PREFIX)
+
+
+def first_wrong(runs: list[Run], allowed: Callable[[str], bool]) -> dict[str, str]:
+    """Return, for every question that a model answered wrongly, the first day of such an answer."""
+    first: dict[str, str] = {}
+    for run in runs:
+        if not allowed(run.model):
+            continue
+        for key, answer in run.answers.items():
+            if answer.outcome == "incorrect":
+                day = utc_day(run.found[key].created)
+                if key not in first or day < first[key]:
+                    first[key] = day
+    return first
+
+
+def _order(day: str, key: str) -> str:
+    return hashlib.sha256(f"{day}/{key}".encode()).hexdigest()
+
+
+def choose_question(wrong: dict[str, str], today: str) -> tuple[str | None, int]:
+    """Return the question of a day, and how many questions take turns.
+
+    The questions that take turns on a day are those answered wrongly before
+    that day; before the first such day, those answered wrongly on it.  Each
+    day takes, of the questions not shown on the latest days, the first in an
+    order drawn from the day: every question is shown once before any is shown
+    again, or, with more than `MEMORY` questions, no question is shown twice
+    within that many days.  The choice depends on the logs and the day alone.
+    """
+    if not wrong:
+        return None, 0
+    day = date.fromisoformat(min(wrong.values()))
+    last = date.fromisoformat(today)
+    shown: list[str] = []
+    chosen, turns = None, 0
+    while day <= last:
+        iso = day.isoformat()
+        pool = sorted(key for key, first in wrong.items() if first < iso) or sorted(
+            key for key, first in wrong.items() if first == iso
+        )
+        if pool:
+            memory = min(len(pool) - 1, MEMORY)
+            recent = set(shown[-memory:]) if memory else set()
+            chosen = min((key for key in pool if key not in recent), key=lambda k: _order(iso, k))
+            shown.append(chosen)
+            turns = len(pool)
+        day += timedelta(days=1)
+    return chosen, turns
+
+
+def _notes(condition: Condition) -> dict[tuple[str, str], list[tuple[str, Note]]]:
+    """Return the notes on wrong replies that belong to the edition of a condition.
+
+    The notes are TOML files in the folder `notes` of the package.  A note names
+    the question, the model, and the start of the SHA-256 digest of the reply it
+    explains, so that it is shown with that reply only.
+    """
+    found: dict[tuple[str, str], list[tuple[str, Note]]] = {}
+    folder = resources.files("knownanswer") / "notes"
+    if not folder.is_dir():
+        return found
+    for item in sorted(folder.iterdir(), key=lambda item: item.name):
+        if not item.name.endswith(".toml"):
+            continue
+        data = tomllib.loads(item.read_text(encoding="utf-8"))
+        if data.get("edition_sha256") != condition.edition_sha256:
+            continue
+        for note in data.get("note", []):
+            found.setdefault((note["question"], note["model"]), []).append((
+                str(note["reply_sha256"]),
+                Note(text=" ".join(str(note["text"]).split()), checked=str(note["checked"])),
+            ))
+    return found
+
+
+def _note(
+    notes: dict[tuple[str, str], list[tuple[str, Note]]], key: str, model: str, text: str
+) -> Note | None:
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    for start, note in notes.get((key, model), []):
+        if len(start) >= 12 and digest.startswith(start):
+            return note
+    return None
+
+
+def _sample_text(part: Part, key: str) -> tuple[str, Any]:
+    """Return the reply of a model to a question, and the sample that holds it."""
+    from inspect_ai.log import read_eval_log_sample
+
+    from .tasks import reply_text
+
+    sample = read_eval_log_sample(part.source, id=key, epoch=1)
+    return without_accounts(reply_text(sample.output)), sample
+
+
+def daily_question(
+    report: Report,
+    runs: list[Run],
+    today: str,
+    edition: Edition | None = None,
+) -> DailyQuestion | None:
+    """Return the question of a day, or None when no model has answered a question wrongly."""
+    from .edition import made_from_question_file
+    from .tasks import question_of
+
+    allowed = _allowed(report)
+    key, turns = choose_question(first_wrong(runs, allowed), today)
+    if key is None:
+        return None
+    notes = _notes(report.condition)
+    replies, sample = [], None
+    for model in report.models:
+        run = next((run for run in runs if run.model == model.model), None)
+        if run is None or key not in run.answers or not allowed(run.model):
+            continue
+        answer = run.answers[key]
+        text, sample = _sample_text(run.found[key], key)
+        replies.append(
+            Reply(run.model, answer.outcome, answer.given, text, _note(notes, key, run.model, text))
+        )
+    question = None
+    if edition is not None and edition.sha256 == report.condition.edition_sha256:
+        question = next((item for item in edition.questions if item.id == key), None)
+    if question is not None:
+        prompt, plain, latex = question.prompt, question.answer, question.answer_latex
+    else:
+        metadata = (sample.metadata or {}) if sample is not None else {}
+        rendered = sample.input if sample is not None and isinstance(sample.input, str) else ""
+        prompt = question_of(rendered, str(metadata.get("kind", "")), metadata.get("variables"))
+        plain, latex = str(metadata.get("reference", "")), ""
+    answer = next(iter(run.answers[key] for run in runs if key in run.answers))
+    return DailyQuestion(
+        day=today,
+        id=key,
+        subject=answer.subject,
+        template=answer.template,
+        prompt=prompt,
+        answer=plain,
+        answer_latex=latex,
+        replies=tuple(replies),
+        turns=turns,
+        from_file=made_from_question_file(report.condition.generator_version),
+    )
+
+
+def _when(snapshot: Snapshot) -> str:
+    parts = [
+        part
+        for run in snapshot.runs.values()
+        for part in run.parts
+        if utc_day(part.created) == snapshot.day
+    ]
+    return max((part.completed or part.created for part in parts), default=snapshot.day)
+
+
+def _warned(snapshot: Snapshot | None) -> set[tuple[str, str]]:
+    if snapshot is None:
+        return set()
+    return {
+        (model, subject)
+        for model, result in snapshot.models.items()
+        for subject, found in result.subjects.items()
+        if found.warning is not None and found.warning.warned
+    }
+
+
+def events(snapshots: list[Snapshot], subjects: list[str]) -> list[Event]:
+    """Return the changes between the results of consecutive days, the newest first."""
+    found: list[Event] = []
+    before: Snapshot | None = None
+    for snapshot in snapshots:
+        day, when = snapshot.day, _when(snapshot)
+        answered = []
+        for model, run in sorted(snapshot.runs.items()):
+            new = [
+                answer
+                for key, answer in run.answers.items()
+                if utc_day(run.found[key].created) == day
+            ]
+            if not new:
+                continue
+            counts = Counter(answer.subject for answer in new)
+            answered.append(
+                Answered(
+                    model=model,
+                    answers=len(new),
+                    wrong=sum(answer.outcome == "incorrect" for answer in new),
+                    first=before is None or model not in before.runs,
+                    subjects=tuple((key, counts[key]) for key in subjects if counts[key]),
+                )
+            )
+        # Within a day: the answers, then the warnings, then the subjects finished.
+        today: list[Event] = []
+        if answered:
+            today.append(Event(day, when, "answers", answered=tuple(answered)))
+        finished: list[Event] = []
+        for model, result in sorted(snapshot.models.items()):
+            earlier = before.models.get(model) if before is not None else None
+            done = []
+            for subject in subjects:
+                found_now = result.subjects.get(subject)
+                was = earlier.subjects.get(subject) if earlier is not None else None
+                if found_now is not None and found_now.complete and not (was and was.complete):
+                    done.append((subject, found_now))
+            if done:
+                finished.append(Event(day, when, "finished", model, finished=tuple(done)))
+        now, then = _warned(snapshot), _warned(before)
+        for model, subject in sorted(now - then):
+            result = snapshot.models[model].subjects[subject]
+            today.append(Event(day, when, "warning", model, subject, result))
+        for model, subject in sorted(then - now):
+            result = (
+                snapshot.models[model].subjects.get(subject) if model in snapshot.models else None
+            )
+            pairs = sum(
+                1
+                for found_model in snapshot.models.values()
+                for found_subject in found_model.subjects.values()
+                if found_subject.warning is not None
+            )
+            today.append(Event(day, when, "withdrawn", model, subject, result, pairs=pairs))
+        today.extend(finished)
+        found.extend(reversed(today))
+        before = snapshot
+    return list(reversed(found))
+
+
+def build_daily(
+    parts: list[Part],
+    report: Report,
+    *,
+    today: str,
+    edition: Edition | None = None,
+    rules: Rules = DEFAULT_RULES,
+) -> Daily:
+    """Return the question of the day and the changes of the results, from the logs of a report."""
+    allowed = _allowed(report)
+    shown = [part for part in parts if allowed(part.model)]
+    runs, _ = join_runs(shown, report.condition)
+    snapshots = history(shown, report.condition, rules)
+    used = [part for run in runs for part in run.used]
+    latest = max((part.completed or part.created for part in used), default=report.latest_run)
+    return Daily(
+        today=today,
+        latest=latest,
+        question=daily_question(report, runs, today, edition),
+        events=tuple(events(snapshots, [subject["key"] for subject in report.subjects])),
+    )

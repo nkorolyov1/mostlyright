@@ -21,5 +21,5 @@ International licence (CC BY 4.0):
 <https://creativecommons.org/licenses/by/4.0/>. The text of the licence comes
 with the package as `LICENSE-DATA`.
 
-If you use an edition, name KnownAnswer, the edition and its digest, so that
+If you use an edition, name Mostly Right, the edition and its digest, so that
 a reader can find exactly the questions you used.
