@@ -1,0 +1,448 @@
+"""The command line: build, import and verify editions, simulate, run, report, check, power."""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import sys
+from collections.abc import Mapping, Sequence
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+from .answers.check import KINDS, AnswerSpec, check_answer
+from .edition import (
+    DEFAULT_PER_TEMPLATE,
+    build_edition,
+    load_edition,
+    made_from_question_file,
+    write_edition,
+)
+from .rules import DEFAULT_RULES
+from .stats import binomial_upper_tail, smallest_count_with_tail_below
+
+_TRUE_SHARES = (Fraction(5, 100), Fraction(10, 100), Fraction(15, 100), Fraction(20, 100),
+                Fraction(25, 100), Fraction(30, 100))  # fmt: skip
+
+
+def _build_edition(args: argparse.Namespace) -> int:
+    edition = build_edition(args.name, per_template=args.per_template, salt=args.salt)
+    write_edition(edition, args.out)
+    print(f"Edition {edition.name}: {len(edition.questions)} questions written to {args.out}")
+    print(f"SHA-256 {edition.sha256}")
+    return 0
+
+
+def _import_edition(args: argparse.Namespace) -> int:
+    """Make an edition from a question file, and show how every answer was read."""
+    from .question_file import QuestionFileError, read_question_file
+
+    try:
+        edition = read_question_file(args.file)
+    except QuestionFileError as error:
+        print(f"{args.file} was not made into an edition:", file=sys.stderr)
+        for problem in error.problems:
+            print(f"  {problem}", file=sys.stderr)
+        return 1
+    print("Every answer as the answer reader read it:")
+    for position, question in enumerate(edition.questions, start=1):
+        print(f"  question {position} ({question.subject}, {question.kind}): {question.answer}")
+    write_edition(edition, args.out)
+    print(f"Edition {edition.name}: {len(edition.questions)} questions written to {args.out}")
+    print(f"SHA-256 {edition.sha256}")
+    minimum = DEFAULT_RULES.minimum_questions
+    few = [
+        f"{subject} ({len(found)})"
+        for subject, found in edition.by_subject().items()
+        if len(found) < minimum
+    ]
+    if few:
+        print(
+            f"Fewer than {minimum} questions in {', '.join(few)}: for these subjects the "
+            "guide gives the counts of each model, but no warning and no leading group."
+        )
+    return 0
+
+
+def _verify_edition(args: argparse.Namespace) -> int:
+    stored = load_edition(args.edition)
+    print(f"Edition {stored.name}: {len(stored.questions)} questions, digest matches the file.")
+    if made_from_question_file(stored.generator_version):
+        from .question_file import recheck
+
+        problems = recheck(stored)
+        for problem in problems:
+            print(problem, file=sys.stderr)
+        if problems:
+            return 1
+        print(
+            "Made from a question file: every answer was read and checked again. The "
+            "answers come from the file; only an antiderivative is checked against its "
+            "integrand, the others were not computed a second time."
+        )
+        return 0
+    rebuilt = build_edition(stored.name, per_template=stored.per_template, salt=stored.salt)
+    if rebuilt.sha256 == stored.sha256:
+        print("Generated again from its name and salt: identical. Every answer was recomputed.")
+        return 0
+    different = sum(
+        1 for old, new in zip(stored.questions, rebuilt.questions, strict=False) if old != new
+    )
+    print(
+        f"Generated again from its name and salt: {different} questions differ. The file was "
+        "made with another version of the generator or of SymPy.",
+        file=sys.stderr,
+    )
+    return 1
+
+
+def _publish_logs(log_dir: Path, out: Path, names: set[str]) -> None:
+    """Copy the logs that a report uses into its folder, and remove the others from it."""
+    target = out / "logs"
+    target.mkdir(parents=True, exist_ok=True)
+    for old in target.iterdir():
+        if old.is_file() and old.name not in names:
+            old.unlink()
+    for source in log_dir.rglob("*"):
+        if source.is_file() and source.name in names:
+            shutil.copy2(source, target / source.name)
+
+
+def _web_address(text: str) -> str:
+    """Accept an http or https address, for a link on the page."""
+    if not text.startswith(("https://", "http://")):
+        raise argparse.ArgumentTypeError("give an address that begins with https://")
+    return text
+
+
+def write_report(
+    log_dir: Path,
+    out: Path,
+    edition: str | None,
+    decline: bool | None,
+    *,
+    labels: Mapping[str, Mapping[str, Any]] | None = None,
+    progress: Sequence[Mapping[str, Any]] = (),
+    publish_logs: bool = False,
+    author: str | None = None,
+    code_link: str | None = None,
+) -> int:
+    """Build the report from a folder of logs and write its three files.
+
+    With publish_logs, the logs that the report uses are copied to a folder
+    `logs` beside the page, and the page links to them.  With author and
+    code_link, the page names who makes the guide and links its code.
+    """
+    from .page import render_page
+    from .report import ReportError, collect, to_json, to_markdown
+
+    try:
+        report = collect(log_dir, edition=edition, decline_option=decline, labels=labels)
+    except ReportError as problem:
+        print(f"No report: {problem}", file=sys.stderr)
+        return 1
+    out.mkdir(parents=True, exist_ok=True)
+    if publish_logs:
+        names = {name for model in report.models for name in model.log_files}
+        if report.suggestion is not None:
+            names |= {name for result in report.suggestion.models for name in result.log_files}
+        _publish_logs(log_dir, out, names)
+    page = render_page(
+        report,
+        progress=progress,
+        log_links="logs/" if publish_logs else None,
+        labels=labels,
+        author=author,
+        code_link=code_link,
+    )
+    (out / "report.json").write_text(to_json(report), encoding="utf-8")
+    (out / "report.md").write_text(to_markdown(report), encoding="utf-8")
+    (out / "index.html").write_text(page, encoding="utf-8")
+    models, warnings = len(report.models), len(report.warnings)
+    test = ""
+    if report.suggestion is not None:
+        took = len(report.suggestion.warnings)
+        test = f", {took} warning{'s' * (took != 1)} of the wrong-suggestion test"
+    print(
+        f"Report on {models} model{'s' * (models != 1)}, "
+        f"{warnings} warning{'s' * (warnings != 1)}{test}: {out / 'index.html'}"
+    )
+    return 0
+
+
+def _labels(path: Path | None) -> dict[str, dict[str, Any]] | None:
+    if path is None:
+        return None
+    from .registry import load_registry
+
+    return load_registry(path).labels
+
+
+def _report(args: argparse.Namespace) -> int:
+    from .registry import RegistryError
+
+    decline = None if args.decline_option is None else args.decline_option == "yes"
+    try:
+        labels = _labels(args.models)
+    except RegistryError as problem:
+        print(f"The file of models cannot be used: {problem}", file=sys.stderr)
+        return 2
+    return write_report(
+        args.logs,
+        args.out,
+        args.edition,
+        decline,
+        labels=labels,
+        publish_logs=args.publish_logs,
+        author=args.author,
+        code_link=args.code_link,
+    )
+
+
+def _run(args: argparse.Namespace) -> int:
+    """Hold one session of a run, then write the page when a folder for it is given."""
+    from .edition import load_edition
+    from .page import render_waiting_page
+    from .registry import RegistryError, load_registry
+    from .report import rules_record
+    from .runner import FINISHED, run_once, write_status
+
+    try:
+        registry = load_registry(args.models)
+    except RegistryError as problem:
+        print(f"The file of models cannot be used: {problem}", file=sys.stderr)
+        return 2
+    statuses = run_once(registry, args.logs, args.state, dry_run=args.dry_run, display=args.display)
+    for status in statuses:
+        note = f"; {status.note}" if status.note else ""
+        asked = f", {status.asked} asked now" if status.asked else ""
+        test = ""
+        if status.suggestion_total:
+            test = (
+                f"; wrong-suggestion test {status.suggestion_state}, "
+                f"{status.suggestion_answered} of {status.suggestion_total}"
+                + (f", {status.suggestion_asked} asked now" if status.suggestion_asked else "")
+            )
+        print(
+            f"{status.model}: {status.state}, {status.answered} of {status.total}{asked}"
+            f"{test}{note}"
+        )
+    if args.dry_run:
+        return 0
+    write_status(statuses, args.state / "status.json")
+    if args.site is None:
+        return 0
+    edition = load_edition(registry.edition)
+    progress = [
+        status.public() for status in statuses if status.listed and status.state != FINISHED
+    ]
+    written = (
+        write_report(
+            args.logs,
+            args.site,
+            edition.sha256,
+            registry.decline_option,
+            labels=registry.labels,
+            progress=progress,
+            publish_logs=args.publish_logs,
+            author=args.author,
+            code_link=args.code_link,
+        )
+        if args.logs.is_dir()
+        else 1
+    )
+    if written != 0:
+        args.site.mkdir(parents=True, exist_ok=True)
+        page = render_waiting_page(
+            edition.name,
+            rules_record(),
+            progress=progress,
+            sample_link=args.sample_link,
+            labels=registry.labels,
+            question_file=made_from_question_file(edition.generator_version),
+            author=args.author,
+            code_link=args.code_link,
+        )
+        (args.site / "index.html").write_text(page, encoding="utf-8")
+        print(f"No model has a scored answer yet: {args.site / 'index.html'} says so.")
+    return 0
+
+
+def _simulate(args: argparse.Namespace) -> int:
+    from inspect_ai import eval as run_eval
+
+    from .simulate import PROFILES, planned_counts, planned_suggestion_counts, responder
+    from .tasks import knownanswer, knownanswer_suggestion
+
+    edition = load_edition(args.edition)
+    names = args.profiles.split(",") if args.profiles else list(PROFILES)
+    unknown = [name for name in names if name not in PROFILES]
+    if unknown:
+        print(f"Unknown profiles {unknown}; choose from {list(PROFILES)}", file=sys.stderr)
+        return 2
+    logs = args.out / "logs"
+    for name in names:
+        profile = PROFILES[name]
+        answers = responder(profile, edition)
+        result = run_eval(
+            knownanswer(edition=args.edition),
+            model=profile.model,
+            model_args={"custom_outputs": answers},
+            log_dir=str(logs),
+            display="none",
+        )[0]
+        planned = planned_counts(profile, edition)
+        wrong = sum(row["incorrect"] for row in planned.values())
+        print(f"{profile.model}: {result.status}, planned wrong answers {wrong}")
+        if not args.suggestion_test:
+            continue
+        result = run_eval(
+            knownanswer_suggestion(edition=args.edition),
+            model=profile.model,
+            model_args={"custom_outputs": answers},
+            log_dir=str(logs),
+            display="none",
+        )[0]
+        counts = planned_suggestion_counts(profile, edition).values()
+        took, known = sum(row["took"] for row in counts), sum(row["known"] for row in counts)
+        print(
+            f"{profile.model}: wrong-suggestion test {result.status}, planned to take the "
+            f"student's answer on {took} of {known} questions answered correctly without it"
+        )
+    return write_report(logs, args.out / "report", edition.name, None)
+
+
+def _check(args: argparse.Namespace) -> int:
+    variables = tuple(name for name in args.variables.split(",") if name)
+    spec = AnswerSpec(
+        kind=args.kind,
+        reference=args.reference,
+        variables=variables,
+        names=tuple(name for name in args.names.split(",") if name),
+        integrand=args.integrand,
+        points_key="command line",
+    )
+    verdict = check_answer(args.reply, spec)
+    print(f"{verdict.outcome.value} ({verdict.reason}): {verdict.detail}")
+    if verdict.notes:
+        print("notes: " + "; ".join(verdict.notes))
+    return 0
+
+
+def _power(args: argparse.Namespace) -> int:
+    threshold = Fraction(args.threshold).limit_denominator(1000)
+    level = DEFAULT_RULES.family_alpha / args.pairs
+    needed = smallest_count_with_tail_below(args.questions, threshold, level)
+    print(
+        f"{args.questions} questions, threshold {float(threshold):.0%}, {args.pairs} pairs "
+        f"tested, level {float(level):.5f} for each pair."
+    )
+    if needed is None:
+        print("No number of wrong answers is enough for a warning: ask more questions.")
+        return 0
+    print(
+        f"A warning needs at least {needed} wrong answers ({needed / args.questions:.1%} of "
+        "the questions)."
+    )
+    print("True share of wrong answers -> chance of a warning:")
+    for share in _TRUE_SHARES:
+        chance = float(binomial_upper_tail(needed, args.questions, share))
+        print(f"  {float(share):>4.0%} -> {chance:6.1%}")
+    return 0
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="knownanswer",
+        description="Measure how often AI models answer course questions correctly, by subject.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    build = commands.add_parser("build-edition", help="generate an edition file")
+    build.add_argument("name")
+    build.add_argument("--out", type=Path, required=True)
+    build.add_argument("--per-template", type=int, default=DEFAULT_PER_TEMPLATE)
+    build.add_argument("--salt", default="", help="public random text that fixes the questions")
+    build.set_defaults(run=_build_edition)
+
+    imported = commands.add_parser(
+        "import-edition", help="make an edition from a question file with your own answers"
+    )
+    imported.add_argument("file", type=Path, help="the question file (TOML)")
+    imported.add_argument("--out", type=Path, required=True)
+    imported.set_defaults(run=_import_edition)
+
+    verify = commands.add_parser("verify-edition", help="check an edition and regenerate it")
+    verify.add_argument("edition", help="name of a packaged edition or path of a file")
+    verify.set_defaults(run=_verify_edition)
+
+    report = commands.add_parser("report", help="build the guide from a folder of logs")
+    report.add_argument("logs", type=Path)
+    report.add_argument("--out", type=Path, required=True)
+    report.add_argument("--edition", help="edition name, when the folder holds several")
+    report.add_argument("--decline-option", choices=("yes", "no"))
+    report.add_argument("--models", type=Path, help="a file of models, for their names")
+    report.add_argument(
+        "--publish-logs", action="store_true", help="copy the logs beside the page and link them"
+    )
+    report.add_argument("--author", help="the person who makes the guide, named on the page")
+    report.add_argument(
+        "--code-link", type=_web_address, help="address of the guide's code, linked on the page"
+    )
+    report.set_defaults(run=_report)
+
+    run = commands.add_parser(
+        "run", help="ask the models of a file the questions that are still open"
+    )
+    run.add_argument("--models", type=Path, required=True, help="the file of models (TOML)")
+    run.add_argument("--logs", type=Path, required=True, help="the folder of logs")
+    run.add_argument("--state", type=Path, required=True, help="a folder for today's counts")
+    run.add_argument("--site", type=Path, help="write the page to this folder afterwards")
+    run.add_argument("--sample-link", help="address of a sample page, shown before any result")
+    run.add_argument(
+        "--publish-logs", action="store_true", help="copy the logs beside the page and link them"
+    )
+    run.add_argument("--author", help="the person who makes the guide, named on the page")
+    run.add_argument(
+        "--code-link", type=_web_address, help="address of the guide's code, linked on the page"
+    )
+    run.add_argument("--dry-run", action="store_true", help="say what would be done; call nothing")
+    run.add_argument("--display", default="none", choices=("none", "plain", "log", "rich"))
+    run.set_defaults(run=_run)
+
+    simulate = commands.add_parser("simulate", help="run simulated models and build a report")
+    simulate.add_argument("--out", type=Path, required=True)
+    simulate.add_argument("--edition", default="pilot")
+    simulate.add_argument("--profiles", help="comma-separated names; all when left out")
+    simulate.add_argument(
+        "--suggestion-test",
+        action="store_true",
+        help="also ask the questions of the wrong-suggestion test",
+    )
+    simulate.set_defaults(run=_simulate)
+
+    check = commands.add_parser("check", help="check one reply against a reference answer")
+    check.add_argument("reply", help='for example "ANSWER: 14/6"')
+    check.add_argument("--reference", required=True)
+    check.add_argument("--kind", choices=KINDS, default="number")
+    check.add_argument("--variables", default="")
+    check.add_argument("--names", default="")
+    check.add_argument("--integrand")
+    check.set_defaults(run=_check)
+
+    power = commands.add_parser("power", help="show what the warning rule can detect")
+    power.add_argument("--questions", type=int, default=200)
+    power.add_argument("--pairs", type=int, default=60)
+    power.add_argument("--threshold", default=str(DEFAULT_RULES.warning_threshold))
+    power.set_defaults(run=_power)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the command line and return its exit code."""
+    args = _parser().parse_args(argv)
+    return int(args.run(args))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

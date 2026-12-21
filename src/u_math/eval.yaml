@@ -1,0 +1,17 @@
+title: "U-MATH: A University-Level Benchmark for Evaluating Mathematical Skills in LLMs"
+description: |
+  1,100 open-ended problems from university mathematics courses in six
+  subjects, 200 of them with an image. A solution is graded by a judge model in
+  two steps, with the prompts of the official evaluation code. Metrics are the
+  accuracy for all problems, for each subject, and with and without an image.
+arxiv: https://arxiv.org/abs/2412.03205
+group: Mathematics
+contributors:
+  - nkorolyov1
+tasks:
+  - name: u_math
+    dataset_samples: 1100
+tags:
+  - mathematics
+  - education
+  - multimodal

@@ -1,0 +1,80 @@
+# A question file: your own questions, with your own answers.
+#
+# Make an edition of it with:
+#   knownanswer import-edition examples/question-file.toml --out my-questions.jsonl
+#
+# The command names every problem it finds, and shows each answer as the
+# answer reader read it: check that it was read as you meant it.
+#
+# Every question needs a subject (one of the six below), a prompt, a kind of
+# answer and the answer. Write answers as exact values: 1/2, sqrt(2), pi/4,
+# e^2 - 1 or ln(5), never a rounded decimal such as 0.5 or 1.4142. Plain text,
+# LaTeX (\frac{1}{2}) and Unicode (x², √2, π) are all read.
+#
+# Subjects: precalculus_review, algebra, differential_calc, integral_calc,
+#           multivariable_calculus, sequences_series
+
+name = "example-questions"
+subject = "differential_calc"   # the subject of every question that names none
+
+# kind = "number": one exact number.
+[[question]]
+subject = "precalculus_review"
+prompt = "Find the exact value of $\\sin\\left(\\frac{\\pi}{3}\\right)$."
+kind = "number"
+answer = "sqrt(3)/2"
+forbid = ["sin"]   # so that "sin(pi/3)" itself is not taken as the answer
+
+# kind = "expression": a formula in the variables listed.
+[[question]]
+prompt = "Find the derivative of $f(x) = x^3 \\sin x$ with respect to $x$."
+kind = "expression"
+variables = ["x"]
+answer = "3x^2 sin(x) + x^3 cos(x)"
+
+# An expression may name the variable it gives: then an answer such as
+# "y = 2x - 4" is read as well as "2x - 4".
+[[question]]
+prompt = "Find the tangent line to $y = x^2$ at $x = 2$. Write it as $y = m x + b$."
+kind = "expression"
+variables = ["x"]
+names = ["y"]
+answer = "4x - 4"
+
+# kind = "antiderivative": checked by differentiation, so the integrand is
+# needed, and the constant of integration is left out.
+[[question]]
+subject = "integral_calc"
+prompt = "Find the indefinite integral $\\int \\left(3x^2 + \\frac{1}{x}\\right) \\, dx$ for $x > 0$."
+kind = "antiderivative"
+variables = ["x"]
+integrand = "3x^2 + 1/x"
+answer = "x^3 + ln(x)"
+
+# kind = "tuple": values in a fixed order. Say the order in the prompt.
+[[question]]
+subject = "algebra"
+prompt = "Solve the system $x + y = 3$, $x - y = 1$. Give the values of $x$, $y$ in this order."
+kind = "tuple"
+names = ["x", "y"]
+answer = ["2", "1"]
+
+# kind = "set": all the values, in any order.
+[[question]]
+subject = "algebra"
+prompt = "Find all real solutions of $x^2 - 5x + 6 = 0$."
+kind = "set"
+answer = ["2", "3"]
+
+[[question]]
+subject = "sequences_series"
+prompt = "Find the sum of the series $\\sum_{n=0}^{\\infty} \\left(\\frac{2}{3}\\right)^n$."
+kind = "number"
+answer = 3
+
+[[question]]
+subject = "multivariable_calculus"
+prompt = "Find $\\frac{\\partial f}{\\partial y}$ for $f(x, y) = x^2 y^3 + e^{xy}$."
+kind = "expression"
+variables = ["x", "y"]
+answer = "3x^2 y^2 + x e^(x y)"

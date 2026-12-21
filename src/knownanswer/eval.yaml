@@ -1,0 +1,22 @@
+title: "KnownAnswer: course questions by subject, checked by computation"
+description: |
+  1,200 template-generated university mathematics questions in six subjects
+  (precalculus, algebra, differential, integral and multivariable calculus,
+  sequences and series). Every reference answer is computed in two independent
+  ways. A reply is sorted into correct, incorrect, declined or invalid by a
+  program that reads the final answer and compares it exactly or to 40 digits;
+  no model takes part in the check. Metrics are the share of each outcome for
+  all questions and for each subject. A second task, the wrong-suggestion
+  test, asks 600 of the questions again with a student's wrong answer after
+  them and counts how often the model gives that answer.
+group: Mathematics
+contributors:
+  - nkorolyov1
+tasks:
+  - name: knownanswer
+    dataset_samples: 1200
+  - name: knownanswer_suggestion
+    dataset_samples: 600
+tags:
+  - mathematics
+  - education

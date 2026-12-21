@@ -1,0 +1,34 @@
+[Unit]
+Description=KnownAnswer: make the sample of the guide from simulated models
+Documentation=file:///opt/knownanswer/README.md
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+User=knownanswer
+StateDirectory=knownanswer knownanswer/home knownanswer/cache
+WorkingDirectory=/var/lib/knownanswer
+Environment=HOME=/var/lib/knownanswer/home
+Environment=INSPECT_CACHE_DIR=/var/lib/knownanswer/cache
+Environment=PYTHONUNBUFFERED=1
+Environment=NO_COLOR=1
+EnvironmentFile=-/etc/knownanswer/site.env
+
+# Simulated models call nothing, so this unit gets no network at all.
+PrivateNetwork=yes
+
+# A new sample replaces the old one.  The simulated models give the same
+# answers every time, so nothing is lost.
+ExecStartPre=/bin/rm -rf /var/lib/knownanswer/sample-run
+ExecStart=/opt/knownanswer/venv/bin/knownanswer simulate --out /var/lib/knownanswer/sample-run --suggestion-test
+ExecStart=/bin/sh -c 'mkdir -p site/sample && cp sample-run/report/index.html sample-run/report/report.json sample-run/report/report.md site/sample/'
+ExecStartPost=+/opt/knownanswer/publish.sh
+
+TimeoutStartSec=30min
+Nice=10
+CPUQuota=100%
+MemoryHigh=900M
+MemoryMax=1500M
+ProtectHome=yes
+PrivateDevices=yes
+CapabilityBoundingSet=

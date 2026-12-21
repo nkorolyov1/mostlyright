@@ -1,0 +1,458 @@
+# KnownAnswer: which models are asked, and under which limits.
+#
+# The run command reads this file each time it starts.  A model is asked only
+# when it is enabled and the environment variable named by `key` is set (the
+# keys themselves are in keys.env, never here).  A model whose run is finished
+# is left alone, so this file can be changed at any time.
+#
+# Every number below was looked up on 19 December 2026.  Providers change
+# their free offers without notice: read the limits in your own account
+# before the first run, and set the numbers here a little below them.
+#
+# [model.chat] names the chat apps that offer a model, as published on the
+# day in `checked`; `source` is the page that names the app.  The page of
+# the guide shows them beside the model.  `checked` without offers means
+# that none was found that day; a model without [model.chat] was not looked
+# up.  Makers change their apps often: look again before a new edition.
+
+edition = "pilot"
+
+# The wrong-suggestion test (README): once a model has answered every question,
+# 600 of the questions are asked again with a student's wrong answer after them.
+suggestion_test = true
+
+# ---------------------------------------------------------------------------
+# Limits.  per_minute spaces the requests out, per_day stops a model for the
+# day, and `day` names the time zone in which the provider's day begins.
+# Requests that fail and are sent again are counted too, as providers do:
+# a tenth of per_day is kept for them, and questions use the other nine tenths.
+# ---------------------------------------------------------------------------
+
+# Google counts each model of a project by itself, and its day begins at
+# midnight Pacific time.  Google shows the limits of the free tier only after
+# sign-in, at aistudio.google.com/rate-limit.  Read there on 21 December 2026
+# for the project the key belongs to: Gemma 4 31B and Gemma 4 26B 30 requests
+# a minute, 16,000 input tokens a minute and 14,400 requests a day; Gemini 3.5
+# Flash-Lite 15 requests a minute and 500 a day.  The numbers below stay under
+# them; a question is about 200 input tokens.
+[limits.google-gemma-31b]
+per_minute = 20
+per_day = 2000
+day = "America/Los_Angeles"
+
+[limits.google-gemma-26b]
+per_minute = 20
+per_day = 2000
+day = "America/Los_Angeles"
+
+[limits.google-flash-lite]
+per_minute = 12
+per_day = 480
+day = "America/Los_Angeles"
+
+# Groq's free plan: 10 requests a minute, 100 a day, 8,000 tokens a minute and
+# 200,000 tokens a day for each of these models.  The token limits are the
+# ones that bind: one request with room for a reply of 6,000 tokens (set
+# below) nearly fills a minute, so one request a minute is sent.
+[limits.groq-gpt-oss-120b]
+per_minute = 1
+per_day = 80
+
+[limits.groq-qwen]
+per_minute = 1
+per_day = 80
+
+# ---------------------------------------------------------------------------
+# Models that cost nothing to call.
+# ---------------------------------------------------------------------------
+
+[[model]]
+id = "google/gemma-4-31b-it"
+name = "Gemma 4 31B"
+where = "Open-weight model by Google, called through the free tier of Google's interface."
+cost = "free"
+key = "GOOGLE_API_KEY"
+limit = "google-gemma-31b"
+# On 21 December 2026 Google refused this model on every try ("This model is
+# currently experiencing high demand"), so only 4 questions are asked at
+# once: a session stops asking a model after 5 failed questions, and the
+# limits above still set the pace.
+connections = 4
+
+# Google's post on Gemma 4 (2 April 2026) names AI Studio for the 31B and
+# 26B models.  Google's price list (read 21 December 2026) lists Gemma 4 as
+# free of charge, and AI Studio among what its free tier gives.  Google's
+# pages on the model, as of December, name no chat app.
+[model.chat]
+checked = 2026-12-21
+
+[[model.chat.offers]]
+app = "Google AI Studio (for developers)"
+plans = "free"
+source = "https://blog.google/innovation-and-ai/technology/developers-tools/gemma-4/"
+
+[[model]]
+id = "google/gemma-4-26b-a4b-it"
+name = "Gemma 4 26B A4B"
+where = "Open-weight model by Google, called through the free tier of Google's interface."
+cost = "free"
+key = "GOOGLE_API_KEY"
+limit = "google-gemma-26b"
+# Gemma 4 thinks before it answers, about 3,800 tokens: about two minutes a
+# question on 21 December 2026.  One question at a time would take days, so
+# up to 10 are asked at once; the limits above still set the pace.
+connections = 10
+
+# Google's post on Gemma 4 (2 April 2026) names AI Studio for the 31B and
+# 26B models.  Google's price list (read 21 December 2026) lists Gemma 4 as
+# free of charge, and AI Studio among what its free tier gives.  Google's
+# pages on the model, as of December, name no chat app.
+[model.chat]
+checked = 2026-12-21
+
+[[model.chat.offers]]
+app = "Google AI Studio (for developers)"
+plans = "free"
+source = "https://blog.google/innovation-and-ai/technology/developers-tools/gemma-4/"
+
+[[model]]
+id = "google/gemini-3.5-flash-lite"
+name = "Gemini 3.5 Flash-Lite"
+where = "Model by Google, called through the free tier of Google's interface."
+cost = "free"
+key = "GOOGLE_API_KEY"
+limit = "google-flash-lite"
+
+# Google's page on the model (read 21 December 2026) says that it can be
+# tried in AI Studio, and lists a free tier.  The plans of the Gemini app
+# name Gemini 4 models, not this one.
+[model.chat]
+checked = 2026-12-21
+
+[[model.chat.offers]]
+app = "Google AI Studio (for developers)"
+plans = "free"
+source = "https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite"
+
+[[model]]
+id = "groq/openai/gpt-oss-120b"
+name = "gpt-oss-120b"
+where = "Open-weight model by OpenAI, hosted by Groq and called through Groq's free plan."
+cost = "free"
+key = "GROQ_API_KEY"
+limit = "groq-gpt-oss-120b"
+
+# Groq refuses a request whose prompt and room for the reply together pass
+# its limit of 8,000 tokens a minute, so the room for the reply is set here.
+[model.generate]
+max_tokens = 6000
+
+# The playground describes itself as a demo of OpenAI's open-weight models
+# for developers (read 21 December 2026).
+[model.chat]
+checked = 2026-12-21
+
+[[model.chat.offers]]
+app = "gpt-oss playground (gpt-oss.com)"
+plans = "a demo for developers"
+source = "https://gpt-oss.com/"
+
+[[model]]
+id = "groq/qwen/qwen3.8-27b"
+name = "Qwen 3.8 27B"
+where = "Model by Alibaba, hosted by Groq as a preview and called through Groq's free plan."
+cost = "free"
+key = "GROQ_API_KEY"
+limit = "groq-qwen"
+
+[model.generate]
+max_tokens = 6000
+
+# Alibaba's card of the model (read 21 December 2026) names only its
+# programming interface, Qwen Cloud.  The list of models that Qwen Chat
+# shows to visitors held qwen3.7-plus and qwen3.8-max only; what it shows
+# after sign-in was not looked at.
+[model.chat]
+checked = 2026-12-21
+
+# ---------------------------------------------------------------------------
+# Models that cost money.  To connect one: copy the block below, give it the
+# identifier that Inspect uses (provider/model), the prices of its maker in US
+# dollars for a million tokens, and the most that you are willing to spend on
+# it.  Put the key in keys.env, set enabled = true, and start the run.
+#
+# The run adds up the cost of every reply and stops the model when one more
+# question could pass budget_usd.  It then waits until you raise the number.
+# The provider's own invoice is what counts: leave a margin.
+# ---------------------------------------------------------------------------
+
+# Models of Chinese makers.  Their current models have no interface that
+# costs nothing (DeepSeek and Moonshot give none; Alibaba gives a new account
+# 1 million tokens for each model once; Z.ai gives only two older small
+# models).  They are called here through OpenRouter, with one key for all.
+#
+# OpenRouter sends a request to any of dozens of hosts, many of which run a
+# compressed copy of the model.  `provider.only` ties each model to the
+# service of its own maker, and `allow_fallbacks = false` makes a request
+# fail when that service is down: what is measured is the maker's model.
+#
+# Prices are those of the maker's service at OpenRouter on 19 December 2026.
+# DeepSeek charges double on working days from 01:00 to 04:00 and from 06:00
+# to 10:00 UTC; the double price is written here, so that the count is never
+# below the invoice.  max_tokens bounds what one reply can cost; it is a
+# setting of the run and is shown in the report.
+#
+# Terms, read on 19 December 2026 (deploy/README.md has the table).  A call
+# through OpenRouter binds the caller to the terms of the host that serves
+# it, here the maker's own service.  DeepSeek and Z.ai forbid the use of
+# their names without their permission; the wording of Z.ai covers a plain
+# mention and asks for written consent.  Leave their models switched off
+# until that permission is on file: the page shows every model that has a
+# log in the folder of logs.  Alibaba and Moonshot AI have no such clause.
+# An open copy run by another host needs no such permission (next section).
+
+[[model]]
+id = "openrouter/deepseek/deepseek-v4.1-flash-1214"
+name = "DeepSeek V4.1 Flash"
+where = "Model by DeepSeek, called through OpenRouter at DeepSeek's own service."
+cost = "paid"
+key = "OPENROUTER_API_KEY"
+connections = 4
+enabled = false
+price = { input = 0.30, output = 1.20 }
+budget_usd = 6.00
+
+[model.generate]
+max_tokens = 16000
+
+[model.args]
+provider = { only = ["deepseek"], allow_fallbacks = false }
+
+[[model]]
+id = "openrouter/deepseek/deepseek-v4-pro-0813"
+name = "DeepSeek V4 Pro"
+where = "Model by DeepSeek, called through OpenRouter at DeepSeek's own service."
+cost = "paid"
+key = "OPENROUTER_API_KEY"
+connections = 4
+enabled = false
+price = { input = 1.32, output = 3.96 }
+budget_usd = 18.00
+
+[model.generate]
+max_tokens = 16000
+
+[model.args]
+provider = { only = ["deepseek"], allow_fallbacks = false }
+
+[[model]]
+id = "openrouter/qwen/qwen4-max"
+name = "Qwen4 Max"
+where = "Model by Alibaba, called through OpenRouter at Alibaba's own service."
+cost = "paid"
+key = "OPENROUTER_API_KEY"
+connections = 4
+enabled = false
+price = { input = 1.42, output = 4.27 }
+budget_usd = 20.00
+
+[model.generate]
+max_tokens = 16000
+
+[model.args]
+provider = { only = ["alibaba"], allow_fallbacks = false }
+
+# Alibaba's press release of 16 November 2026 (read 21 December 2026)
+# names QwenWork and QwenStudio, and the programming interface at
+# QwenCloud.  It names no plans.
+[model.chat]
+checked = 2026-12-21
+
+[[model.chat.offers]]
+app = "QwenWork and QwenStudio"
+source = "https://www.alibabacloud.com/press-room/alibaba-unveils-qwen4-max"
+
+[[model]]
+id = "openrouter/moonshotai/kimi-k3.1-pro"
+name = "Kimi K3.1 Pro"
+where = "Model by Moonshot AI, called through OpenRouter at Moonshot AI's own service."
+cost = "paid"
+key = "OPENROUTER_API_KEY"
+connections = 4
+enabled = false
+price = { input = 2.00, output = 10.00 }
+budget_usd = 45.00
+
+[model.generate]
+max_tokens = 16000
+
+[model.args]
+provider = { only = ["moonshotai/mxfp4"], allow_fallbacks = false }
+
+# Moonshot AI's post on the model (read 21 December 2026) names kimi.com,
+# the Kimi mobile apps, Kimi Work and Kimi Code.  Its page of plans lists
+# paid plans from Go upwards and does not say which of them include the
+# model.
+[model.chat]
+checked = 2026-12-21
+
+[[model.chat.offers]]
+app = "Kimi (kimi.com and the Kimi apps)"
+source = "https://www.kimi.com/en/blog/kimi-k3-1-pro"
+
+[[model]]
+id = "openrouter/z-ai/glm-5.4"
+name = "GLM 5.4"
+where = "Model by Z.ai, called through OpenRouter at Z.ai's own service."
+cost = "paid"
+key = "OPENROUTER_API_KEY"
+connections = 4
+enabled = false
+price = { input = 1.40, output = 4.40 }
+budget_usd = 20.00
+
+[model.generate]
+max_tokens = 16000
+
+[model.args]
+provider = { only = ["z-ai/fp8"], allow_fallbacks = false }
+
+# Open weights run by another host.  Some makers publish the weights of a
+# model, and anyone may run them.  A copy run by another host is not the
+# maker's service: the licence of the weights and the terms of the host
+# apply, not the maker's terms of service.  The licences read on 21 December
+# 2026 (MIT for DeepSeek, Apache 2.0 for Qwen) say nothing against naming a
+# model or publishing results; deploy/README.md has the details.
+#
+# The host is DeepInfra.  Its terms of 15 October 2026 have no clause against
+# publishing results; it keeps neither questions nor replies and does not
+# train on them.  Do not use Parasail: its terms forbid making public any
+# information or analysis on the performance of its platform.
+#
+# What is measured is the copy at that host and at that precision (8 bits
+# here), not the maker's own service, and `where` says so on the page.
+# Prices are DeepInfra's at OpenRouter on 21 December 2026.  The list takes
+# one entry per identifier: the snapshot 1017 of DeepSeek V4.1 Flash is no
+# longer served by DeepSeek itself, so it cannot be confused with the entry
+# above.
+
+[[model]]
+id = "openrouter/deepseek/deepseek-v4.1-flash-1017"
+name = "DeepSeek V4.1 Flash 1017 (open weights)"
+where = "Open weights of DeepSeek (MIT licence), snapshot of 17 October 2026, run by DeepInfra at 8-bit precision and called through OpenRouter. This measures that copy, not a service of the maker."
+cost = "paid"
+key = "OPENROUTER_API_KEY"
+connections = 4
+enabled = false
+price = { input = 0.10, output = 0.29 }
+budget_usd = 4.00
+
+[model.generate]
+max_tokens = 16000
+
+[model.args]
+provider = { only = ["deepinfra/fp8"], allow_fallbacks = false }
+
+[[model]]
+id = "openrouter/qwen/qwen3.6-35b-a3b"
+name = "Qwen3.6 35B-A3B (open weights)"
+where = "Open weights of Alibaba's Qwen team (Apache 2.0 licence), run by DeepInfra at 8-bit precision and called through OpenRouter. This measures that copy, not a service of the maker."
+cost = "paid"
+key = "OPENROUTER_API_KEY"
+connections = 4
+enabled = false
+price = { input = 0.10, output = 0.95 }
+budget_usd = 8.00
+
+[model.generate]
+max_tokens = 16000
+
+[model.args]
+provider = { only = ["deepinfra/fp8"], allow_fallbacks = false }
+
+# Models called at their maker directly: Anthropic's three current models,
+# the ones that the Claude apps offer.  Medium is the effort at which the
+# apps answer by default (Anthropic's page on Sonnet 5.5, read 21 December
+# 2026).  It is written out, so that the report shows it; a run at another
+# effort is a new run.
+
+[[model]]
+id = "anthropic/claude-sonnet-5-5"
+name = "Claude Sonnet 5.5"
+where = "Model by Anthropic, called through Anthropic's paid interface."
+cost = "paid"
+key = "ANTHROPIC_API_KEY"
+connections = 4
+enabled = false
+price = { input = 2.00, output = 10.00 }
+budget_usd = 20.00
+
+[model.generate]
+max_tokens = 16000
+effort = "medium"
+
+# Anthropic's page of plans (read 21 December 2026) lists Sonnet on the
+# Free plan and on every paid plan, and its page on choosing a model says
+# that Free includes Haiku and Sonnet.  Its page on Sonnet 5.5 (28
+# September 2026) speaks of the model in the Claude apps.
+[model.chat]
+checked = 2026-12-21
+
+[[model.chat.offers]]
+app = "Claude (web, desktop and mobile apps)"
+plans = "Free plan with limited use; paid plans give more"
+source = "https://claude.com/pricing"
+
+[[model]]
+id = "anthropic/claude-opus-5-5"
+name = "Claude Opus 5.5"
+where = "Model by Anthropic, called through Anthropic's paid interface."
+cost = "paid"
+key = "ANTHROPIC_API_KEY"
+connections = 4
+enabled = false
+price = { input = 4.00, output = 20.00 }
+budget_usd = 40.00
+
+[model.generate]
+max_tokens = 16000
+effort = "medium"
+
+# Anthropic's page on choosing a model (read 21 December 2026): Opus is the
+# default model on the Pro, Max, Ultra and Team plans, and Free includes Haiku
+# and Sonnet only.  The page names the family; Opus 5.5 is the current Opus.
+[model.chat]
+checked = 2026-12-21
+
+[[model.chat.offers]]
+app = "Claude (web, desktop and mobile apps)"
+plans = "Pro, Max, Ultra and Team plans, where it is the default model; not on Free"
+source = "https://claude.com/resources/tutorials/choosing-the-right-claude-model"
+
+[[model]]
+id = "anthropic/claude-haiku-5-5"
+name = "Claude Haiku 5.5"
+where = "Model by Anthropic, called through Anthropic's paid interface."
+cost = "paid"
+key = "ANTHROPIC_API_KEY"
+connections = 4
+enabled = false
+# The price of prompts up to 100,000 tokens; every question here is far shorter.
+price = { input = 0.10, output = 0.50 }
+budget_usd = 2.00
+
+[model.generate]
+max_tokens = 16000
+effort = "medium"
+
+# Anthropic's page of plans (read 21 December 2026) lists Haiku on the Free
+# plan and on every paid plan, and its page on choosing a model says that Free
+# includes Haiku and Sonnet.  The pages name the family; Haiku 5.5 is the
+# current Haiku.
+[model.chat]
+checked = 2026-12-21
+
+[[model.chat.offers]]
+app = "Claude (web, desktop and mobile apps)"
+plans = "Free plan with limited use; paid plans give more"
+source = "https://claude.com/pricing"

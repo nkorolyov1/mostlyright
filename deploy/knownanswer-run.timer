@@ -1,0 +1,13 @@
+[Unit]
+Description=KnownAnswer: one session a day, after the providers' daily limits have started anew
+
+[Timer]
+# 10:20 UTC is after midnight UTC and after midnight Pacific time, in winter
+# and in summer, and after the hours in which DeepSeek charges double (until
+# 10:00 UTC on working days).
+OnCalendar=*-*-* 10:20:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target

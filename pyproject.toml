@@ -1,0 +1,101 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "knownanswer"
+version = "0.1.0"
+description = "How often AI models answer course questions correctly, by subject, with answers checked by computation."
+readme = "README.md"
+# The code is under MIT. The question editions that ship inside the package are
+# under CC BY 4.0 (LICENSE-DATA). The prompts of U-MATH keep Toloka's MIT notice.
+license = "MIT AND CC-BY-4.0"
+license-files = ["LICENSE", "LICENSE-DATA", "src/u_math/UPSTREAM_LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "Mykola Korolov" }]
+keywords = ["evaluation", "benchmark", "education", "mathematics", "inspect-ai"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "inspect-ai>=0.3.298",
+    "mpmath>=1.3",
+    "sympy>=1.13",
+    "datasets>=3.0",
+]
+
+[project.urls]
+Repository = "https://github.com/nkorolyov1/knownanswer"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+    "inspect-evals-lint>=0.13",
+]
+# The packages through which Inspect calls the models of four makers and
+# hosts, in the lowest versions that Inspect accepts. Simulated models need
+# none of them; another provider needs its own package (see Inspect's list).
+providers = [
+    "google-genai>=3.3.0",
+    "groq>=0.28.0",
+    "openai>=3.4.0",
+    "anthropic>=2.0.0",
+]
+
+[project.scripts]
+knownanswer = "knownanswer.cli:main"
+
+[project.entry-points.inspect_ai]
+knownanswer = "knownanswer"
+u_math = "u_math"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/knownanswer", "src/u_math"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -m 'not slow and not network'"
+markers = [
+    "slow: sixty questions from every template (run with -m slow)",
+    "network: downloads the U-MATH dataset (run with -m network)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+preview = true
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "PL", "RUF"]
+extend-select = ["unspecified-encoding"]
+ignore = [
+    "literal-membership",  # a tuple of names in a membership test reads as well as a set
+    "magic-value-comparison",  # numbers in mathematics are not "magic"
+    "too-many-parameters",  # explicit keyword arguments are clearer than option objects here
+    "too-many-positional-parameters",
+    "unused-self",
+    "import-outside-top-level",
+    "ambiguous-unicode-character-string",   # the answer reader has to name look-alike Unicode characters
+    "ambiguous-unicode-character-comment",
+]
+
+[tool.ruff.lint.pylint]
+# A parser and an evaluator branch once for every kind of node, and a question
+# template once for every variant it can produce.
+max-returns = 15
+max-branches = 16
+max-locals = 20
+max-statements = 60
+max-nested-blocks = 6
+
+[tool.ruff.lint.per-file-ignores]
+# Tests compare with exact values on purpose and hold long literal replies.
+"tests/**" = ["too-many-locals", "too-many-statements", "line-too-long", "float-equality-comparison"]
+
+[tool.inspect-evals-lint]
+preset = "multi-eval"

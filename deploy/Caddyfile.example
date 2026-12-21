@@ -1,0 +1,22 @@
+# A site block for Caddy that shows the page.  Replace the host name and the
+# folder.  While the page is not meant for everyone, keep basic_auth and the
+# X-Robots-Tag line; to open it to everyone, remove both and reload Caddy.
+#
+# The password hash is made with:  caddy hash-password
+guide.example.org {
+    encode zstd gzip
+    basic_auth {
+        preview REPLACE_WITH_THE_HASH
+    }
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        X-Robots-Tag "noindex, nofollow"
+        # The page carries its own style and script and loads nothing else.
+        Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    }
+    root * /srv/knownanswer/site
+    file_server {
+        hide .knownanswer-site
+    }
+}

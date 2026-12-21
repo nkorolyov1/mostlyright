@@ -1,0 +1,68 @@
+[Unit]
+Description=KnownAnswer: ask the models the questions that are still open, then write the page
+Documentation=file:///opt/knownanswer/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+
+# The command runs as a user that exists only while it runs.  It can write to
+# /var/lib/knownanswer and nowhere else.
+DynamicUser=yes
+User=knownanswer
+StateDirectory=knownanswer knownanswer/home knownanswer/cache
+WorkingDirectory=/var/lib/knownanswer
+Environment=HOME=/var/lib/knownanswer/home
+Environment=INSPECT_CACHE_DIR=/var/lib/knownanswer/cache
+Environment=PYTHONUNBUFFERED=1
+Environment=NO_COLOR=1
+
+# The keys (read by root, handed to the command) and the place of the page.
+EnvironmentFile=-/etc/knownanswer/keys.env
+EnvironmentFile=-/etc/knownanswer/site.env
+
+# The page names who makes the guide and links its code: for a guide of your
+# own, put your name and your address in the last two options.
+ExecStart=/opt/knownanswer/venv/bin/knownanswer run \
+    --models /etc/knownanswer/models.toml \
+    --logs /var/lib/knownanswer/logs \
+    --state /var/lib/knownanswer/state \
+    --site /var/lib/knownanswer/site \
+    --sample-link sample/ \
+    --publish-logs \
+    --author "Mykola Korolov" \
+    --code-link https://github.com/nkorolyov1/knownanswer
+
+# Copy the page to the folder that the web server shows.  Only this step runs
+# as root; it copies files and reads none of them.
+ExecStartPost=+/opt/knownanswer/publish.sh
+
+# A session lasts as long as the slowest model needs for its day's share: a
+# model that thinks for minutes before each answer takes hours, even with
+# many questions asked at once.  The limit below only ends a session that
+# hangs.
+TimeoutStartSec=26h
+
+# Stopping the service interrupts a session as Ctrl+C does: Inspect closes its
+# logs, the answers given so far are kept, and the page is written.
+KillSignal=SIGINT
+TimeoutStopSec=5min
+
+# The server has other work to do: this one waits its turn.
+Nice=10
+CPUQuota=100%
+MemoryHigh=900M
+MemoryMax=1500M
+
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
