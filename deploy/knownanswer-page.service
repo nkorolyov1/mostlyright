@@ -30,7 +30,7 @@ ExecStart=/opt/knownanswer/venv/bin/knownanswer run \
     --publish-logs \
     --every-day \
     --author "Mykola Korolov" \
-    --address https://guide.13-140-135-234.sslip.io/ \
+    --address https://mostlyright.org/ \
     --page-only
 ExecStartPost=+/opt/knownanswer/publish.sh
 

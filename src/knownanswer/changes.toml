@@ -9,6 +9,13 @@
 [[change]]
 date = 2026-12-21
 part = "pages"
+text = """The guide has an address of its own, https://mostlyright.org/, and citations \
+carry it. The old address forwards to it page by page, so earlier links keep working. \
+Search engines may now list the guide."""
+
+[[change]]
+date = 2026-12-21
+part = "pages"
 text = """Every subject that the models have begun has practice questions: every question \
 answered so far, one at a time, with the right answer and the final answer of each model. A \
 box under each question, and under the question of the day, checks your answer in the \
