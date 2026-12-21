@@ -383,9 +383,10 @@ where = "Model by Anthropic, called through Anthropic's paid interface."
 cost = "paid"
 key = "ANTHROPIC_API_KEY"
 connections = 4
-enabled = false
+# Switched on 21 December 2026 with a first spending limit; raising budget_usd lets the run go on.
+enabled = true
 price = { input = 2.00, output = 10.00 }
-budget_usd = 20.00
+budget_usd = 3.00
 
 [model.generate]
 max_tokens = 16000
@@ -410,9 +411,10 @@ where = "Model by Anthropic, called through Anthropic's paid interface."
 cost = "paid"
 key = "ANTHROPIC_API_KEY"
 connections = 4
-enabled = false
+# Switched on 21 December 2026 with a first spending limit; raising budget_usd lets the run go on.
+enabled = true
 price = { input = 4.00, output = 20.00 }
-budget_usd = 40.00
+budget_usd = 5.00
 
 [model.generate]
 max_tokens = 16000
@@ -436,10 +438,11 @@ where = "Model by Anthropic, called through Anthropic's paid interface."
 cost = "paid"
 key = "ANTHROPIC_API_KEY"
 connections = 4
-enabled = false
+# Switched on 21 December 2026 with a first spending limit; raising budget_usd lets the run go on.
+enabled = true
 # The price of prompts up to 100,000 tokens; every question here is far shorter.
 price = { input = 0.10, output = 0.50 }
-budget_usd = 2.00
+budget_usd = 1.00
 
 [model.generate]
 max_tokens = 16000
