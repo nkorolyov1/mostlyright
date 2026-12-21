@@ -9,6 +9,7 @@ puts them into words.
 from __future__ import annotations
 
 import hashlib
+import json
 import tomllib
 from collections import Counter
 from collections.abc import Callable
@@ -17,6 +18,7 @@ from datetime import date, timedelta
 from importlib import resources
 from typing import Any
 
+from .answers.check import AnswerSpec, browser_check
 from .edition import Edition
 from .published import without_accounts
 from .report import (
@@ -141,6 +143,36 @@ class DailyQuestion:
     turns: int
     #: Whether the questions and answers come from a question file.
     from_file: bool
+    #: What a page needs to check an answer in the browser, as JSON, or an empty text.
+    check: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class PracticeQuestion:
+    """A question that the models of the guide have answered, for practice.
+
+    It holds what each model gave as its final answer, not the replies
+    themselves, which stay in the logs: the text of each reply is empty.
+    """
+
+    id: str
+    subject: str
+    template: str
+    #: The question as the models read it, without the instructions on the form of
+    #: the answer.  Formulas stand between $ signs.
+    prompt: str
+    answer: str
+    #: The right answer in LaTeX, or an empty text when only the plain form is known.
+    answer_latex: str
+    #: The final answer of each model that answered it, in the order of the report.
+    replies: tuple[Reply, ...]
+    #: What a page needs to check an answer in the browser, as JSON, or an empty text.
+    check: str = ""
+
+    @property
+    def wrong(self) -> bool:
+        """Tell whether at least one model answered it wrongly."""
+        return any(reply.outcome == "incorrect" for reply in self.replies)
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +231,8 @@ class Daily:
     #: Every question shown so far, by its id, with the answers given to it.  Its day
     #: is the latest day on which it was the question of the day.
     questions: dict[str, DailyQuestion] = field(default_factory=dict)
+    #: Every question that a model has answered, in the order of the edition.
+    practice: tuple[PracticeQuestion, ...] = ()
 
 
 def _allowed(report: Report) -> Callable[[str], bool]:
@@ -362,11 +396,13 @@ def _question(
         question = next((item for item in edition.questions if item.id == key), None)
     if question is not None:
         prompt, plain, latex = question.prompt, question.answer, question.answer_latex
+        spec: AnswerSpec | None = question.spec()
     else:
         metadata = (sample.metadata or {}) if sample is not None else {}
         rendered = sample.input if sample is not None and isinstance(sample.input, str) else ""
         prompt = question_of(rendered, str(metadata.get("kind", "")), metadata.get("variables"))
         plain, latex = str(metadata.get("reference", "")), ""
+        spec = _spec_of(metadata, key)
     answer = next(iter(run.answers[key] for run in runs if key in run.answers))
     return DailyQuestion(
         day=day,
@@ -379,7 +415,70 @@ def _question(
         replies=tuple(replies),
         turns=turns,
         from_file=made_from_question_file(report.condition.generator_version),
+        check=check_text(spec),
     )
+
+
+def _spec_of(metadata: dict[str, Any], key: str) -> AnswerSpec | None:
+    """Return what the checker knows about a question, from the metadata of its sample."""
+    try:
+        return AnswerSpec(
+            kind=str(metadata["kind"]),
+            reference=str(metadata["reference"]),
+            variables=tuple(metadata.get("variables") or ()),
+            names=tuple(metadata.get("names") or ()),
+            integrand=metadata.get("integrand"),
+            forbid=tuple(metadata.get("forbid") or ()),
+            points_key=key,
+        )
+    except (KeyError, ValueError):
+        return None
+
+
+def check_text(spec: AnswerSpec | None) -> str:
+    """Return what a page needs to check an answer in the browser, as JSON, or an empty text."""
+    found = browser_check(spec) if spec is not None else None
+    return json.dumps(found, separators=(",", ":")) if found is not None else ""
+
+
+def practice_questions(
+    report: Report, runs: list[Run], edition: Edition | None
+) -> tuple[PracticeQuestion, ...]:
+    """Return every question that a model of the guide has answered, in the order of the edition.
+
+    The questions and their answers come from the edition, and the answers of
+    the models from the runs, so no log is read again.  Without the edition of
+    the report there are none.
+    """
+    if edition is None or edition.sha256 != report.condition.edition_sha256:
+        return ()
+    allowed = _allowed(report)
+    chosen = []
+    for model in report.models:
+        run = next((run for run in runs if run.model == model.model), None)
+        if run is not None and allowed(run.model):
+            chosen.append(run)
+    found = []
+    for question in edition.questions:
+        replies = tuple(
+            Reply(run.model, answer.outcome, answer.given, "")
+            for run in chosen
+            if (answer := run.answers.get(question.id)) is not None
+        )
+        if replies:
+            found.append(
+                PracticeQuestion(
+                    id=question.id,
+                    subject=question.subject,
+                    template=question.template,
+                    prompt=question.prompt,
+                    answer=question.answer,
+                    answer_latex=question.answer_latex,
+                    replies=replies,
+                    check=check_text(question.spec()),
+                )
+            )
+    return tuple(found)
 
 
 def _when(snapshot: Snapshot) -> str:
@@ -496,4 +595,5 @@ def build_daily(
         events=tuple(events(snapshots, [subject["key"] for subject in report.subjects])),
         shown=tuple((day, key) for day, key, _ in reversed(days)),
         questions=questions,
+        practice=practice_questions(report, runs, edition),
     )

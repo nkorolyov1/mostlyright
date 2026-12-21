@@ -347,6 +347,19 @@ topic, and beside the question its facts, the questions of the days before and
 after it, and its citation. `--address` gives the public address of the main
 page, which the citations carry, and implies `--pages`.
 
+Every subject that the models have begun also has practice questions: every
+question answered so far, one at a time, in an order that mixes the topics and
+stays the same, with the right answer and the final answer of each model behind
+a click. Under each question, and under the question of the day, a box checks
+the reader's answer in the browser (`src/knownanswer/check.js`), by the same
+rules as the checker of the guide (it also reads a decimal comma, which the
+models are not given to use); nothing typed in it leaves the page. Without
+scripts the practice page lists all its questions and shows no box.
+`tests/knownanswer/test_check_js.py` runs the box with Node.js, when it is
+installed, on answers that the checker also judges. The page on how to use the
+guide says how its results can help with a question of one's own, with the
+instructions that every model was given, to copy.
+
 Every page carries the sign of the guide, a percent sign whose slash is a tick
 (`src/knownanswer/icon.py`): beside the name, and as the icon of the browser
 tab, written into the page. With the pages come two image files of it beside

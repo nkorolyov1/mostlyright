@@ -7,10 +7,12 @@ import pytest
 from knownanswer.answers.check import (
     AnswerSpec,
     Outcome,
+    browser_check,
     check_answer,
     extract_final_answer,
     sample_points,
 )
+from knownanswer.edition import load_edition
 
 SEVEN_THIRDS = AnswerSpec("number", "7/3")
 HALF_ROOT_THREE = AnswerSpec("number", "sqrt(3)/2", forbid=("sin", "cos", "tan"))
@@ -227,3 +229,31 @@ def test_a_boxed_answer_is_noted() -> None:
 def test_a_specification_must_be_complete(arguments: dict[str, str]) -> None:
     with pytest.raises(ValueError):
         AnswerSpec(**arguments)
+
+
+def test_a_page_gets_the_values_to_check_an_answer_in_the_browser() -> None:
+    assert browser_check(AnswerSpec("number", "-57/8")) == {
+        "kind": "number",
+        "names": [],
+        "values": [-7.125],
+        "exact": ["-7.125"],
+    }
+    # A decimal is right only when it is exactly the answer: 1/3 has no such decimal, and
+    # log(81)/log(3), computed in floating point, is still exactly 4.
+    assert browser_check(SEVEN_THIRDS)["exact"] == [None]
+    assert browser_check(AnswerSpec("number", "log(81)/log(3)"))["exact"] == ["4"]
+    assert browser_check(HALF_ROOT_THREE)["forbid"] == ["sin", "cos", "tan"]
+    point = browser_check(POINT)
+    assert (point["kind"], point["names"], point["exact"]) == ("tuple", ["x", "y"], ["2", None])
+    assert browser_check(ROOTS)["values"] == [-2.0, 0.5, 5.0]
+    # A function is given by its values at the points where the checker compares it; an
+    # antiderivative by its own values, so that the browser can leave out the constant.
+    curve = browser_check(DERIVATIVE)
+    assert curve["variables"] == ["x"] and len(curve["points"]) == len(curve["values"]) >= 4
+    primitive = browser_check(PRIMITIVE)
+    assert all(x > 0 for (x,) in primitive["points"])
+    assert browser_check(AnswerSpec("number", "1/0")) is None
+
+
+def test_every_question_of_the_pilot_edition_can_be_checked_in_the_browser() -> None:
+    assert all(browser_check(question.spec()) for question in load_edition("pilot").questions)

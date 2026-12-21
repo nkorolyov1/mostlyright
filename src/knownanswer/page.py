@@ -29,11 +29,12 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from html import escape
+from importlib import resources
 from math import ceil
 from typing import Any
 from urllib.parse import quote
 
-from .daily import TOPICS, Daily, DailyQuestion, Event, Reply
+from .daily import TOPICS, Daily, DailyQuestion, Event, PracticeQuestion, Reply
 from .edition import made_from_question_file
 from .icon import icon_links, logo
 from .mathml import Unknown, latex_to_mathml, text_with_math
@@ -359,6 +360,41 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
   padding:.75rem 1rem;background:var(--wash);border-radius:4px}
 .reply-note,.checked-by{font:.8125rem/1.45 var(--sans);color:var(--ink-2);margin:0 0 .75rem}
 .guide .today-turns{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:.75rem 0 0}
+.guide [hidden]{display:none!important}
+.try{margin:0 0 1.25rem}
+.try label{display:block;font:600 .9375rem/1.4 var(--sans);margin:0 0 .375rem}
+.try-row{display:flex;gap:.5rem;max-width:34rem}
+.try input{flex:1 1 auto;min-width:0;margin:0;color:var(--ink);background:var(--surface);
+  font:1rem/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  border:1px solid var(--axis);border-radius:4px;padding:.5rem .65rem}
+.try input:focus-visible{border-color:var(--ink)}
+.guide button{font:600 .9375rem/1.2 var(--sans);color:var(--ink);background:var(--surface);
+  border:1px solid var(--ink);border-radius:4px;padding:.55rem 1rem;margin:0;cursor:pointer}
+.guide button:hover{background:var(--wash)}
+.guide .try-hint{font:.8125rem/1.45 var(--sans);color:var(--ink-2);margin:.375rem 0 0;
+  max-width:34rem}
+.guide .try-result{font:600 .9375rem/1.45 var(--sans);margin:.375rem 0 0}
+.guide .try-result:empty{margin:0}
+.try-right{color:var(--good)}
+.try-wrong{color:var(--critical-ink)}
+.practice{max-width:46rem;margin:2.5rem 0 0}
+.practice-bar{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;
+  gap:.5rem 1.5rem;border-bottom:1px solid var(--hairline);padding:0 0 .75rem;margin:0 0 1.75rem}
+.guide .practice-position{font:600 .9375rem/1.5 var(--sans);margin:0}
+.practice-only{font:.9375rem/1.5 var(--sans);display:flex;gap:.5rem;align-items:baseline}
+.practice-item{margin:0 0 3rem}
+.practising .practice-item{margin:0}
+.guide .practice-item h2{margin:0 0 .25rem}
+.guide .practice-item h2:focus{outline:none}
+.guide .practice-note{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:0 0 1rem}
+.practice-steps{display:flex;flex-wrap:wrap;gap:.75rem;margin:1.75rem 0 0}
+.guide .practice-next{background:var(--ink);color:var(--surface)}
+.guide .practice-next:hover{background:var(--ink-2);border-color:var(--ink-2)}
+.guide .practice-link{font:600 .9375rem/1.5 var(--sans);margin:1rem 0 0}
+.guide pre.prompt-words{font:.875rem/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  white-space:pre-wrap;margin:.5rem 0;padding:.75rem 1rem;background:var(--wash);
+  border-left:3px solid var(--rule);max-width:40rem}
+.guide pre.prompt-words+button{margin:0 0 .75rem}
 .news{margin:3.5rem 0 0;max-width:46rem}
 .guide .news h2{margin:0 0 .5rem}
 .news ul{list-style:none;padding:0;margin:.75rem 0 0}
@@ -1854,32 +1890,143 @@ def _working(reply: Reply, report: Report) -> str:
     )
 
 
-def question_block(report: Report, question: DailyQuestion) -> str:
-    """Return a question, a word to try it first, and the answers behind a click."""
+def answer_box(check: str, ident: str) -> str:
+    """Return a box that checks the reader's answer in the browser, or an empty text.
+
+    The box stays hidden until its script runs, so a browser without scripts
+    shows no box that does nothing.  `check` is what `daily.check_text` gives;
+    `ident` makes the ids of the box unique in its page.
+    """
+    if not check:
+        return ""
+    from .tasks import form_hint  # the pages are built after a run is read
+
+    data = json.loads(check)
+    field = f"try-{ident}"
+    hint = form_hint(str(data["kind"]), data.get("variables", ()))
+    return (
+        f'<form class="try" data-check="{escape(check, quote=True)}" hidden>'
+        f'<label for="{field}">Check your answer</label>'
+        f'<div class="try-row"><input id="{field}" type="text" autocomplete="off" '
+        f'autocapitalize="off" spellcheck="false" aria-describedby="{field}-hint">'
+        '<button type="submit">Check</button></div>'
+        f'<p class="try-hint" id="{field}-hint">{escape(hint)} Nothing you type is sent '
+        "anywhere.</p>"
+        '<p class="try-result" role="status"></p></form>'
+    )
+
+
+def _answers(
+    report: Report,
+    replies: Sequence[Reply],
+    answer: tuple[str, str],
+    *,
+    from_file: bool,
+    working: bool,
+) -> str:
+    """Return the right answer and the final answer of each model, behind a click.
+
+    `answer` is the right answer in LaTeX and in plain form.  With `working`,
+    the reply of each model follows, as it was given.
+    """
     source = (
         "as the question file gives it"
-        if question.from_file
-        else "computed in two independent ways that agree"
+        if from_file
+        else ("computed in two independent ways that agree")
     )
     rows = "".join(
         f'<tr><th scope="row">{escape(shown_name(report, reply.model))}</th>'
         f'<td class="given">{_given(reply)}</td>'
         f'<td class="o-{reply.outcome}">{OUTCOME_WORDS.get(reply.outcome, reply.outcome)}</td></tr>'
-        for reply in question.replies
+        for reply in replies
     )
+    shown = "".join(_working(reply, report) for reply in replies) if working else ""
     return (
-        f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
-        '<p class="today-try">Try it yourself first. At least one AI model answered it '
-        "wrongly.</p>"
         '<details class="reveal"><summary>Show the answers</summary><div class="reveal-body">'
-        f'<p class="right">The right answer is {_math(question.answer_latex, question.answer)}, '
-        f"{source}.</p>"
+        f'<p class="right">The right answer is {_math(*answer)}, {source}.</p>'
         '<table class="replies"><thead><tr><th scope="col">Model</th>'
         '<th scope="col">Its final answer</th><th scope="col">Verdict</th></tr></thead>'
-        f"<tbody>{rows}</tbody></table>"
-        f"{''.join(_working(reply, report) for reply in question.replies)}"
-        "</div></details>"
+        f"<tbody>{rows}</tbody></table>{shown}</div></details>"
     )
+
+
+def question_block(report: Report, question: DailyQuestion, *, ident: str = "today") -> str:
+    """Return a question, a box to check an answer, and the answers behind a click."""
+    return (
+        f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
+        '<p class="today-try">Solve it yourself first. At least one AI model answered it '
+        "wrongly.</p>"
+        f"{answer_box(question.check, ident)}"
+        + _answers(
+            report,
+            question.replies,
+            (question.answer_latex, question.answer),
+            from_file=question.from_file,
+            working=True,
+        )
+    )
+
+
+def practice_address(key: str) -> str | None:
+    """Return the folder of the practice page of a subject, relative to the main page, or None."""
+    folder = subject_address(key)
+    return f"{folder}practice/" if folder is not None else None
+
+
+def practice_anchor(key: str) -> str:
+    """Return the id of a question on its practice page: its topic and its number."""
+    return "-".join(key.split("/")[-2:])
+
+
+def practice_item(report: Report, question: PracticeQuestion, *, from_file: bool) -> str:
+    """Return one question of a practice page, hidden until its script shows it."""
+    anchor = practice_anchor(question.id)
+    words = TOPICS.get(question.template, "")
+    heading = upper_first(words) if words else "Question"
+    note = _practice_note(question)
+    wrong = " data-wrong" if question.wrong else ""
+    return (
+        f'<article class="practice-item" id="{escape(anchor, quote=True)}"{wrong} hidden>'
+        f'<h2 tabindex="-1">{escape(heading)}</h2><p class="practice-note">{note}</p>'
+        f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
+        f"{answer_box(question.check, anchor)}"
+        + _answers(
+            report,
+            question.replies,
+            (question.answer_latex, question.answer),
+            from_file=from_file,
+            working=False,
+        )
+        + "</article>"
+    )
+
+
+def _practice_note(question: PracticeQuestion) -> str:
+    """Return how the models did on a practice question, in one sentence."""
+    replies = len(question.replies)
+    wrong = sum(1 for reply in question.replies if reply.outcome == "incorrect")
+    right = sum(1 for reply in question.replies if reply.outcome == "correct")
+    if replies == 1:
+        if wrong:
+            return "The one AI model that has answered it so far gave a wrong answer."
+        if right:
+            return "The one AI model that has answered it so far was right."
+        return "The one AI model that has answered it so far gave no answer that could be checked."
+    if wrong:
+        return f"{wrong} of the {replies} AI models that answered it gave a wrong answer."
+    if right == replies:
+        return f"All {replies} AI models that answered it were right."
+    return f"None of the {replies} AI models that answered it gave a wrong answer."
+
+
+def upper_first(words: str) -> str:
+    """Return the words with a capital first letter."""
+    return words[:1].upper() + words[1:]
+
+
+def practice_count(daily: Daily | None, key: str) -> int:
+    """Return how many questions of a subject can be practised."""
+    return sum(1 for found in daily.practice if found.subject == key) if daily is not None else 0
 
 
 def _today(report: Report, daily: Daily | None, *, linked: bool = False) -> str:
@@ -1902,6 +2049,19 @@ def _today(report: Report, daily: Daily | None, *, linked: bool = False) -> str:
             f'<p class="today-links"><a href="{escape(folder, quote=True)}">Open this question on '
             "its own page</a>, at an address that does not change. "
             '<a href="questions/">See the past questions</a>.</p>'
+        )
+    practice = practice_address(question.subject) if linked else None
+    if practice is not None and practice_count(daily, question.subject):
+        names = {subject["key"]: subject["name"] for subject in report.subjects}
+        subject = names.get(question.subject, question.subject)
+        links += (
+            f'<p class="practice-link"><a href="{escape(practice, quote=True)}">Practice with '
+            f"more questions in {escape(subject)}</a></p>"
+        )
+    if linked:
+        links += (
+            '<p class="today-links">A question of your own? <a href="use/#own">See how the '
+            "results can help with it</a>.</p>"
         )
     return (
         '<section class="today" id="today" aria-labelledby="today-title">'
@@ -2081,12 +2241,18 @@ def version_day(report: Report, daily: Daily | None) -> str:
     return daily.today if daily is not None else utc_day(report.latest_run)
 
 
+#: The script of the answer boxes, of practice and of the copy buttons.
+CHECK_SCRIPT = resources.files(__package__).joinpath("check.js").read_text(encoding="utf-8")
+
+
 def document(title: str, body: str) -> str:
+    checks = any(mark in body for mark in ('class="try"', "data-practice", "data-copy="))
+    more = f"<script>{CHECK_SCRIPT}</script>" if checks else ""
     return (
         '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"{icon_links()}<title>{title}</title><style>{_STYLE}</style></head>"
-        f'<body class="guide">{body}<script>{_SCRIPT}</script></body></html>\n'
+        f'<body class="guide">{body}<script>{_SCRIPT}</script>{more}</body></html>\n'
     )
 
 

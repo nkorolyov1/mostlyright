@@ -71,6 +71,16 @@ def render_prompt(
     return "\n\n".join(parts)
 
 
+def form_hint(kind: str, variables: Sequence[str] = ()) -> str:
+    """Return the instruction on the form of an answer that a model gets, for a kind of answer."""
+    return _FORM_HINTS[kind].format(variables=", ".join(variables))
+
+
+def closing_instructions(*, decline_option: bool = True) -> str:
+    """Return the instructions that end every question sent to a model, after its form hint."""
+    return f"{_MARKER}\n\n{_DECLINE}" if decline_option else _MARKER
+
+
 def question_of(rendered: str, kind: str, variables: Sequence[str] | None = None) -> str:
     """Return the question alone from the full text sent to a model.
 

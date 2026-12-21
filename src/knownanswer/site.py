@@ -12,6 +12,7 @@ and its past questions.
 
 from __future__ import annotations
 
+import hashlib
 import tomllib
 from dataclasses import dataclass
 from html import escape
@@ -32,6 +33,9 @@ from .page import (
     menu,
     method_section,
     names_list,
+    practice_address,
+    practice_count,
+    practice_item,
     question_address,
     question_block,
     runs_section,
@@ -41,6 +45,7 @@ from .page import (
     subject_list,
     subject_warnings,
     topic,
+    upper_first,
     version_day,
 )
 from .report import INDEPENDENCE_NOTE, REPLIES_NOTE, Report, percent
@@ -97,10 +102,6 @@ def _month(day: str) -> str:
     return long_date(day).split(" ", 1)[1]
 
 
-def _upper(words: str) -> str:
-    return words[:1].upper() + words[1:]
-
-
 @dataclass(frozen=True, slots=True)
 class _Place:
     """Where a question sits among the past questions: its subject, and its topic if named."""
@@ -136,7 +137,7 @@ def _place(report: Report, question: DailyQuestion) -> _Place | None:
         key=question.subject,
         subject=names.get(question.subject, question.subject),
         subject_folder=f"{parts[0]}/{parts[1]}/",
-        topic=_upper(words),
+        topic=upper_first(words),
         words=words,
         topic_folder=f"{parts[0]}/{parts[1]}/{parts[2]}/" if words else "",
     )
@@ -369,6 +370,13 @@ def _subject_page(report: Report, daily: Daily | None, key: str, name: str) -> s
         f"{latest_answers(report, daily)} "
         f'<a href="{root}method/">Method version {escape(report.method_version)}</a>.</p>'
     )
+    practised = practice_count(daily, key)
+    if practised:
+        counted = "the question" if practised == 1 else f"the {practised:,} questions"
+        inner += (
+            f'<p class="practice-link"><a href="practice/">Practice with {counted} answered so '
+            "far</a>, one at a time, and check your answers.</p>"
+        )
     past = ""
     if daily is not None:
         shown = [
@@ -467,15 +475,74 @@ def _question_page(
         address=site.address,
         question=question.id,
     )
+    practice = ""
+    folder = practice_address(question.subject)
+    if folder is not None and practice_count(daily, question.subject):
+        names = {subject["key"]: subject["name"] for subject in report.subjects}
+        practice = (
+            f'<p class="practice-link"><a href="{root}{escape(folder, quote=True)}">Practice '
+            f"with more questions in {escape(names.get(question.subject, question.subject))}"
+            "</a></p>"
+        )
     main = (
         '<div class="item"><section class="today question" aria-label="The question">'
-        f"{question_block(report, question)}"
+        f"{question_block(report, question, ident='question')}"
         '<p class="today-turns">The replies of models that answer this question later are '
-        "added here; the question stays the same.</p></section>"
+        f"added here; the question stays the same.</p>{practice}</section>"
         f"{_side(report, daily, question, place, root, found)}</div>"
     )
     title = f"{topic(report, question)}, question of {long_date(days[0])}"
     return _page(title, "questions/", root, inner, main, within=True)
+
+
+def _practice_page(report: Report, daily: Daily, key: str, name: str) -> str:
+    """Return the practice page of a subject: every question answered so far, one at a time.
+
+    The questions come in an order that mixes the topics and stays the same from
+    day to day.  Without scripts the page shows them all, one after another.
+    """
+    root = "../" * str(practice_address(key)).count("/")
+    found = sorted(
+        (question for question in daily.practice if question.subject == key),
+        key=lambda question: hashlib.sha256(question.id.encode()).hexdigest(),
+    )
+    wrong = sum(1 for question in found if question.wrong)
+    counted = "1 question" if len(found) == 1 else f"{len(found):,} questions"
+    if not wrong:
+        so_far = f"{counted} so far; no model has answered any of them wrongly."
+    else:
+        so_far = f"{counted} so far, {wrong:,} of them answered wrongly by at least one model."
+    inner = (
+        f"{_trail([(root, 'Results'), (root + str(subject_address(key)), name)])}"
+        f"<h1>Practice questions in {escape(name)}</h1>"
+        '<p class="lead">The questions of this subject that the AI models have answered so '
+        "far, with the right answer to each and the final answer of every model. Solve a "
+        "question, check your answer in the box under it, then go on to the next.</p>"
+        f'<p class="so-far">{escape(so_far)} More are added as the models answer.</p>'
+        f'<p class="meta">Edition {escape(report.condition.edition)}. '
+        f"{latest_answers(report, daily)} "
+        f'<a href="{root}method/">Method version {escape(report.method_version)}</a>.</p>'
+    )
+    only = ""
+    if 0 < wrong < len(found):
+        only = (
+            '<label class="practice-only"><input type="checkbox"> Only the '
+            f"{'question' if wrong == 1 else f'{wrong:,} questions'} that a model answered "
+            "wrongly</label>"
+        )
+    from_file = made_from_question_file(report.condition.generator_version)
+    items = "".join(practice_item(report, question, from_file=from_file) for question in found)
+    main = (
+        '<div class="practice" data-practice>'
+        '<div class="practice-bar" hidden><p class="practice-position" aria-live="polite"></p>'
+        f"{only}</div>{items}"
+        '<p class="practice-steps" hidden><button type="button" class="practice-back">'
+        'Previous</button><button type="button" class="practice-next">Next question</button>'
+        "</p></div>"
+        "<noscript><style>.guide .practice-item[hidden]{display:block!important}</style>"
+        "</noscript>"
+    )
+    return _page(f"Practice questions in {name}", "", root, inner, main, within=True)
 
 
 def _use(report: Report, daily: Daily | None, *, code_link: str | None) -> str:
@@ -498,6 +565,26 @@ def _use(report: Report, daily: Daily | None, *, code_link: str | None) -> str:
         if daily is not None
         else ""
     )
+    subjects = [
+        f'<a href="../{escape(folder, quote=True)}">{escape(subject["name"])}</a>'
+        for subject in report.subjects
+        if (folder := practice_address(subject["key"])) is not None
+        and practice_count(daily, subject["key"])
+    ]
+    practice = (
+        "<li>For more, each subject has practice questions: every question that the models "
+        "have answered so far, one at a time, with a box to check your answer. They are ready "
+        f"in {names_list(subjects)}.</li>"
+        if subjects
+        else ""
+    )
+    teach = (
+        "<li>The practice questions of a subject show every question that the models have "
+        "answered so far, with the answer of each model. Students can check their own answer "
+        "in the box under each question.</li>"
+        if subjects
+        else ""
+    )
     main = (
         "<h2>If you are a student</h2><ul>"
         '<li>Before you ask a model about your course, find your subject in the <a href="../">'
@@ -505,9 +592,10 @@ def _use(report: Report, daily: Daily | None, *, code_link: str | None) -> str:
         "model there.</li>"
         f"<li>Where a model has a warning, more than {threshold} of its answers in that subject "
         "were wrong. Check what it tells you against your course or a second source.</li>"
-        "<li>Try the question of the day before you open the answers. It is a question that at "
-        "least one model answered wrongly, and the answers show the reply of every model as "
-        "it was given.</li>"
+        "<li>Solve the question of the day, and check your answer in the box under it before "
+        "you open the answers. It is a question that at least one model answered wrongly, and "
+        "the answers show the reply of every model as it was given.</li>"
+        f"{practice}"
         "<li>A model that does well in one subject can do worse in another, and the chat app "
         "of a model may answer differently from the model measured here.</li></ul>"
         "<h2>If you are a teacher</h2><ul>"
@@ -518,9 +606,32 @@ def _use(report: Report, daily: Daily | None, *, code_link: str | None) -> str:
         "look for.</li>"
         "<li>The table shows, subject by subject, which models were right most often and which "
         "ones were wrong often enough to need checking. You can use it to tell students which "
-        f"models to check with care.</li>{own}{feed}</ul>"
+        f"models to check with care.</li>{teach}{own}{feed}</ul>"
+        f"{_own_question(report)}"
     )
     return _page("How to use it", "use/", "../", inner, main)
+
+
+def _own_question(report: Report) -> str:
+    """Return how a reader can use the results for a question of their own."""
+    from .tasks import closing_instructions  # the pages are built after a run is read
+
+    words = closing_instructions(decline_option=report.condition.decline_option)
+    unknown = ", or one of them is UNKNOWN," if report.condition.decline_option else ""
+    return (
+        '<h2 id="own">Your own question</h2>'
+        "<p>The guide cannot check a question of your own: it measures the models on its own "
+        "questions, whose right answers are known. What it measured can still help you.</p><ol>"
+        '<li>In the <a href="../">table of results</a>, pick two models that were right most '
+        "often in your subject and have no warning there.</li>"
+        "<li>Ask each of them your question, in its chat app. So that each one ends with a "
+        "single final answer, add the instructions that every model of the guide was given:"
+        f'<pre class="prompt-words" id="own-words">{escape(words)}</pre>'
+        '<button type="button" data-copy="own-words" hidden>Copy the instructions</button></li>'
+        f"<li>Compare the two final answers. If they differ{unknown} rely on neither: check "
+        "with your course notes or your teacher. If they agree, that is a good sign, not a "
+        "proof: two models can make the same mistake.</li></ol>"
+    )
 
 
 def _since(version: str, part: str) -> str:
@@ -777,6 +888,11 @@ def render_site(
         folder = subject_address(subject["key"])
         if folder is not None:
             pages[f"{folder}index.html"] = _subject_page(
+                report, daily, subject["key"], subject["name"]
+            )
+        practice = practice_address(subject["key"])
+        if daily is not None and practice is not None and practice_count(daily, subject["key"]):
+            pages[f"{practice}index.html"] = _practice_page(
                 report, daily, subject["key"], subject["name"]
             )
     if daily is not None:

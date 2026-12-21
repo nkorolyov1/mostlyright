@@ -869,3 +869,76 @@ def reference_value(spec: AnswerSpec) -> Any:
         return value is not None and not CTX.isinf(to_float(value))
 
     return sample_points(spec.points_key or spec.reference, spec.variables, defined)
+
+
+def browser_check(spec: AnswerSpec) -> dict[str, Any] | None:
+    """Return what a page needs to check an answer in the browser, or None.
+
+    A browser compares numbers in floating-point arithmetic: the values of the
+    reference, computed here exactly, and for an expression or an
+    antiderivative its values at the points that `check_answer` uses.  For an
+    antiderivative they are the values of the reference antiderivative, so
+    that the browser compares differences and leaves the constant out.  None
+    when the reference cannot be evaluated, or has a value at too few points.
+    """
+    forbid = {"forbid": list(spec.forbid)} if spec.forbid else {}
+    try:
+        found = reference_value(spec)
+        if spec.kind in ("number", "tuple", "set"):
+            values = found if isinstance(found, list) else [found]
+            return {
+                "kind": spec.kind,
+                "names": list(spec.names),
+                "values": [float(to_float(value)) for value in values],
+                "exact": [_terminating(value) for value in values],
+                **forbid,
+            }
+        node = _reference_node(spec.reference, spec)
+    except ValueError:  # it cannot be read, has no real value, or is too large
+        return None
+    points, values = [], []
+    for point in found:
+        value = _try(node, _with_constants(point))
+        if value is None or CTX.isinf(to_float(value)):
+            continue
+        points.append([float(point[name]) for name in spec.variables])
+        values.append(float(to_float(value)))
+    if len(values) < _MINIMUM_POINTS:
+        return None
+    return {
+        "kind": spec.kind,
+        "names": list(spec.names),
+        "variables": list(spec.variables),
+        "points": points,
+        "values": values,
+        **forbid,
+    }
+
+
+def _terminating(value: Number) -> str | None:
+    """Return a value as a decimal without trailing zeros, when it has an exact one.
+
+    A typed decimal is the right answer only when it is exactly the reference,
+    which a browser cannot tell in floating-point arithmetic: it compares the
+    texts instead.  None for a value without a finite decimal expansion.
+    """
+    if not isinstance(value, Fraction):
+        # A value computed in floating point, such as log(81)/log(3), may still be
+        # a fraction to the 40 digits at which the checker compares.
+        guess = Fraction(CTX.nstr(value, 50)).limit_denominator(10**12)
+        if not values_equal(guess, value):
+            return None
+        value = guess
+    rest, places = value.denominator, 0
+    for prime in (2, 5):
+        count = 0
+        while rest % prime == 0:
+            rest //= prime
+            count += 1
+        places = max(places, count)
+    if rest != 1:
+        return None
+    digits = str(abs(value.numerator) * 10**places // value.denominator).rjust(places + 1, "0")
+    whole, part = (digits[:-places], digits[-places:].rstrip("0")) if places else (digits, "")
+    text = f"{whole}.{part}" if part else whole
+    return f"-{text}" if value < 0 else text

@@ -9,6 +9,15 @@
 [[change]]
 date = 2026-12-21
 part = "pages"
+text = """Every subject that the models have begun has practice questions: every question \
+answered so far, one at a time, with the right answer and the final answer of each model. A \
+box under each question, and under the question of the day, checks your answer in the \
+browser, by the same rules as the checker of the guide; nothing you type leaves the page. \
+The page on how to use the guide says how the results can help with a question of your own."""
+
+[[change]]
+date = 2026-12-21
+part = "pages"
 text = """A model alone in finishing a subject is no longer called its leading group in the \
 table of the subject and in report.md, as already in the table at the top: the leading group \
 is given once at least two models have answered every question of the subject. The plots of \

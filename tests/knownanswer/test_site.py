@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, timedelta
+from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -17,11 +18,12 @@ from knownanswer.cli import main
 from knownanswer.daily import SUBJECT_TEMPLATES, Daily, DailyQuestion, choose_question, schedule
 from knownanswer.edition import load_edition
 from knownanswer.naming import TITLE
-from knownanswer.page import PAGES, citation, menu, question_address
+from knownanswer.page import CHECK_SCRIPT, PAGES, citation, menu, question_address
 from knownanswer.report import read_parts, utc_day
 from knownanswer.rules import METHOD_VERSION
 from knownanswer.simulate import PROFILES, responder
 from knownanswer.site import LICENCE_LINK, changes, neighbours
+from knownanswer.tasks import closing_instructions
 
 ROOT = Path(__file__).resolve().parents[2]
 ADDRESS = "https://example.org/guide/"
@@ -237,6 +239,55 @@ def test_the_pages_link_to_each_other_and_to_nothing_missing(
     assert "What changed" in method
     data = (out / "data" / "index.html").read_text(encoding="utf-8")
     assert '<h2 id="runs">Runs</h2>' in data and 'href="../logs/' in data
+
+
+def test_each_answered_subject_has_its_practice_questions(site_logs: Path, tmp_path: Path) -> None:
+    out = tmp_path / "site"
+    _write_site(site_logs, out, "--address", ADDRESS)
+    integral = [item for item in load_edition("pilot").questions if item.subject == "integral_calc"]
+    page = (out / "subjects" / "integral_calc" / "practice" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    # No model has answered a question of the other subjects: they have nothing to practise.
+    assert sorted(path.parent.parent.name for path in out.glob("subjects/*/practice/*.html")) == [
+        "integral_calc"
+    ]
+    ids = re.findall(r'<article class="practice-item" id="([^"]+)"', page)
+    assert len(ids) == len(set(ids)) == len(integral) == page.count('<form class="try"')
+    assert set(ids) == {"-".join(item.id.split("/")[-2:]) for item in integral}
+    wrong = page.count(" data-wrong hidden>")
+    assert 0 < wrong < len(integral)
+    assert f"Only the {wrong} questions that a model answered wrongly</label>" in page
+    assert f"{len(integral)} questions so far, {wrong} of them answered wrongly" in page
+    # The questions come one at a time with a script; without one, all of them are shown.
+    assert '<div class="practice" data-practice>' in page and CHECK_SCRIPT in page
+    assert '<button type="button" class="practice-next">Next question</button>' in page
+    assert "<noscript><style>.guide .practice-item[hidden]{display:block!important}" in page
+    assert '<li><a href="../../../subjects/integral_calc/">' in page
+    method = (out / "method" / "index.html").read_text(encoding="utf-8")
+    assert "data-check" not in method and CHECK_SCRIPT not in method
+    # The subject page, the question of the day and its page lead to the practice questions.
+    subject = (out / "subjects" / "integral_calc" / "index.html").read_text(encoding="utf-8")
+    assert f'<a href="practice/">Practice with the {len(integral)} questions answered so far' in (
+        subject
+    )
+    main_page = (out / "index.html").read_text(encoding="utf-8")
+    assert '<a href="subjects/integral_calc/practice/">Practice with more questions in ' in (
+        main_page
+    )
+    assert '<a href="use/#own">See how the results can help with it</a>' in main_page
+    assert main_page.count('<form class="try"') == 1 and CHECK_SCRIPT in main_page
+    for question in out.glob("questions/*/*/*/*/index.html"):
+        text = question.read_text(encoding="utf-8")
+        assert '<label for="try-question">Check your answer</label>' in text
+        assert 'subjects/integral_calc/practice/">Practice with more questions in ' in text
+    # The page on how to use the guide shows what to ask about a question of one's own.
+    use = (out / "use" / "index.html").read_text(encoding="utf-8")
+    assert '<h2 id="own">Your own question</h2>' in use
+    words = escape(closing_instructions(decline_option=True))
+    assert f'<pre class="prompt-words" id="own-words">{words}</pre>' in use
+    assert '<button type="button" data-copy="own-words" hidden>' in use
+    assert '<a href="../subjects/integral_calc/practice/">' in use
 
 
 def test_the_pages_are_the_same_when_written_again(site_logs: Path, tmp_path: Path) -> None:

@@ -243,6 +243,20 @@ def test_the_question_of_the_day_comes_with_every_reply_to_it(weak_logs: Path) -
     # Written again on the same day, the page shows the same question.
     again = build_daily(read_parts(weak_logs)[0], report, today=today, edition=edition)
     assert again.question == question
+    # Every question that a model answered can be practised, in the order of the edition,
+    # with the final answer of the model but not its reply, which stays in the logs.
+    answers = join_runs(parts[0], report.condition)[0][0].answers
+    assert [item.id for item in found.practice] == [
+        item.id for item in edition.questions if item.id in answers
+    ]
+    assert sum(item.wrong for item in found.practice) == question.turns
+    for item in found.practice:
+        [given] = item.replies
+        assert item.check and not given.text
+        assert (given.outcome, given.given) == (answers[item.id].outcome, answers[item.id].given)
+    assert question.check == next(item.check for item in found.practice if item.id == question.id)
+    # Without the edition of the run, nothing can be practised.
+    assert build_daily(parts[0], report, today=today).practice == ()
 
 
 def test_a_note_is_shown_only_with_the_reply_it_explains(
@@ -272,7 +286,9 @@ def test_the_page_and_the_feed_show_the_daily_parts(weak_logs: Path) -> None:
         '<section class="today" id="today"',
         '<a href="#today">Question of the day: Integral calculus, ',
         '<details class="reveal"><summary>Show the answers</summary>',
-        "Try it yourself first.",
+        "Solve it yourself first.",
+        '<form class="try" data-check="',
+        '<label for="try-today">Check your answer</label>',
         "<math",
         "Read how mockllm/simulated-weak-integrals worked it out and find the mistake",
         "What\u2019s new</h2>",
