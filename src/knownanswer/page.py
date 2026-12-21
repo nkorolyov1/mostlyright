@@ -149,6 +149,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
   margin:0 0 1rem;max-width:22ch}
 .guide .lead{font-size:1.3125rem;line-height:1.45;max-width:38rem;margin:0 0 1rem}
 .guide .meta{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:0;max-width:46rem}
+.guide .so-far{font:600 .9375rem/1.5 var(--sans);margin:0 0 .5rem}
 .guide h2{font:700 1.75rem/1.2 var(--serif);letter-spacing:-.01em;margin:4.5rem 0 .75rem}
 .guide h3{font:700 1.3125rem/1.25 var(--serif);margin:3.25rem 0 .5rem}
 .guide a{color:inherit}
@@ -707,45 +708,79 @@ def utc_long_date(moment: str) -> str:
     return long_date(utc_day(moment))
 
 
-def _hero(report: Report, daily: Daily | None = None, *, every_day: bool = False) -> str:
+_SMALL_NUMBERS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+
+
+def _number(count: int) -> str:
+    """Return a count as running text writes it: in words up to nine, in figures above."""
+    return _SMALL_NUMBERS[count] if 0 <= count < len(_SMALL_NUMBERS) else f"{count:,}"
+
+
+def _so_far(report: Report, *, every_day: bool) -> str:
+    """Return how many of the answers that the table waits for are in."""
+    models = len(report.models)
+    expected = models * sum(int(subject["questions"]) for subject in report.subjects)
+    answered = sum(result.scored for model in report.models for result in model.subjects.values())
+    if answered >= expected:
+        return f"All {expected:,} answers are in."
+    whose = "its" if models == 1 else "their"
+    more = " New answers come every day." if every_day else ""
+    return f"So far {answered:,} of {whose} {expected:,} answers are in.{more}"
+
+
+def _hero(
+    report: Report,
+    daily: Daily | None = None,
+    *,
+    every_day: bool = False,
+    method_link: str | None = None,
+) -> str:
     counts = sorted({subject["questions"] for subject in report.subjects})
     per_subject = (
         f"{counts[0]} questions per subject"
         if len(counts) == 1
         else f"{counts[0]} to {counts[-1]} questions per subject"
     )
-    source = (
-        " (from a question file)"
-        if made_from_question_file(report.condition.generator_version)
-        else ""
-    )
+    imported = made_from_question_file(report.condition.generator_version)
+    source = " (from a question file)" if imported else ""
     option = (
-        "Models were told that they may answer UNKNOWN."
+        "Models could answer UNKNOWN instead of guessing; such an answer counts as declined, "
+        "not as wrong."
         if report.condition.decline_option
         else "Models were not offered the option to answer UNKNOWN."
     )
     models = len(report.models)
-    who = "One AI model is" if models == 1 else f"{models:,} AI models are"
+    who = (
+        "One AI model answers"
+        if models == 1
+        else f"{_number(models).capitalize()} AI models answer the same"
+    )
+    # A question file may hold any subject; the generated questions are all of mathematics.
+    kind = "course question" if imported else "university mathematics question"
     total = sum(int(subject["questions"]) for subject in report.subjects)
+    subjects = len(report.subjects)
+    method = f"Method version {escape(report.method_version)}"
+    if method_link:
+        method = f'<a href="{escape(method_link, quote=True)}">{method}</a>'
     return (
         f"<h1>{HEADLINE}</h1>"
-        f'<p class="lead">{who} given the same {_plural(total, "course question")} in '
-        f"{_plural(len(report.subjects), 'subject')}. Every answer is checked by computation, "
-        "not by another AI model. The table below shows how often each one was right.</p>"
+        f'<p class="lead">{who} {_plural(total, kind)}, in {_number(subjects)} '
+        f"subject{'s' * (subjects != 1)}. Every answer is checked by computation, not by another "
+        "AI model. Before you rely on a model for your course, look up your subject in the "
+        "table.</p>"
+        f'<p class="so-far">{_so_far(report, every_day=every_day)}</p>'
         f'<p class="meta">Edition {escape(report.condition.edition)}{source}, {per_subject}. '
-        f"{_latest(report, daily, every_day=every_day)} Method version "
-        f"{escape(report.method_version)}. {option}</p>"
+        f"{_latest(report, daily)} {option} {method}.</p>"
         f"{_today_link(report, daily)}"
     )
 
 
-def _latest(report: Report, daily: Daily | None, *, every_day: bool) -> str:
-    """Return when the latest answers were given, and whether more come every day."""
+def _latest(report: Report, daily: Daily | None) -> str:
+    """Return when the latest answers were given."""
     if daily is None:
         return f"Latest run {long_date(report.latest_run)}."
     clock = _clock(daily.latest)
-    shown = f"Latest answers {utc_long_date(daily.latest)}{f' at {clock}' if clock else ''}."
-    return f"{shown} New answers are added every day." if every_day else shown
+    return f"Latest answers {utc_long_date(daily.latest)}{f' at {clock}' if clock else ''}."
 
 
 def topic(report: Report, question: DailyQuestion) -> str:
@@ -1914,7 +1949,7 @@ def render_page(
         code_link: the address of the code of the guide, linked in that section.
         daily: the question of the day and the latest changes of the results.
         feed_link: the address of the feed of those changes, relative to the page.
-        every_day: whether the page says that new answers are added every day.
+        every_day: whether the page says that new answers come every day.
         site: the pages around this one (see `site.render_site`): a menu leads to
             them, the question of the day to its own page, and the facts end
             with a citation.
@@ -1932,6 +1967,9 @@ def render_page(
     # Warnings come right after the table; when there is none, the sentence that
     # says so goes with the details.
     warnings = _warnings(report, names)
+    hero = _hero(
+        report, daily, every_day=every_day, method_link="method/" if site is not None else None
+    )
     links, cite = "", ""
     if site is not None:
         links = menu("", "")
@@ -1947,7 +1985,7 @@ def render_page(
             "with BibTeX</a></span>"
         )
     body = (
-        f"{_banner(report)}{band(_hero(report, daily, every_day=every_day), menu=links)}<main>"
+        f"{_banner(report)}{band(hero, menu=links)}<main>"
         f"{_card(report)}{warnings if report.warnings else ''}"
         f"{_today(report, daily, linked=site is not None)}{_news(report, daily, feed_link)}"
         f"{_guidance(report, imported=imported, code_link=code_link)}"

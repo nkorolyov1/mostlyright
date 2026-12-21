@@ -262,7 +262,7 @@ def test_the_page_and_the_feed_show_the_daily_parts(weak_logs: Path) -> None:
         "Read how mockllm/simulated-weak-integrals worked it out and find the mistake",
         "What\u2019s new</h2>",
         '<a href="feed.xml">feed.xml</a>',
-        "New answers are added every day.",
+        "New answers come every day.",
         "Latest answers ",
     ):
         assert text in page, text
@@ -294,7 +294,7 @@ def test_the_report_command_writes_the_feed_beside_the_page(
     first, second = tmp_path / "first", tmp_path / "second"
     assert (first / "feed.xml").is_file()
     assert (first / "index.html").read_text() == (second / "index.html").read_text()
-    assert "New answers are added every day." in (first / "index.html").read_text()
+    assert "New answers come every day." in (first / "index.html").read_text()
     assert not list(first.glob(".*.partial"))
     with pytest.raises(SystemExit):
         main(["report", str(weak_logs), "--out", str(tmp_path / "bad"), "--today", "21.12.2026"])

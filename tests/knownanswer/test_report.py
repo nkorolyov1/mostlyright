@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ from knownanswer import knownanswer
 from knownanswer.cli import write_report
 from knownanswer.edition import load_edition
 from knownanswer.icon import icon_links
-from knownanswer.page import HEADLINE, long_date, render_page, shown_share
+from knownanswer.page import HEADLINE, Site, long_date, render_page, shown_share
 from knownanswer.report import Report, ReportError, collect, to_json, to_markdown
 from knownanswer.simulate import PROFILES, Behaviour, Profile, responder
 
@@ -171,6 +172,26 @@ def test_the_page_stands_alone_and_marks_simulated_data(report: Report) -> None:
     assert " src=" not in page
     assert "Threshold 10%" in page
     assert long_date(report.latest_run) in page
+
+
+def test_the_top_says_what_is_asked_and_how_many_answers_are_in(report: Report) -> None:
+    """Two models answered two of the six subjects of the edition: 800 of 2,400 answers."""
+    page = render_page(report)
+    assert (
+        '<p class="lead">Two AI models answer the same 1,200 university mathematics questions, '
+        "in six subjects. Every answer is checked by computation, not by another AI model."
+    ) in page
+    assert '<p class="so-far">So far 800 of their 2,400 answers are in.</p>' in page
+    assert "Models could answer UNKNOWN instead of guessing; such an answer counts as" in page
+    assert '<a href="method/">' not in page
+    daily = render_page(report, every_day=True, site=Site())
+    assert "So far 800 of their 2,400 answers are in. New answers come every day.</p>" in daily
+    assert f'<a href="method/">Method version {report.method_version}</a>.' in daily
+    # When the table waits for nothing more, the line says so.
+    asked = [subject for subject in report.subjects if subject["key"] in SUBJECTS.split(",")]
+    done = render_page(replace(report, subjects=asked), every_day=True)
+    assert '<p class="so-far">All 800 answers are in.</p>' in done
+    assert "the same 400 university mathematics questions, in two subjects." in done
 
 
 def test_a_question_counts_once(log_dir: Path, report: Report, tmp_path: Path) -> None:
