@@ -1,9 +1,10 @@
 # Running Mostly Right on a server
 
-One session a day asks every model the questions that are still open, inside
-the limits of its provider, and writes the page. Nothing of Mostly Right
-listens on the network: the command starts, works and ends. A web server that
-is already there shows the folder that holds the page.
+Five sessions a day, three hours apart from 10:20 UTC, ask every model the
+questions that are still open, inside the limits of its provider, and write
+the page. Nothing of Mostly Right listens on the network: the command starts,
+works and ends. A web server that is already there shows the folder that holds
+the page.
 
 Read [the README of the project](../README.md#running-real-models) first: it
 explains the file of models and what a session does.
@@ -166,7 +167,7 @@ knownanswer_dry() ( set -a; . /etc/knownanswer/keys.env; set +a
     --logs /var/lib/knownanswer/logs --state /var/lib/knownanswer/state --dry-run )
 knownanswer_dry                              # what a session would do; calls nothing
 systemctl start knownanswer-run              # one session now
-systemctl enable --now knownanswer-run.timer # one session every day at 10:20 UTC
+systemctl enable --now knownanswer-run.timer # five sessions a day, from 10:20 UTC
 systemctl enable --now knownanswer-page.timer # a new question of the day at 00:05 UTC
 ```
 

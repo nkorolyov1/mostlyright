@@ -197,7 +197,7 @@ logs to another folder first.
 
 [deploy/models.toml](deploy/models.toml) is a complete file with models that
 cost nothing to call, and [deploy/README.md](deploy/README.md) describes how
-to hold a session every day on a server.
+to hold sessions every day on a server.
 
 ## Four outcomes
 

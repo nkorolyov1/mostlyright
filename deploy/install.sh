@@ -46,7 +46,7 @@ cat <<'NEXT'
 
 Installed.  Next steps, each of them yours to take:
   systemctl start knownanswer-run           # one session now (writes the page)
-  systemctl enable --now knownanswer-run.timer   # one session every day
+  systemctl enable --now knownanswer-run.timer   # five sessions a day
   systemctl enable --now knownanswer-page.timer  # a new question of the day at 00:05 UTC
   journalctl -u knownanswer-run -n 30       # what the last session did
 NEXT

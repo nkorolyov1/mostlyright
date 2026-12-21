@@ -1,11 +1,15 @@
 [Unit]
-Description=Mostly Right: one session a day, after the providers' daily limits have started anew
+Description=Mostly Right: five sessions a day, three hours apart, from 10:20 UTC
 
 [Timer]
-# 10:20 UTC is after midnight UTC and after midnight Pacific time, in winter
-# and in summer, and after the hours in which DeepSeek charges double (until
-# 10:00 UTC on working days).
-OnCalendar=*-*-* 10:20:00 UTC
+# The first session, at 10:20 UTC, comes after midnight UTC and after midnight
+# Pacific time, in winter and in summer, when the providers' daily limits have
+# started anew, and after the hours in which DeepSeek charges double (until
+# 10:00 UTC on working days).  The four later ones ask again a model that its
+# provider turned away for a while: Google answers "high demand" and asks to
+# try again later.  The limits of the day still hold, because each session
+# counts on from the requests of the sessions before it.
+OnCalendar=*-*-* 10,13,16,19,22:20:00 UTC
 RandomizedDelaySec=300
 Persistent=true
 
