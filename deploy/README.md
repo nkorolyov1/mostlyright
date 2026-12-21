@@ -218,12 +218,18 @@ around the main page, each in a folder of its own:
 | Folder | What it holds |
 |---|---|
 | `questions/` | the past questions of the day, by date |
-| `questions/EDITION/SUBJECT/TYPE/NUMBER/` | one question: its page keeps the address made of the question's identifier, so a link on a worksheet stays good |
+| `questions/EDITION/SUBJECT/` and `questions/EDITION/SUBJECT/TYPE/` | the past questions of one subject, and of one of its topics |
+| `questions/EDITION/SUBJECT/TYPE/NUMBER/` | one question: its page keeps the address made of the question's identifier, so a link on a worksheet stays good; beside it, its facts, the questions of the days before and after it, and its citation |
 | `use/` | how students and teachers can use the guide |
 | `method/` | the method, the rule of the question of the day, the versions in use and what changed (`src/knownanswer/changes.toml`) |
 | `data/` | the published files, the runs with their logs, and the licence |
 | `cite/` | how to cite the guide, one question, or the data |
 | `about/` | who makes the guide, and its independence |
+
+Beside the main page come two image files of the sign of the guide,
+`favicon.ico` and `apple-touch-icon.png`, for the programs that look for an
+icon there; the pages carry the icon written into them, as their policy
+allows only images held in the page.
 
 `--address` is the public address of the main page; the citations carry it.
 Without it, `--pages` writes the same pages with citations that name no

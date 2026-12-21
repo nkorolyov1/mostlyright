@@ -4,6 +4,8 @@ Each page is self-contained, like the main page, and the pages link to each
 other by relative addresses, so the folder can be served from any address.
 A question shown as the question of the day keeps a page in a folder named
 after its identifier, which never changes: a link on a worksheet stays good.
+The folders above it list the past questions of its subject and its topic,
+and a trail at the top of the page leads to them.
 """
 
 from __future__ import annotations
@@ -13,14 +15,14 @@ from dataclasses import dataclass
 from html import escape
 from importlib import resources
 
-from .daily import MEMORY, Daily, DailyQuestion
+from .daily import MEMORY, TOPICS, Daily, DailyQuestion
 from .edition import made_from_question_file
 from .naming import NAME
 from .page import (
+    Citation,
     Site,
     band,
     citation,
-    cite_block,
     cite_body,
     document,
     long_date,
@@ -80,6 +82,87 @@ def _month(day: str) -> str:
     return long_date(day).split(" ", 1)[1]
 
 
+def _upper(words: str) -> str:
+    return words[:1].upper() + words[1:]
+
+
+@dataclass(frozen=True, slots=True)
+class _Place:
+    """Where a question sits among the past questions: its subject, and its topic if named."""
+
+    #: The key of the subject, as the report gives it.
+    key: str
+    subject: str
+    #: The folder of the questions of the subject, under questions/, such as pilot/algebra/.
+    subject_folder: str
+    #: The topic, which starts with a capital; empty when its template has no name.
+    topic: str
+    #: The topic as it reads within a sentence.
+    words: str
+    #: The folder of the questions of the topic, under questions/; empty without a topic.
+    topic_folder: str
+
+
+def _place(report: Report, question: DailyQuestion) -> _Place | None:
+    """Return where a question sits, from its identifier: edition/subject/template/number.
+
+    An identifier made in another way leaves the question without a place.
+    """
+    parts = question.id.split("/")
+    if (
+        question_address(question.id) is None
+        or len(parts) != 4
+        or (parts[1], parts[2]) != (question.subject, question.template)
+    ):
+        return None
+    names = {subject["key"]: subject["name"] for subject in report.subjects}
+    words = TOPICS.get(question.template, "")
+    return _Place(
+        key=question.subject,
+        subject=names.get(question.subject, question.subject),
+        subject_folder=f"{parts[0]}/{parts[1]}/",
+        topic=_upper(words),
+        words=words,
+        topic_folder=f"{parts[0]}/{parts[1]}/{parts[2]}/" if words else "",
+    )
+
+
+def _trail(links: list[tuple[str, str]]) -> str:
+    """Return the trail of links from the past questions down to the part a page belongs to."""
+    items = "".join(
+        f'<li><a href="{escape(href, quote=True)}">{escape(name)}</a></li>' for href, name in links
+    )
+    return f'<nav class="trail" aria-label="Breadcrumb"><ol>{items}</ol></nav>'
+
+
+def _dated(report: Report, daily: Daily, shown: list[tuple[str, str]], root: str) -> str:
+    """Return questions of the day by month, the newest first, each linked to its page."""
+    months: dict[str, list[str]] = {}
+    for day, key in shown:
+        question = daily.questions.get(key)
+        folder = question_address(key)
+        if question is None or folder is None:
+            continue
+        months.setdefault(_month(day), []).append(
+            f'<li><time datetime="{escape(day)}">{long_date(day)}</time><span>'
+            f'<a href="{escape(root + folder, quote=True)}">'
+            f"{escape(topic(report, question))}</a>"
+            f'<span class="qid">{escape(key)}</span></span></li>'
+        )
+    return "".join(
+        f'<h2>{escape(month)}</h2><ul class="dated">{"".join(items)}</ul>'
+        for month, items in months.items()
+    )
+
+
+def _places(report: Report, daily: Daily | None) -> dict[str, _Place]:
+    """Return the place of every question shown so far, by its identifier."""
+    if daily is None:
+        return {}
+    found = {key: _place(report, question) for key, question in daily.questions.items()}
+    return {key: place for key, place in found.items() if place is not None}
+
+
 def _archive(report: Report, daily: Daily | None) -> str:
     """Return the list of the questions of the day, the newest first, by month."""
     inner = (
@@ -88,30 +171,133 @@ def _archive(report: Report, daily: Daily | None) -> str:
         "at least one AI model answered wrongly. Every question keeps its own page at an "
         "address that does not change, so a link to it can go on a worksheet.</p>"
     )
-    shown = daily.shown if daily is not None else ()
-    months: dict[str, list[str]] = {}
-    for day, key in shown:
-        question = daily.questions.get(key) if daily is not None else None
-        folder = question_address(key)
-        if question is None or folder is None:
-            continue
-        months.setdefault(_month(day), []).append(
-            f'<li><time datetime="{escape(day)}">{long_date(day)}</time><span>'
-            f'<a href="{escape(folder.removeprefix("questions/"), quote=True)}">'
-            f"{escape(topic(report, question))}</a>"
-            f'<span class="qid">{escape(key)}</span></span></li>'
-        )
-    if not months:
+    main = _dated(report, daily, list(daily.shown), "../") if daily is not None else ""
+    if not main:
         main = (
             "<p>No question has been shown yet. The first comes as soon as a model answers a "
             "question wrongly.</p>"
         )
     else:
-        main = "".join(
-            f'<h2>{escape(month)}</h2><ul class="dated">{"".join(items)}</ul>'
-            for month, items in months.items()
-        )
+        places = _places(report, daily)
+        order = {subject["key"]: index for index, subject in enumerate(report.subjects)}
+        subjects = {place.subject_folder: place for place in places.values()}
+        if subjects:
+            links = [
+                f'<a href="{escape(folder, quote=True)}">{escape(place.subject)}</a>'
+                for folder, place in sorted(
+                    subjects.items(),
+                    key=lambda item: (order.get(item[1].key, len(order)), item[1].subject),
+                )
+            ]
+            inner += f'<p class="by-subject">By subject: {names_list(links)}.</p>'
     return _page("Questions of the day", "questions/", "../", inner, main)
+
+
+def _listing(report: Report, daily: Daily, place: _Place, *, of_topic: bool) -> str:
+    """Return the past questions of a subject, or of one of its topics."""
+    folder = place.topic_folder if of_topic else place.subject_folder
+    root = "../" * (1 + folder.count("/"))
+    links = [(f"{root}questions/", "Questions")]
+    if of_topic:
+        links.append((f"{root}questions/{place.subject_folder}", place.subject))
+        title, about = place.topic, "on this topic"
+    else:
+        title, about = place.subject, "of this subject"
+    inner = (
+        f"{_trail(links)}<h1>{escape(title)}</h1>"
+        f'<p class="lead">The questions of the day {about}, the newest first. At least one AI '
+        "model answered each of them wrongly.</p>"
+    )
+    shown = [(day, key) for day, key in daily.shown if key.startswith(folder)]
+    heading = f"{place.subject}, {place.words}" if of_topic else place.subject
+    return _page(
+        f"{heading}, past questions",
+        "questions/",
+        root,
+        inner,
+        _dated(report, daily, shown, root),
+        within=True,
+    )
+
+
+def neighbours(
+    daily: Daily, question: DailyQuestion
+) -> tuple[tuple[str, str] | None, tuple[str, str] | None]:
+    """Return the questions of the day before and after a question, with their days, or None.
+
+    A question shown more than once is placed on the last day it was shown.
+    """
+    days = list(reversed(daily.shown))
+    here = days.index((question.day, question.id))
+
+    def other(entries: list[tuple[str, str]]) -> tuple[str, str] | None:
+        return next(
+            (
+                (day, key)
+                for day, key in entries
+                if key != question.id and key in daily.questions and question_address(key)
+            ),
+            None,
+        )
+
+    return other(days[here - 1 :: -1] if here else []), other(days[here + 1 :])
+
+
+def _side(
+    report: Report,
+    daily: Daily,
+    question: DailyQuestion,
+    place: _Place | None,
+    root: str,
+    found: Citation,
+) -> str:
+    """Return the column beside a question: its facts, the questions around it, a citation."""
+    names = {subject["key"]: subject["name"] for subject in report.subjects}
+    shown_id = escape(question.id).replace("/", "/<wbr>")
+    facts = [("Question", shown_id)]
+    subject = place.subject if place else names.get(question.subject, question.subject)
+    facts.append(("Subject", escape(subject)))
+    if place and place.topic:
+        facts.append(("Topic", escape(place.topic)))
+    facts += [
+        ("Edition", escape(report.condition.edition)),
+        ("Version", long_date(version_day(report, daily))),
+    ]
+    if question.subject in names:
+        facts.append((
+            "Results",
+            f'<a href="{root}#{escape(question.subject, quote=True)}">How each model did in '
+            "this subject</a>",
+        ))
+    facts.append(("Data", f'<a href="{root}data/">Every question, reply and verdict</a>'))
+    rows = "".join(f"<dt>{name}</dt><dd>{value}</dd>" for name, value in facts)
+    before, after = neighbours(daily, question)
+
+    def link(entry: tuple[str, str] | None, rel: str, none: str) -> str:
+        if entry is None:
+            return none
+        day, key = entry
+        return (
+            f'<a href="{escape(root + str(question_address(key)), quote=True)}" rel="{rel}">'
+            f"{escape(topic(report, daily.questions[key]))}</a>"
+            f'<span class="side-day">{long_date(day)}</span>'
+        )
+
+    browse = (
+        f"<dt>Previous</dt><dd>{link(before, 'prev', 'None: this was the first.')}</dd>"
+        f"<dt>Next</dt><dd>{link(after, 'next', 'Not shown yet: a new question comes each day.')}"
+        "</dd>"
+    )
+    return (
+        '<aside class="side" aria-label="About this question">'
+        '<section class="side-part"><h2>About this question</h2>'
+        f"<dl>{rows}</dl></section>"
+        '<section class="side-part side-browse"><h2>Other questions</h2>'
+        f'<dl>{browse}</dl><p><a href="{root}questions/">All past questions</a></p></section>'
+        '<section class="side-part"><h2>Cite as</h2>'
+        f'{cite_body(found)}<p><a href="{root}cite/">Other forms of citation</a></p></section>'
+        "</aside>"
+    )
 
 
 def _question_page(
@@ -124,13 +310,21 @@ def _question_page(
 ) -> str:
     """Return the page of one question: the question, the answers to it, and how to cite it."""
     root = "../" * (2 + question.id.count("/"))
+    place = _place(report, question)
     days = sorted(day for day, key in daily.shown if key == question.id)
-    when = names_list([long_date(day) for day in days])
-    inner = (
-        f"<h1>{escape(topic(report, question))}</h1>"
-        f'<p class="meta">Question {escape(question.id)} of edition '
-        f"{escape(report.condition.edition)}. Question of the day on {when}.</p>"
+    links = [(f"{root}questions/", "Questions")]
+    if place is not None:
+        links.append((f"{root}questions/{place.subject_folder}", place.subject))
+        if place.topic:
+            links.append((f"{root}questions/{place.topic_folder}", place.topic))
+    again = (
+        f'<p class="meta">Shown again on {names_list([long_date(day) for day in days[1:]])}.</p>'
+        if len(days) > 1
+        else ""
     )
+    # The date stays on one line, so a narrow screen breaks the title before it.
+    named = long_date(days[0]).replace(" ", "\u00a0")
+    inner = f'{_trail(links)}<h1 class="day-title">Question of {named}</h1>{again}'
     found = citation(
         author=author,
         day=version_day(report, daily),
@@ -140,12 +334,14 @@ def _question_page(
         question=question.id,
     )
     main = (
-        f'<section class="today question">{question_block(report, question)}'
+        '<div class="item"><section class="today question" aria-label="The question">'
+        f"{question_block(report, question)}"
         '<p class="today-turns">The replies of models that answer this question later are '
         "added here; the question stays the same.</p></section>"
-        f"{cite_block(found, more=f'{root}cite/')}"
+        f"{_side(report, daily, question, place, root, found)}</div>"
     )
-    return _page(f"question {question.id}", "questions/", root, inner, main, within=True)
+    title = f"{topic(report, question)}, question of {long_date(days[0])}"
+    return _page(title, "questions/", root, inner, main, within=True)
 
 
 def _use(report: Report, daily: Daily | None, *, code_link: str | None) -> str:
@@ -449,5 +645,13 @@ def render_site(
             if folder is not None:
                 pages[f"{folder}index.html"] = _question_page(
                     report, daily, question, site=site, author=author
+                )
+        for place in _places(report, daily).values():
+            pages[f"questions/{place.subject_folder}index.html"] = _listing(
+                report, daily, place, of_topic=False
+            )
+            if place.topic_folder:
+                pages[f"questions/{place.topic_folder}index.html"] = _listing(
+                    report, daily, place, of_topic=True
                 )
     return pages

@@ -12,16 +12,16 @@ import pytest
 from inspect_ai import eval as run_eval
 from inspect_ai.model import get_model
 
-from knownanswer import knownanswer
+from knownanswer import icon, knownanswer
 from knownanswer.cli import main
-from knownanswer.daily import choose_question, schedule
+from knownanswer.daily import Daily, DailyQuestion, choose_question, schedule
 from knownanswer.edition import load_edition
 from knownanswer.naming import TITLE
 from knownanswer.page import PAGES, citation, menu, question_address
 from knownanswer.report import read_parts, utc_day
 from knownanswer.rules import METHOD_VERSION
 from knownanswer.simulate import PROFILES, responder
-from knownanswer.site import LICENCE_LINK, changes
+from knownanswer.site import LICENCE_LINK, changes, neighbours
 
 ROOT = Path(__file__).resolve().parents[2]
 ADDRESS = "https://example.org/guide/"
@@ -166,8 +166,9 @@ def test_the_pages_link_to_each_other_and_to_nothing_missing(
     outside = set()
     for page in sorted(out.rglob("*.html")):
         text = page.read_text(encoding="utf-8")
+        assert icon.icon_links() in text and icon.logo() in text, page
         for absent in ("<link", " src=", 'src="', "url(", "http://"):
-            assert absent not in text, (page, absent)
+            assert absent not in text.replace(icon.icon_links(), ""), (page, absent)
         assert '<nav class="menu" aria-label="Pages of the guide">' in text, page
         for link in _links(page).links:
             parts = urlsplit(link)
@@ -188,12 +189,36 @@ def test_the_pages_link_to_each_other_and_to_nothing_missing(
     archive = (out / "questions" / "index.html").read_text(encoding="utf-8")
     before = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
     assert archive.index(f'datetime="{day}"') < archive.index(f'datetime="{before}"')
+    root = "../../../../../"
+    around = {}
     for key in keys:
         page = (out / "questions" / key / "index.html").read_text(encoding="utf-8")
-        assert f"Question {key} of edition pilot." in page
+        edition, subject, template, _ = key.split("/")
+        assert (
+            '<nav class="trail" aria-label="Breadcrumb"><ol>'
+            f'<li><a href="{root}questions/">Questions</a></li>'
+            f'<li><a href="{root}questions/{edition}/{subject}/">'
+        ) in page
+        assert f'<li><a href="{root}questions/{edition}/{subject}/{template}/">' in page
+        assert '<h1 class="day-title">Question of ' in page
+        assert f"<dt>Question</dt><dd>{key.replace('/', '/<wbr>')}</dd>" in page
+        assert f'<a href="{root}#{subject}">How each model did in this subject</a>' in page
         assert '<details class="reveal"><summary>Show the answers</summary>' in page
         assert f"{ADDRESS}questions/{key}/" in page
-        assert '<a href="../../../../../questions/" aria-current="true">' in page
+        assert f'<a href="{root}questions/" aria-current="true">' in page
+        around[key] = re.findall(r'<a href="([^"]+)" rel="(prev|next)">', page)
+    first, second = sorted(keys, key=lambda key: archive.index(f"{key}</span>"), reverse=True)
+    assert around[first] == [(f"{root}questions/{second}/", "next")]
+    assert around[second] == [(f"{root}questions/{first}/", "prev")]
+    for key in keys:
+        edition, subject, template, _ = key.split("/")
+        listed = (out / "questions" / edition / subject / "index.html").read_text(encoding="utf-8")
+        assert f'<a href="../../../questions/{key}/">' in listed
+        topic = out / "questions" / edition / subject / template / "index.html"
+        assert f'<a href="../../../../questions/{key}/">' in topic.read_text(encoding="utf-8")
+        assert f'<p class="by-subject">By subject: <a href="{edition}/{subject}/">' in archive
+    assert (out / "favicon.ico").read_bytes() == icon.files()["favicon.ico"]
+    assert (out / "apple-touch-icon.png").read_bytes() == icon.png(180, tile=False)
     method = (out / "method" / "index.html").read_text(encoding="utf-8")
     assert f"{METHOD_VERSION}, since " in method
     assert "What changed" in method
@@ -219,9 +244,60 @@ def test_the_pages_are_the_same_when_written_again(site_logs: Path, tmp_path: Pa
 def test_the_pages_are_written_only_when_asked_for(site_logs: Path, tmp_path: Path) -> None:
     _write_site(site_logs, tmp_path / "plain")
     assert not (tmp_path / "plain" / "questions").exists()
+    assert not (tmp_path / "plain" / "favicon.ico").exists()
     page = (tmp_path / "plain" / "index.html").read_text(encoding="utf-8")
     assert 'class="menu"' not in page and "Cite as" not in page
+    # The page has its icon and its sign all the same: it holds them itself.
+    assert icon.icon_links() in page and icon.logo() in page
     with pytest.raises(SystemExit):
         _write_site(site_logs, tmp_path / "bad", "--address", "example.org/guide/")
     with pytest.raises(SystemExit):
         _write_site(site_logs, tmp_path / "bad", "--address", 'https://example.org/"x"/')
+
+
+def _question(key: str, day: str) -> DailyQuestion:
+    return DailyQuestion(
+        day=day,
+        id=key,
+        subject="algebra",
+        template="determinant",
+        prompt="",
+        answer="",
+        answer_latex="",
+        replies=(),
+        turns=3,
+        from_file=False,
+    )
+
+
+def test_a_question_leads_to_the_questions_of_the_days_around_it() -> None:
+    one, two, three = (f"pilot/algebra/determinant/{number:03d}" for number in range(3))
+    shown = (
+        ("2026-12-24", two),
+        ("2026-12-23", one),
+        ("2026-12-22", two),
+        ("2026-12-21", three),
+    )
+    # Each question carries the last day on which it was shown.
+    last = {key: day for day, key in reversed(shown)}
+    daily = Daily(
+        today="2026-12-24",
+        latest="2026-12-24",
+        question=None,
+        events=(),
+        shown=shown,
+        questions={key: _question(key, day) for key, day in last.items()},
+    )
+    assert neighbours(daily, daily.questions[two]) == (("2026-12-23", one), None)
+    assert neighbours(daily, daily.questions[one]) == (("2026-12-22", two), ("2026-12-24", two))
+    assert neighbours(daily, daily.questions[three]) == (None, ("2026-12-22", two))
+    # A question that is the only one to take turns has no other around it.
+    alone = Daily(
+        today="2026-12-22",
+        latest="2026-12-22",
+        question=None,
+        events=(),
+        shown=(("2026-12-22", one), ("2026-12-21", one)),
+        questions={one: _question(one, "2026-12-22")},
+    )
+    assert neighbours(alone, alone.questions[one]) == (None, None)

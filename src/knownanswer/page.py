@@ -1,6 +1,7 @@
 """The guide as one self-contained web page.
 
-The page loads nothing from elsewhere: no script, font or image.  Its only
+The page loads nothing from elsewhere: no script, font or image; even the
+icon of its browser tab is written into it (see `icon`).  Its only
 links to other sites are the pages that name the chat apps of a model, and
 they send no referrer; with the pages around it (see `site`), a menu links
 them, and a citation names the public address when it is given.  Every text
@@ -34,6 +35,7 @@ from urllib.parse import quote
 
 from .daily import TOPICS, Daily, DailyQuestion, Event, Reply
 from .edition import made_from_question_file
+from .icon import icon_links, logo
 from .mathml import Unknown, latex_to_mathml, text_with_math
 from .naming import NAME, TITLE
 from .report import (
@@ -370,6 +372,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .band .top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;
   gap:.5rem 2rem;margin:0 0 2.5rem}
 .guide .top .brand{margin:0}
+.logo{display:inline-block;width:1.4em;height:1.4em;vertical-align:-.36em;margin-right:.45em}
 .guide .brand a{text-decoration:none}
 .guide .brand a:hover{text-decoration:underline}
 .menu ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;
@@ -381,12 +384,9 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
   text-decoration-thickness:2px;text-underline-offset:.35em}
 .guide .today-links{font:.875rem/1.5 var(--sans);margin:.375rem 0 0}
 .question{margin-top:2.5rem}
-.cite{margin:3.5rem 0 0;max-width:46rem}
-.guide .cite h2{margin:0 0 .5rem}
 .guide .cite-words,.facts dd{overflow-wrap:anywhere}
 .bibtex{border-top:1px solid var(--hairline);margin:.75rem 0 0;max-width:46rem}
 .bibtex>summary{font:.9375rem/1.4 var(--sans);padding:.6rem 0}
-.guide .cite-more{font:.875rem/1.5 var(--sans);margin:.75rem 0 0}
 .cite-other{display:block;font:.875rem/1.5 var(--sans);margin:.375rem 0 0}
 .dated{list-style:none;padding:0;margin:.75rem 0 0;max-width:46rem}
 .dated li{display:grid;grid-template-columns:9.5rem minmax(0,1fr);column-gap:1rem;
@@ -398,11 +398,36 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .guide .versions td.text{max-width:30rem}
 .guide .versions code{overflow-wrap:anywhere}
 .files dt{font-weight:400}
+.trail ol{list-style:none;margin:0 0 .875rem;padding:0;display:flex;flex-wrap:wrap;
+  gap:.125rem .5rem;font:.9375rem/1.5 var(--sans);color:var(--ink-2)}
+.guide .trail li{max-width:none}
+.trail li+li::before{content:"\u203a";margin-right:.5rem}
+.trail a{color:var(--ink-2);text-decoration-color:var(--axis);text-underline-offset:.2em}
+.trail a:hover{color:var(--ink);text-decoration-color:currentColor}
+.guide .by-subject{font:.9375rem/1.6 var(--sans);margin:1.25rem 0 0}
+.guide h1.day-title{max-width:none}
+.item{display:grid;grid-template-columns:minmax(0,46rem) minmax(0,20rem);column-gap:3.5rem;
+  align-items:start;margin:2.5rem 0 0}
+.guide .item .question{margin:0}
+.side{font:.875rem/1.5 var(--sans)}
+.side-part{border-top:2px solid var(--rule);padding:.625rem 0 0;margin:0 0 2.25rem}
+.guide .side h2{font:700 1.125rem/1.3 var(--serif);letter-spacing:0;margin:0 0 .25rem}
+.side dl{display:grid;grid-template-columns:5.5rem minmax(0,1fr);column-gap:1rem;margin:0}
+.side dt{font-weight:600;padding:.4rem 0;border-top:1px solid var(--hairline)}
+.guide .side dd{margin:0;padding:.4rem 0;border-top:1px solid var(--hairline);max-width:none}
+.side dt:first-child,.side dt:first-child+dd{border-top:0}
+.side-day{display:block;color:var(--ink-2)}
+.guide .side p{margin:.5rem 0 0}
+.guide .side .cite-words{font:.9375rem/1.5 var(--serif);margin:.25rem 0 0}
+@media (max-width:60rem){
+  .item{grid-template-columns:minmax(0,1fr)}
+  .side{margin-top:3.5rem;max-width:40rem}
+}
 @media (max-width:40rem){
   .band .top{margin-bottom:1.75rem}
   .dated li{grid-template-columns:1fr}
 }
-@media print{#tip{display:none}.guide main{max-width:none}.menu{display:none}}
+@media print{#tip{display:none}.guide main{max-width:none}.menu,.side-browse{display:none}}
 """
 
 _SCRIPT = """
@@ -517,12 +542,13 @@ def _plural(count: int, word: str) -> str:
 
 
 def band(inner: str, *, menu: str = "", home: str | None = None) -> str:
-    """Return the top of the page, under the name, on the squared paper of an exercise book.
+    """Return the top of the page, under the sign and the name, on an exercise book's paper.
 
     With a menu, the name and the menu share the first line; with home, the
     name links to the main page.
     """
-    brand = f'<a href="{escape(home, quote=True)}">{NAME}</a>' if home else NAME
+    name = f"{logo()}{NAME}"
+    brand = f'<a href="{escape(home, quote=True)}">{name}</a>' if home else name
     if not menu:
         return (
             f'<header class="band"><div class="wrap"><p class="brand">{brand}</p>{inner}'
@@ -661,12 +687,6 @@ def cite_body(found: Citation) -> str:
         '<details class="bibtex"><summary>BibTeX</summary>'
         f'<pre class="reply">{escape(found.bibtex)}</pre></details>'
     )
-
-
-def cite_block(found: Citation, *, more: str | None = None) -> str:
-    """Return a section that says how to cite a page; more leads to the page on citing."""
-    link = f'<p class="cite-more"><a href="{more}">More on how to cite</a></p>' if more else ""
-    return f'<section class="cite"><h2>Cite as</h2>{cite_body(found)}{link}</section>'
 
 
 def _clock(moment: str) -> str:
@@ -1860,7 +1880,7 @@ def document(title: str, body: str) -> str:
     return (
         '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>{title}</title><style>{_STYLE}</style></head>"
+        f"{icon_links()}<title>{title}</title><style>{_STYLE}</style></head>"
         f'<body class="guide">{body}<script>{_SCRIPT}</script></body></html>\n'
     )
 

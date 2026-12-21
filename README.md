@@ -337,10 +337,19 @@ session really runs every day.
 
 `--pages` adds a menu and the pages around the main page: a page for every
 question of the day, at an address made of the question's identifier, which
-never changes; the past questions, by date; how to use the guide; its method,
-the versions in use and what changed (`src/knownanswer/changes.toml`); its
-data and logs; how to cite it; and who makes it. `--address` gives the public
-address of the main page, which the citations carry, and implies `--pages`.
+never changes; the past questions, by date, and those of each subject and
+topic; how to use the guide; its method, the versions in use and what changed
+(`src/knownanswer/changes.toml`); its data and logs; how to cite it; and who
+makes it. The page of a question shows the way to it through its subject and
+topic, and beside the question its facts, the questions of the days before and
+after it, and its citation. `--address` gives the public address of the main
+page, which the citations carry, and implies `--pages`.
+
+Every page carries the sign of the guide, a percent sign whose slash is a tick
+(`src/knownanswer/icon.py`): beside the name, and as the icon of the browser
+tab, written into the page. With the pages come two image files of it beside
+the main page, `favicon.ico` and `apple-touch-icon.png`, for feed readers and
+phones.
 
 ```bash
 uv run knownanswer report logs --out report --address https://example.org/guide/

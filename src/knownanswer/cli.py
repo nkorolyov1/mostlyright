@@ -185,10 +185,13 @@ def _day(text: str) -> str:
         raise argparse.ArgumentTypeError("give a day as YYYY-MM-DD") from None
 
 
-def _write(path: Path, text: str) -> None:
+def _write(path: Path, content: str | bytes) -> None:
     """Write a file whole: a reader sees the old file or the new one, never a part."""
     partial = path.with_name(f".{path.name}.partial")
-    partial.write_text(text, encoding="utf-8")
+    if isinstance(content, bytes):
+        partial.write_bytes(content)
+    else:
+        partial.write_text(content, encoding="utf-8")
     os.replace(partial, path)
 
 
@@ -219,9 +222,11 @@ def write_report(
     the changes of the results go into a feed, `feed.xml`, beside the page.
     With site, the pages around the main page are written too (see `site`):
     a page for every question shown so far, the past questions, and how to
-    use, check and cite the guide.
+    use, check and cite the guide; and the icon of the guide as two files
+    beside the page, `favicon.ico` and `apple-touch-icon.png` (see `icon`).
     """
     from .daily import build_daily
+    from .icon import files as icon_files
     from .page import render_feed, render_page
     from .report import ReportError, collect, read_parts, to_json, to_markdown
     from .site import render_site
@@ -278,6 +283,8 @@ def write_report(
         for path, text in pages.items():
             (out / path).parent.mkdir(parents=True, exist_ok=True)
             _write(out / path, text)
+        for name, image in icon_files().items():
+            _write(out / name, image)
     _write(out / "report.json", to_json(report))
     _write(out / "report.md", to_markdown(report))
     if daily is not None:

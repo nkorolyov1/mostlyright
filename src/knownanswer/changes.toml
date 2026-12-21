@@ -9,6 +9,14 @@
 [[change]]
 date = 2026-12-21
 part = "pages"
+text = """A sign for the guide, a percent sign whose slash is a tick, at the top of every page \
+and as the icon of the browser tab. The page of a question shows the way to it through its \
+subject and its topic, each with a list of its own past questions; beside the question stand \
+its facts, the questions of the day before and after it, and its citation."""
+
+[[change]]
+date = 2026-12-21
+part = "pages"
 text = """Every question of the day keeps a page of its own, at an address that does not \
 change, and the past questions are listed in an archive. Pages on how to use the guide, its \
 method, its data and how to cite it, with a citation on the main page and on the page of \

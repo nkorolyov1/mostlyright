@@ -23,6 +23,7 @@ from knownanswer.daily import (
     first_wrong,
 )
 from knownanswer.edition import load_edition
+from knownanswer.icon import icon_links
 from knownanswer.page import event_words, render_feed, render_page
 from knownanswer.report import (
     Answer,
@@ -267,7 +268,7 @@ def test_the_page_and_the_feed_show_the_daily_parts(weak_logs: Path) -> None:
         assert text in page, text
     assert "Latest run" not in page
     for absent in ("http://", "https://", "<link", " src=", 'src="', "url("):
-        assert absent not in page, absent
+        assert absent not in page.replace(icon_links(), ""), absent
     without = render_page(report)
     assert 'id="today"' not in without and "Latest run" in without
     feed = ElementTree.fromstring(render_feed(report, found, author="A. Person"))

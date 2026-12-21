@@ -14,6 +14,7 @@ from inspect_ai.model import get_model
 from knownanswer import knownanswer
 from knownanswer.cli import write_report
 from knownanswer.edition import load_edition
+from knownanswer.icon import icon_links
 from knownanswer.page import HEADLINE, long_date, render_page, shown_share
 from knownanswer.report import Report, ReportError, collect, to_json, to_markdown
 from knownanswer.simulate import PROFILES, Behaviour, Profile, responder
@@ -165,7 +166,8 @@ def test_the_page_stands_alone_and_marks_simulated_data(report: Report) -> None:
     assert page.count("Simulated data.") >= 3
     assert "http://" not in page
     assert "https://" not in page
-    assert "<link" not in page
+    # The only link element gives the page its icon, which the page holds itself.
+    assert icon_links() in page and "<link" not in page.replace(icon_links(), "")
     assert " src=" not in page
     assert "Threshold 10%" in page
     assert long_date(report.latest_run) in page
