@@ -14,7 +14,7 @@ from inspect_ai.model import get_model
 
 from knownanswer import icon, knownanswer
 from knownanswer.cli import main
-from knownanswer.daily import Daily, DailyQuestion, choose_question, schedule
+from knownanswer.daily import SUBJECT_TEMPLATES, Daily, DailyQuestion, choose_question, schedule
 from knownanswer.edition import load_edition
 from knownanswer.naming import TITLE
 from knownanswer.page import PAGES, citation, menu, question_address
@@ -202,7 +202,7 @@ def test_the_pages_link_to_each_other_and_to_nothing_missing(
         assert f'<li><a href="{root}questions/{edition}/{subject}/{template}/">' in page
         assert '<h1 class="day-title">Question of ' in page
         assert f"<dt>Question</dt><dd>{key.replace('/', '/<wbr>')}</dd>" in page
-        assert f'<a href="{root}#{subject}">How each model did in this subject</a>' in page
+        assert f'<a href="{root}subjects/{subject}/">How each model did in this subject</a>' in page
         assert '<details class="reveal"><summary>Show the answers</summary>' in page
         assert f"{ADDRESS}questions/{key}/" in page
         assert f'<a href="{root}questions/" aria-current="true">' in page
@@ -214,9 +214,22 @@ def test_the_pages_link_to_each_other_and_to_nothing_missing(
         edition, subject, template, _ = key.split("/")
         listed = (out / "questions" / edition / subject / "index.html").read_text(encoding="utf-8")
         assert f'<a href="../../../questions/{key}/">' in listed
+        assert f'<a href="../../../subjects/{subject}/">How each model did in ' in listed
         topic = out / "questions" / edition / subject / template / "index.html"
         assert f'<a href="../../../../questions/{key}/">' in topic.read_text(encoding="utf-8")
         assert f'<p class="by-subject">By subject: <a href="{edition}/{subject}/">' in archive
+    # Every subject has its own page, which the list at the top of the main page leads to.
+    for subject in SUBJECT_TEMPLATES:
+        assert (out / "subjects" / subject / "index.html").is_file(), subject
+        assert f'<li><a href="subjects/{subject}/"><span class="pick-name">' in main_page
+    integral = (out / "subjects" / "integral_calc" / "index.html").read_text(encoding="utf-8")
+    assert '<a href="../../" aria-current="true">Results</a>' in integral
+    assert "<h2>Past questions of the day</h2>" in integral
+    assert integral.count("<li><time datetime=") == len(keys)
+    for key in keys:
+        assert f'<a href="../../questions/{key}/">' in integral
+    algebra = (out / "subjects" / "algebra" / "index.html").read_text(encoding="utf-8")
+    assert "No question of this subject has been shown yet." in algebra
     assert (out / "favicon.ico").read_bytes() == icon.files()["favicon.ico"]
     assert (out / "apple-touch-icon.png").read_bytes() == icon.png(180, tile=False)
     method = (out / "method" / "index.html").read_text(encoding="utf-8")

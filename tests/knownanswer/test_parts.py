@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -87,7 +88,8 @@ def test_the_page_lists_every_log_of_a_run(in_parts: tuple[Path, list[str]]) -> 
     page = render_page(report)
     assert "<summary>3 log files</summary>" in page
     assert all(name in page for name in names)
-    assert "<a href=" not in page
+    # Without an address for the logs, the page links only to parts of itself.
+    assert all(link.startswith("#") for link in re.findall(r'<a href="([^"]*)"', page))
     linked = render_page(report, log_links="logs/")
     assert all(f'<a href="logs/{name}">' in linked for name in names)
     assert all(f"`{name}`" in to_markdown(report) for name in names)

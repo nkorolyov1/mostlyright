@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from html import escape
@@ -428,6 +428,29 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
   .band .top{margin-bottom:1.75rem}
   .dated li{grid-template-columns:1fr}
 }
+.pick{margin:1.75rem 0;max-width:62rem}
+.guide .pick-title{font:600 .9375rem/1.5 var(--sans);margin:0 0 .375rem}
+.pick-list{list-style:none;margin:0;padding:0;columns:2 28rem;column-gap:3.5rem}
+.guide .pick-list li{max-width:none;break-inside:avoid}
+.pick-list a{display:flex;align-items:baseline;gap:.625rem;padding:.4rem 0;text-decoration:none}
+.pick-name{font:700 1.1875rem/1.35 var(--serif)}
+.pick-dots{flex:1 1 1.5rem;min-width:1.5rem;border-bottom:2px dotted var(--axis)}
+.pick-state{font:.875rem/1.35 var(--sans);color:var(--ink-2);white-space:nowrap}
+.pick-list a:hover .pick-name,.pick-list a:focus-visible .pick-name{text-decoration:underline;
+  text-decoration-thickness:2px;text-underline-offset:.2em}
+.pick-list a:hover .pick-dots{border-bottom-color:var(--ink-2)}
+.guide .card thead th a{text-decoration-color:var(--axis);text-underline-offset:.2em}
+.guide .card thead th a:hover{text-decoration-color:currentColor}
+.guide .topics{margin:0 0 1rem;max-width:40rem}
+.guide .card-one{width:auto;min-width:min(100%,36rem)}
+.guide .card-one td{min-width:15rem}
+@media (max-width:40rem){
+  .pick-list a{display:block;padding:.45rem 0}
+  .pick-name,.pick-state{display:block}
+  .pick-dots{display:none}
+  .guide .card-one td,.guide .card-one td.idle{display:block;border-top:0;padding:0 0 .25rem}
+  .guide .card-one td::before{content:none}
+}
 @media print{#tip{display:none}.guide main{max-width:none}.menu,.side-browse{display:none}}
 """
 
@@ -606,6 +629,25 @@ def question_address(key: str) -> str | None:
     return f"questions/{key}/"
 
 
+def subject_address(key: str) -> str | None:
+    """Return the folder of the page of a subject, relative to the main page, or None.
+
+    The folder is the key of the subject, the same in every edition, so a link to
+    it stays good.  A key that cannot name a folder has no page.
+    """
+    return f"subjects/{key}/" if _SEGMENT.fullmatch(key) else None
+
+
+def _subject_page_link(key: str) -> str:
+    """Return the link from the main page to the results of a subject: its page, or its part."""
+    return subject_address(key) or f"#{key}"
+
+
+def _subject_part_link(key: str) -> str:
+    """Return the link to the part of the main page that holds the results of a subject."""
+    return f"#{key}"
+
+
 @dataclass(frozen=True, slots=True)
 class Site:
     """The pages around the main page: a menu joins them, and a citation says how to name them."""
@@ -728,12 +770,48 @@ def _so_far(report: Report, *, every_day: bool) -> str:
     return f"So far {answered:,} of {whose} {expected:,} answers are in.{more}"
 
 
+def subject_state(report: Report, key: str) -> str:
+    """Return how far the models have got in a subject, in a few words."""
+    models = len(report.models)
+    results = [model.subjects.get(key) for model in report.models]
+    answered = sum(1 for result in results if result is not None and result.scored > 0)
+    finished = sum(1 for result in results if result is not None and result.complete)
+    if not answered:
+        return "Not asked yet"
+    if models == 1:
+        return "Every question answered" if finished else "In progress"
+    if finished == models:
+        return f"All {models:,} models finished"
+    return f"In progress, {answered:,} of {models:,} models"
+
+
+def subject_list(report: Report, link: Callable[[str], str], *, leave_out: str = "") -> str:
+    """Return the subjects as the contents of a book: each leads to its results, with its state.
+
+    Args:
+        report: the report whose subjects are listed, in its order.
+        link: the address of the results of a subject, from its key.
+        leave_out: the key of a subject not to list, such as the subject of the page.
+    """
+    items = [
+        f'<li><a href="{escape(link(subject["key"]), quote=True)}">'
+        f'<span class="pick-name">{escape(subject["name"])}</span>'
+        '<span class="pick-dots" aria-hidden="true"></span><span class="vh">: </span>'
+        f'<span class="pick-state">{escape(subject_state(report, subject["key"]))}</span>'
+        "</a></li>"
+        for subject in report.subjects
+        if subject["key"] != leave_out
+    ]
+    return f'<ul class="pick-list">{"".join(items)}</ul>'
+
+
 def _hero(
     report: Report,
     daily: Daily | None = None,
     *,
     every_day: bool = False,
     method_link: str | None = None,
+    subject_link: Callable[[str], str] = _subject_part_link,
 ) -> str:
     counts = sorted({subject["questions"] for subject in report.subjects})
     per_subject = (
@@ -766,16 +844,18 @@ def _hero(
         f"<h1>{HEADLINE}</h1>"
         f'<p class="lead">{who} {_plural(total, kind)}, in {_number(subjects)} '
         f"subject{'s' * (subjects != 1)}. Every answer is checked by computation, not by another "
-        "AI model. Before you rely on a model for your course, look up your subject in the "
-        "table.</p>"
+        "AI model.</p>"
+        '<nav class="pick" aria-labelledby="pick-title">'
+        '<p class="pick-title" id="pick-title">Before you rely on a model for your course, '
+        f"pick your subject:</p>{subject_list(report, subject_link)}</nav>"
         f'<p class="so-far">{_so_far(report, every_day=every_day)}</p>'
         f'<p class="meta">Edition {escape(report.condition.edition)}{source}, {per_subject}. '
-        f"{_latest(report, daily)} {option} {method}.</p>"
+        f"{latest_answers(report, daily)} {option} {method}.</p>"
         f"{_today_link(report, daily)}"
     )
 
 
-def _latest(report: Report, daily: Daily | None) -> str:
+def latest_answers(report: Report, daily: Daily | None) -> str:
     """Return when the latest answers were given."""
     if daily is None:
         return f"Latest run {long_date(report.latest_run)}."
@@ -817,21 +897,43 @@ def _warnings(report: Report, names: dict[str, str]) -> str:
                 "requires.</p>"
             )
         return "".join(parts)
-    items = []
-    for warning in report.warnings:
-        simulated = " Simulated model." if warning["simulated"] else ""
-        items.append(
-            f"<li>{_WARNING_ICON}<span><strong>"
-            f"{escape(shown_name(report, warning['model']))}</strong> in "
-            f"{escape(names.get(warning['subject'], warning['subject']))}: "
-            f"{warning['wrong']} of {warning['questions']} answers were wrong "
-            f"({percent(warning['share'])}; 95% interval "
-            f"{100 * warning['low']:.1f}\u2013{100 * warning['high']:.1f}%). "
-            f"Run of {long_days(warning['created'], warning['last_created'])}."
-            f"{simulated}</span></li>"
-        )
+    items = [_warning_item(report, warning, names) for warning in report.warnings]
     parts.append(f'<ul class="warnings">{"".join(items)}</ul>')
     return "".join(parts)
+
+
+def _warning_item(report: Report, warning: Mapping[str, Any], names: dict[str, str]) -> str:
+    simulated = " Simulated model." if warning["simulated"] else ""
+    return (
+        f"<li>{_WARNING_ICON}<span><strong>"
+        f"{escape(shown_name(report, warning['model']))}</strong> in "
+        f"{escape(names.get(warning['subject'], warning['subject']))}: "
+        f"{warning['wrong']} of {warning['questions']} answers were wrong "
+        f"({percent(warning['share'])}; 95% interval "
+        f"{100 * warning['low']:.1f}\u2013{100 * warning['high']:.1f}%). "
+        f"Run of {long_days(warning['created'], warning['last_created'])}."
+        f"{simulated}</span></li>"
+    )
+
+
+def subject_warnings(report: Report, key: str) -> str:
+    """Return the warnings of one subject under their heading, or nothing when it has none."""
+    names = {subject["key"]: subject["name"] for subject in report.subjects}
+    items = [
+        _warning_item(report, warning, names)
+        for warning in report.warnings
+        if warning["subject"] == key
+    ]
+    if not items:
+        return ""
+    threshold = percent(report.rules["warning_threshold"], 0)
+    return (
+        "<h2>Warnings</h2>"
+        f"<p>A warning states a measured fact: a test fixed before the run shows that more than "
+        f"{threshold} of a model\u2019s answers in the subject were wrong. It is not a "
+        "judgement of the model as a whole.</p>"
+        f'<ul class="warnings">{"".join(items)}</ul>'
+    )
 
 
 def shown_share(count: int, total: int) -> str:
@@ -918,10 +1020,20 @@ def _card_order(report: Report) -> list[ModelResult]:
     return sorted(report.models, key=key)
 
 
-def _card(report: Report) -> str:
-    """Return the table at the top: one row per model, one box per subject."""
+def _card(report: Report, *, subject_link: Callable[[str], str] | None = None) -> str:
+    """Return the table at the top: one row per model, one box per subject.
+
+    With subject_link, the name of each subject leads to its results.
+    """
     minimum = int(report.rules["minimum_questions"])
-    head = "".join(f'<th scope="col">{escape(subject["name"])}</th>' for subject in report.subjects)
+
+    def heading(subject: Mapping[str, Any]) -> str:
+        name = escape(subject["name"])
+        if subject_link is None:
+            return name
+        return f'<a href="{escape(subject_link(subject["key"]), quote=True)}">{name}</a>'
+
+    head = "".join(f'<th scope="col">{heading(subject)}</th>' for subject in report.subjects)
     finished = {
         subject["key"]: sum(
             1
@@ -945,8 +1057,53 @@ def _card(report: Report) -> str:
         )
         overall = _card_cell(model.overall, "All subjects", minimum, extra=" all")
         rows.append(f'<tr><th scope="row">{_name(model, report)}</th>{cells}{overall}</tr>')
+    return (
+        '<h2 class="card-head">Right answers by subject</h2>'
+        '<div class="card-scroll"><table class="card" aria-describedby="card-legend">'
+        f'<thead><tr><th scope="col">Model</th>{head}'
+        '<th class="all" scope="col">All subjects</th></tr></thead>'
+        f"<tbody>{''.join(rows)}</tbody></table></div>{_card_legend(report)}"
+    )
+
+
+def subject_card(report: Report, key: str, name: str) -> str:
+    """Return the table of one subject: one row per model, the finished runs best first.
+
+    A run that is not finished is not ranked, as in the table at the top: its
+    share can change.
+    """
+    minimum = int(report.rules["minimum_questions"])
+    found = {model.model: model.subjects.get(key) for model in report.models}
+    finished = sum(
+        1 for result in found.values() if result is not None and result.complete and result.measured
+    )
+
+    def order(model: ModelResult) -> tuple[int, float, str]:
+        result = found[model.model]
+        shown = shown_name(report, model.model).lower()
+        if result is None or result.scored == 0:
+            return (2, 0.0, shown)
+        if not result.complete:
+            return (1, 0.0, shown)
+        return (0, -result.correct.share, shown)
+
+    rows = "".join(
+        f'<tr><th scope="row">{_name(model, report)}</th>'
+        f"{_card_cell(found[model.model], name, minimum, compared=finished >= 2)}</tr>"
+        for model in sorted(report.models, key=order)
+    )
+    return (
+        '<div class="card-scroll"><table class="card card-one" aria-describedby="card-legend">'
+        f'<thead><tr><th scope="col">Model</th><th scope="col">{escape(name)}</th></tr></thead>'
+        f"<tbody>{rows}</tbody></table></div>{_card_legend(report)}"
+    )
+
+
+def _card_legend(report: Report) -> str:
+    """Return the key to the marks of the table."""
+    minimum = int(report.rules["minimum_questions"])
     threshold = percent(report.rules["warning_threshold"], 0)
-    legend = (
+    return (
         '<ul class="legend" id="card-legend">'
         "<li><span></span><span>The large figure is the share of questions that the model "
         "answered correctly; below it, the share that it answered wrongly.</span></li>"
@@ -959,13 +1116,6 @@ def _card(report: Report) -> str:
         f"<li><span></span><span>Measuring: fewer than {minimum} answers so far, too few for "
         "a figure. Both marks are given only when a model has answered every question of a "
         "subject.</span></li></ul>"
-    )
-    return (
-        '<h2 class="card-head">Right answers by subject</h2>'
-        '<div class="card-scroll"><table class="card" aria-describedby="card-legend">'
-        f'<thead><tr><th scope="col">Model</th>{head}'
-        '<th class="all" scope="col">All subjects</th></tr></thead>'
-        f"<tbody>{''.join(rows)}</tbody></table></div>{legend}"
     )
 
 
@@ -1265,18 +1415,24 @@ def _key(css: str, label: str) -> str:
 
 
 def _subject(report: Report, key: str, name: str, top: float) -> str:
+    return f'<h3 id="{escape(key)}">{escape(name)}</h3>{_subject_body(report, key, name, top)}'
+
+
+def subject_detail(report: Report, key: str, name: str) -> str:
+    """Return the plot and the table of one subject, on the scale of the main page."""
+    return _subject_body(report, key, name, _scale_top(report))
+
+
+def _subject_body(report: Report, key: str, name: str, top: float) -> str:
     present = [model for model in report.models if key in model.subjects]
     if not present:
-        return (
-            f'<h3 id="{escape(key)}">{escape(name)}</h3>'
-            "<p>No model has answered a question of this subject yet.</p>"
-        )
+        return "<p>No model has answered a question of this subject yet.</p>"
     ordered = sorted(present, key=lambda m: (m.subjects[key].incorrect.share, m.model))
     complete = [model for model in ordered if model.subjects[key].complete]
     plot = _plot(report, key, name, complete, top) if complete else ""
     rows = "".join(_subject_row(model, model.subjects[key], report) for model in ordered)
     return (
-        f'<h3 id="{escape(key)}">{escape(name)}</h3>{plot}'
+        f"{plot}"
         '<div class="scroll"><table>'
         '<thead><tr><th scope="col">Model</th>'
         f"{_key('wrong', 'Wrong')}"
@@ -1967,8 +2123,13 @@ def render_page(
     # Warnings come right after the table; when there is none, the sentence that
     # says so goes with the details.
     warnings = _warnings(report, names)
+    link = _subject_page_link if site is not None else _subject_part_link
     hero = _hero(
-        report, daily, every_day=every_day, method_link="method/" if site is not None else None
+        report,
+        daily,
+        every_day=every_day,
+        method_link="method/" if site is not None else None,
+        subject_link=link,
     )
     links, cite = "", ""
     if site is not None:
@@ -1986,7 +2147,8 @@ def render_page(
         )
     body = (
         f"{_banner(report)}{band(hero, menu=links)}<main>"
-        f"{_card(report)}{warnings if report.warnings else ''}"
+        f"{_card(report, subject_link=_subject_page_link if site is not None else None)}"
+        f"{warnings if report.warnings else ''}"
         f"{_today(report, daily, linked=site is not None)}{_news(report, daily, feed_link)}"
         f"{_guidance(report, imported=imported, code_link=code_link)}"
         f"{_facts(report, imported=imported, log_links=log_links, author=author, cite=cite)}"

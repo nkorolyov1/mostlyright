@@ -218,6 +218,7 @@ around the main page, each in a folder of its own:
 
 | Folder | What it holds |
 |---|---|
+| `subjects/SUBJECT/` | one subject: how each model did in it, its warnings, and its latest questions of the day; the list of subjects at the top of the main page leads here |
 | `questions/` | the past questions of the day, by date |
 | `questions/EDITION/SUBJECT/` and `questions/EDITION/SUBJECT/TYPE/` | the past questions of one subject, and of one of its topics |
 | `questions/EDITION/SUBJECT/TYPE/NUMBER/` | one question: its page keeps the address made of the question's identifier, so a link on a worksheet stays good; beside it, its facts, the questions of the days before and after it, and its citation |

@@ -336,8 +336,10 @@ session really runs every day.
 ## The pages around the main page
 
 `--pages` adds a menu and the pages around the main page: a page for every
-question of the day, at an address made of the question's identifier, which
-never changes; the past questions, by date, and those of each subject and
+subject, with how each model did in it and its latest questions of the day,
+which the list of subjects at the top of the main page leads to; a page for
+every question of the day, at an address made of the question's identifier,
+which never changes; the past questions, by date, and those of each subject and
 topic; how to use the guide; its method, the versions in use and what changed
 (`src/knownanswer/changes.toml`); its data and logs; how to cite it; and who
 makes it. The page of a question shows the way to it through its subject and

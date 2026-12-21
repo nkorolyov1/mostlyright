@@ -64,6 +64,42 @@ TOPICS = {
     "telescoping_series": "telescoping series",
 }
 
+#: The templates of each subject, in the order of `TOPICS`.  The page of a subject
+#: names their topics; a test holds this list to the templates of the generator.
+SUBJECT_TEMPLATES: dict[str, tuple[str, ...]] = {
+    "precalculus_review": (
+        "exponential_equation",
+        "inverse_function_value",
+        "quadratic_extreme_value",
+        "trig_exact_value",
+    ),
+    "algebra": ("determinant", "eigenvalues", "linear_system", "root_symmetric_function"),
+    "differential_calc": (
+        "derivative_expression",
+        "derivative_value",
+        "limit_value",
+        "tangent_line",
+    ),
+    "integral_calc": (
+        "antiderivative",
+        "area_between_curves",
+        "definite_integral",
+        "improper_integral",
+    ),
+    "multivariable_calculus": (
+        "critical_point",
+        "directional_derivative",
+        "double_integral",
+        "partial_derivative_value",
+    ),
+    "sequences_series": (
+        "geometric_series",
+        "sequence_limit",
+        "taylor_coefficient",
+        "telescoping_series",
+    ),
+}
+
 
 @dataclass(frozen=True, slots=True)
 class Note:

@@ -19,6 +19,7 @@ from knownanswer.icon import icon_links
 from knownanswer.page import HEADLINE, Site, long_date, render_page, shown_share
 from knownanswer.report import Report, ReportError, collect, to_json, to_markdown
 from knownanswer.simulate import PROFILES, Behaviour, Profile, responder
+from knownanswer.site import render_site
 
 SUBJECTS = "algebra,integral_calc"
 
@@ -149,6 +150,7 @@ def test_a_model_alone_in_a_subject_is_not_marked_as_leading(tmp_path: Path) -> 
     assert alone.leading_groups["algebra"] == ["mockllm/simulated-steady"]
     page = render_page(alone)
     assert 'class="mark mark-lead"' not in page
+    assert '<span class="pick-state">Every question answered</span>' in page
 
 
 def test_a_share_is_never_rounded_to_all_or_nothing() -> None:
@@ -192,6 +194,56 @@ def test_the_top_says_what_is_asked_and_how_many_answers_are_in(report: Report) 
     done = render_page(replace(report, subjects=asked), every_day=True)
     assert '<p class="so-far">All 800 answers are in.</p>' in done
     assert "the same 400 university mathematics questions, in two subjects." in done
+    # The subjects follow as the contents of a book, each with how far the models have got;
+    # alone, the page leads to the part of the page that holds the results of each.
+    assert '<nav class="pick" aria-labelledby="pick-title">' in page
+    assert (
+        '<li><a href="#algebra"><span class="pick-name">Algebra</span>'
+        '<span class="pick-dots" aria-hidden="true"></span><span class="vh">: </span>'
+        '<span class="pick-state">All 2 models finished</span></a></li>'
+    ) in page
+    assert page.count('<span class="pick-state">Not asked yet</span>') == 4
+    assert '<th scope="col">Integral calculus</th>' in page
+    # With the pages around it, a subject leads to its own page, from the list and the table.
+    assert '<li><a href="subjects/algebra/"><span class="pick-name">Algebra</span>' in daily
+    assert '<th scope="col"><a href="subjects/integral_calc/">Integral calculus</a></th>' in daily
+
+
+def test_the_page_of_a_subject_ranks_the_finished_runs_and_gives_its_warnings(
+    report: Report,
+) -> None:
+    pages = render_site(report, None, site=Site())
+    assert sorted(path for path in pages if path.startswith("subjects/")) == sorted(
+        f"subjects/{subject['key']}/index.html" for subject in report.subjects
+    )
+    integral = pages["subjects/integral_calc/index.html"]
+    assert (
+        '<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="../../">Results</a></li>'
+        "</ol></nav><h1>Integral calculus</h1>"
+    ) in integral
+    assert (
+        "Its questions cover indefinite integrals, the area between two curves, definite "
+        "integrals and improper integrals."
+    ) in integral
+    assert '<p class="so-far">All 400 answers are in.</p>' in integral
+    start = integral.index('<table class="card card-one"')
+    card = integral[start : integral.index("</table>", start)]
+    # Both runs are finished: the better one comes first, and the weak one carries the warning.
+    assert card.index("simulated-steady") < card.index("simulated-weak-integrals")
+    assert card.count('class="mark mark-warn"') == 1
+    assert card.index('class="mark mark-warn"') > card.index("simulated-weak-integrals")
+    assert "<h2>Warnings</h2>" in integral and '<div id="tip" role="tooltip">' in integral
+    # Without the questions of the day, the page has no list of them.
+    assert "Past questions of the day" not in integral
+    others = integral[integral.index("<h2>Other subjects</h2>") :]
+    assert '<a href="../../subjects/algebra/">' in others
+    assert "subjects/integral_calc/" not in others
+    assert "<h2>Warnings</h2>" not in pages["subjects/algebra/index.html"]
+    assert "<h2>Counts and intervals</h2><p>The plot shows" in integral
+    untouched = pages["subjects/sequences_series/index.html"]
+    assert "No model has answered a question of this subject yet." in untouched
+    assert untouched.count('<span class="cell-state">Not asked yet</span>') == 2
+    assert "Counts and intervals" not in untouched
 
 
 def test_a_question_counts_once(log_dir: Path, report: Report, tmp_path: Path) -> None:

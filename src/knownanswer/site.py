@@ -5,7 +5,9 @@ other by relative addresses, so the folder can be served from any address.
 A question shown as the question of the day keeps a page in a folder named
 after its identifier, which never changes: a link on a worksheet stays good.
 The folders above it list the past questions of its subject and its topic,
-and a trail at the top of the page leads to them.
+and a trail at the top of the page leads to them.  Each subject has a page of
+its own as well, in a folder named after its key: how each model did in it,
+and its past questions.
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ from dataclasses import dataclass
 from html import escape
 from importlib import resources
 
-from .daily import MEMORY, TOPICS, Daily, DailyQuestion
+from .daily import MEMORY, SUBJECT_TEMPLATES, TOPICS, Daily, DailyQuestion
 from .edition import made_from_question_file
 from .naming import NAME
 from .page import (
@@ -25,6 +27,7 @@ from .page import (
     citation,
     cite_body,
     document,
+    latest_answers,
     long_date,
     menu,
     method_section,
@@ -32,6 +35,11 @@ from .page import (
     question_address,
     question_block,
     runs_section,
+    subject_address,
+    subject_card,
+    subject_detail,
+    subject_list,
+    subject_warnings,
     topic,
     version_day,
 )
@@ -71,11 +79,18 @@ def changes() -> list[Change]:
 
 
 def _page(
-    title: str, current: str, root: str, inner: str, main: str, *, within: bool = False
+    title: str,
+    current: str,
+    root: str,
+    inner: str,
+    main: str,
+    *,
+    within: bool = False,
+    after: str = "",
 ) -> str:
-    """Return a page of the site: the band with the menu, then the main part."""
+    """Return a page of the site: the band with the menu, then the main part, then after."""
     top = band(inner, menu=menu(current, root, within=within), home=root)
-    return document(f"{NAME}: {escape(title)}", f"{top}<main>{main}</main>")
+    return document(f"{NAME}: {escape(title)}", f"{top}<main>{main}</main>{after}")
 
 
 def _month(day: str) -> str:
@@ -135,8 +150,13 @@ def _trail(links: list[tuple[str, str]]) -> str:
     return f'<nav class="trail" aria-label="Breadcrumb"><ol>{items}</ol></nav>'
 
 
-def _dated(report: Report, daily: Daily, shown: list[tuple[str, str]], root: str) -> str:
-    """Return questions of the day by month, the newest first, each linked to its page."""
+def _dated(
+    report: Report, daily: Daily, shown: list[tuple[str, str]], root: str, *, level: int = 2
+) -> str:
+    """Return questions of the day by month, the newest first, each linked to its page.
+
+    The months are headings of the given level.
+    """
     months: dict[str, list[str]] = {}
     for day, key in shown:
         question = daily.questions.get(key)
@@ -150,7 +170,7 @@ def _dated(report: Report, daily: Daily, shown: list[tuple[str, str]], root: str
             f'<span class="qid">{escape(key)}</span></span></li>'
         )
     return "".join(
-        f'<h2>{escape(month)}</h2><ul class="dated">{"".join(items)}</ul>'
+        f'<h{level}>{escape(month)}</h{level}><ul class="dated">{"".join(items)}</ul>'
         for month, items in months.items()
     )
 
@@ -208,6 +228,12 @@ def _listing(report: Report, daily: Daily, place: _Place, *, of_topic: bool) -> 
         f'<p class="lead">The questions of the day {about}, the newest first. At least one AI '
         "model answered each of them wrongly.</p>"
     )
+    results = subject_address(place.key)
+    if results is not None:
+        inner += (
+            f'<p class="by-subject"><a href="{escape(root + results, quote=True)}">'
+            f"How each model did in {escape(place.subject)}</a></p>"
+        )
     shown = [(day, key) for day, key in daily.shown if key.startswith(folder)]
     heading = f"{place.subject}, {place.words}" if of_topic else place.subject
     return _page(
@@ -264,9 +290,10 @@ def _side(
         ("Version", long_date(version_day(report, daily))),
     ]
     if question.subject in names:
+        results = subject_address(question.subject) or f"#{question.subject}"
         facts.append((
             "Results",
-            f'<a href="{root}#{escape(question.subject, quote=True)}">How each model did in '
+            f'<a href="{escape(root + results, quote=True)}">How each model did in '
             "this subject</a>",
         ))
     facts.append(("Data", f'<a href="{root}data/">Every question, reply and verdict</a>'))
@@ -297,6 +324,113 @@ def _side(
         '<section class="side-part"><h2>Cite as</h2>'
         f'{cite_body(found)}<p><a href="{root}cite/">Other forms of citation</a></p></section>'
         "</aside>"
+    )
+
+
+#: The page of a subject lists at most this many of its latest questions of the day.
+SUBJECT_QUESTIONS = 10
+
+
+def _subject_page(report: Report, daily: Daily | None, key: str, name: str) -> str:
+    """Return the page of one subject: how each model did in it, and its past questions."""
+    root = "../" * str(subject_address(key)).count("/")
+    questions = next(int(found["questions"]) for found in report.subjects if found["key"] == key)
+    models = len(report.models)
+    results = [model.subjects.get(key) for model in report.models]
+    answered = sum(result.scored for result in results if result is not None)
+    asked = sum(1 for result in results if result is not None and result.scored > 0)
+    expected = models * questions
+    if not answered:
+        so_far = "No model has answered a question of this subject yet."
+    elif answered >= expected:
+        so_far = f"All {expected:,} answers are in."
+    elif models == 1:
+        so_far = f"So far {answered:,} of {expected:,} answers are in."
+    else:
+        so_far = (
+            f"So far {answered:,} of {expected:,} answers are in, "
+            f"from {asked:,} of {models:,} models."
+        )
+    imported = made_from_question_file(report.condition.generator_version)
+    words = [TOPICS[found] for found in SUBJECT_TEMPLATES.get(key, ()) if found in TOPICS]
+    topics = (
+        f'<p class="topics">Its questions cover {escape(names_list(words))}.</p>'
+        if words and not imported
+        else ""
+    )
+    source = " (from a question file)" if imported else ""
+    inner = (
+        f"{_trail([(root, 'Results')])}<h1>{escape(name)}</h1>"
+        f'<p class="lead">How often each AI model answered the {questions:,} questions of this '
+        "subject right, wrong or not at all. Every answer is checked by computation, not by "
+        f"another AI model.</p>{topics}"
+        f'<p class="so-far">{escape(so_far)}</p>'
+        f'<p class="meta">Edition {escape(report.condition.edition)}{source}. '
+        f"{latest_answers(report, daily)} "
+        f'<a href="{root}method/">Method version {escape(report.method_version)}</a>.</p>'
+    )
+    past = ""
+    if daily is not None:
+        shown = [
+            (day, question)
+            for day, question in daily.shown
+            if (found := daily.questions.get(question)) is not None and found.subject == key
+        ]
+        if shown:
+            past = _dated(report, daily, shown[:SUBJECT_QUESTIONS], root, level=3)
+            folder = next(
+                (
+                    place.subject_folder
+                    for place in _places(report, daily).values()
+                    if place.key == key
+                ),
+                None,
+            )
+            if len(shown) > SUBJECT_QUESTIONS and folder is not None:
+                past += (
+                    f'<p><a href="{root}questions/{escape(folder, quote=True)}">All '
+                    f"{len(shown):,} past questions of this subject</a></p>"
+                )
+        else:
+            past = (
+                "<p>No question of this subject has been shown yet. The question of the day is "
+                "one that at least one AI model answered wrongly.</p>"
+            )
+        past = f"<h2>Past questions of the day</h2>{past}"
+
+    def other(subject: str) -> str:
+        return root + (subject_address(subject) or f"#{subject}")
+
+    # The plot shows only finished runs; until there is one, the words say why it is missing.
+    counts = ""
+    if any(result is not None and result.complete for result in results):
+        counts = (
+            "<p>The plot shows the share of wrong answers of each model that has answered every "
+            "question of the subject, with its 95% interval, on the same scale as for the other "
+            "subjects. The table holds the same numbers and the other outcomes.</p>"
+        )
+    elif answered:
+        counts = (
+            "<p>The table holds the numbers so far. A plot of each model\u2019s share of wrong "
+            "answers, with its 95% interval, comes when the model has answered every question "
+            "of the subject.</p>"
+        )
+    if counts:
+        counts = f"<h2>Counts and intervals</h2>{counts}{subject_detail(report, key, name)}"
+    main = (
+        f'<h2 class="card-head">Right answers in {escape(name)}</h2>'
+        f"{subject_card(report, key, name)}{subject_warnings(report, key)}"
+        f"{counts}{past}"
+        f"<h2>Other subjects</h2>{subject_list(report, other, leave_out=key)}"
+    )
+    return _page(
+        f"{name}, how each AI model did",
+        "",
+        root,
+        inner,
+        main,
+        within=True,
+        after='<div id="tip" role="tooltip"></div>',
     )
 
 
@@ -639,6 +773,12 @@ def render_site(
         "cite/index.html": _cite(report, daily, site=site, author=author),
         "about/index.html": _about(author, code_link),
     }
+    for subject in report.subjects:
+        folder = subject_address(subject["key"])
+        if folder is not None:
+            pages[f"{folder}index.html"] = _subject_page(
+                report, daily, subject["key"], subject["name"]
+            )
     if daily is not None:
         for key, question in daily.questions.items():
             folder = question_address(key)

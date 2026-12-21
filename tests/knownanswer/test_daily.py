@@ -16,6 +16,8 @@ from knownanswer import daily, knownanswer
 from knownanswer.cli import main
 from knownanswer.daily import (
     MEMORY,
+    SUBJECT_TEMPLATES,
+    TOPICS,
     Note,
     build_daily,
     choose_question,
@@ -25,6 +27,7 @@ from knownanswer.daily import (
 from knownanswer.edition import load_edition
 from knownanswer.icon import icon_links
 from knownanswer.page import event_words, render_feed, render_page
+from knownanswer.questions import TEMPLATES
 from knownanswer.report import (
     Answer,
     Condition,
@@ -45,6 +48,18 @@ ATOM = "{http://www.w3.org/2005/Atom}"
 def _days(first: str, count: int) -> list[str]:
     start = date.fromisoformat(first)
     return [(start + timedelta(days=step)).isoformat() for step in range(count)]
+
+
+def test_every_template_has_a_topic_and_belongs_to_its_subject() -> None:
+    """The page of a subject names the topics of its templates, as the generator holds them."""
+    by_subject: dict[str, set[str]] = {}
+    for subject, name in TEMPLATES:
+        by_subject.setdefault(subject, set()).add(name)
+    assert {subject: set(names) for subject, names in SUBJECT_TEMPLATES.items()} == by_subject
+    assert set(TOPICS) == {name for _, name in TEMPLATES}
+    order = list(TOPICS)
+    for names in SUBJECT_TEMPLATES.values():
+        assert list(names) == sorted(names, key=order.index)
 
 
 def test_the_questions_take_turns_without_a_repeat() -> None:

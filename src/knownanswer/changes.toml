@@ -9,6 +9,13 @@
 [[change]]
 date = 2026-12-21
 part = "pages"
+text = """Every subject has a page of its own: how each model did in it, its warnings, and its \
+latest questions of the day. The top of the main page lists the subjects, each with how far \
+the models have got in it, and leads to their pages."""
+
+[[change]]
+date = 2026-12-21
+part = "pages"
 text = """The top of the main page says that the questions are of university mathematics, how \
 many of the answers are in so far, and what an answer of UNKNOWN counts as."""
 
