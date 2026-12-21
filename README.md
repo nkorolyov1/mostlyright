@@ -360,6 +360,15 @@ installed, on answers that the checker also judges. The page on how to use the
 guide says how its results can help with a question of one's own, with the
 instructions that every model was given, to copy.
 
+`--report-link` gives the address of a form where readers report a mistake, and
+implies `--pages`. Under the answers of every question a link then opens the
+form with the question already named, and the method page says what becomes of
+a report. The form for GitHub is in the repository,
+`.github/ISSUE_TEMPLATE/mistake.yml`; its address is
+`https://github.com/OWNER/REPO/issues/new?template=mistake.yml`. Give it only
+for a public repository, since a private one shows the form to no reader, and
+create the label `mistake` there first (`gh label create mistake`).
+
 Every page carries the sign of the guide, a percent sign whose slash is a tick
 (`src/knownanswer/icon.py`): beside the name, and as the icon of the browser
 tab, written into the page. With the pages come two image files of it beside

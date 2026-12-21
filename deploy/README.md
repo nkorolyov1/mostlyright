@@ -275,6 +275,17 @@ pages change, add the change to `src/knownanswer/changes.toml`, the newest
 first; a test checks that the newest change of the method names the version
 in use.
 
+Once the repository is public, two options are added to the command lines in
+both `deploy/knownanswer-run.service` and `deploy/knownanswer-page.service`,
+which `sh install.sh` then installs: `--code-link` with the address of the repository,
+and `--report-link` with the address of its form for mistakes,
+`https://github.com/OWNER/REPO/issues/new?template=mistake.yml`. Then the
+answers of every question end with a link that opens that form with the
+question named, and the method page says what becomes of a report. Create
+the label `mistake` in the repository first (`gh label create mistake`).
+While the repository is private, leave both out: the form opens for nobody
+else.
+
 To rehearse a run before a key exists, put a model whose identifier begins
 with `mockllm/` into a file of models of its own and give the command
 folders of its own for `--logs`, `--state` and `--site`. Such a model calls

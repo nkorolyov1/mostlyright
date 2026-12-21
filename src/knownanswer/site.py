@@ -38,6 +38,7 @@ from .page import (
     practice_item,
     question_address,
     question_block,
+    report_address,
     runs_section,
     subject_address,
     subject_card,
@@ -486,7 +487,7 @@ def _question_page(
         )
     main = (
         '<div class="item"><section class="today question" aria-label="The question">'
-        f"{question_block(report, question, ident='question')}"
+        f"{question_block(report, question, ident='question', report_link=site.report_link)}"
         '<p class="today-turns">The replies of models that answer this question later are '
         f"added here; the question stays the same.</p>{practice}</section>"
         f"{_side(report, daily, question, place, root, found)}</div>"
@@ -495,7 +496,9 @@ def _question_page(
     return _page(title, "questions/", root, inner, main, within=True)
 
 
-def _practice_page(report: Report, daily: Daily, key: str, name: str) -> str:
+def _practice_page(
+    report: Report, daily: Daily, key: str, name: str, *, report_link: str | None = None
+) -> str:
     """Return the practice page of a subject: every question answered so far, one at a time.
 
     The questions come in an order that mixes the topics and stays the same from
@@ -531,7 +534,10 @@ def _practice_page(report: Report, daily: Daily, key: str, name: str) -> str:
             "wrongly</label>"
         )
     from_file = made_from_question_file(report.condition.generator_version)
-    items = "".join(practice_item(report, question, from_file=from_file) for question in found)
+    items = "".join(
+        practice_item(report, question, from_file=from_file, report_link=report_link)
+        for question in found
+    )
     main = (
         '<div class="practice" data-practice>'
         '<div class="practice-bar" hidden><p class="practice-position" aria-live="polite"></p>'
@@ -706,7 +712,23 @@ def _changes() -> str:
     return f'<h2 id="changes">What changed</h2><ul class="dated">{items}</ul>'
 
 
-def _method_page(report: Report) -> str:
+def _mistakes(report_link: str | None) -> str:
+    """Return how a reader reports a mistake, when the guide takes reports."""
+    if not report_link:
+        return ""
+    return (
+        '<h2 id="mistakes">Mistakes</h2>'
+        "<p>A question, its right answer or a verdict can be wrong. Under the answers of every "
+        "question, a link opens a report of a mistake in the guide\u2019s public list of issues "
+        "on GitHub, with the question already named; "
+        f'<a href="{escape(report_address(report_link), quote=True)}">the same form</a> takes '
+        "any other report. It needs a GitHub account, and reports are public. Each report is "
+        "read; a confirmed mistake is corrected, and the correction is listed under "
+        '<a href="#changes">What changed</a>.</p>'
+    )
+
+
+def _method_page(report: Report, *, report_link: str | None = None) -> str:
     """Return the method, the rule of the question of the day, and the versions."""
     inner = (
         "<h1>Method</h1>"
@@ -737,7 +759,7 @@ def _method_page(report: Report) -> str:
         "end of each day (UTC), and the differences from one day to the next are listed.</li>"
         "</ul>"
     )
-    main = f"{rules}{daily}{_versions(report)}{_changes()}"
+    main = f"{rules}{daily}{_mistakes(report_link)}{_versions(report)}{_changes()}"
     return _page("Method", "method/", "../", inner, main)
 
 
@@ -879,7 +901,7 @@ def render_site(
     pages = {
         "questions/index.html": _archive(report, daily),
         "use/index.html": _use(report, daily, code_link=code_link),
-        "method/index.html": _method_page(report),
+        "method/index.html": _method_page(report, report_link=site.report_link),
         "data/index.html": _data(report, daily, logs=logs),
         "cite/index.html": _cite(report, daily, site=site, author=author),
         "about/index.html": _about(author, code_link),
@@ -893,7 +915,7 @@ def render_site(
         practice = practice_address(subject["key"])
         if daily is not None and practice is not None and practice_count(daily, subject["key"]):
             pages[f"{practice}index.html"] = _practice_page(
-                report, daily, subject["key"], subject["name"]
+                report, daily, subject["key"], subject["name"], report_link=site.report_link
             )
     if daily is not None:
         for key, question in daily.questions.items():

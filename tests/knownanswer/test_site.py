@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import re
 from datetime import date, timedelta
-from html import escape
+from html import escape, unescape
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
+import yaml
 from inspect_ai import eval as run_eval
 from inspect_ai.model import get_model
 
@@ -18,7 +19,14 @@ from knownanswer.cli import main
 from knownanswer.daily import SUBJECT_TEMPLATES, Daily, DailyQuestion, choose_question, schedule
 from knownanswer.edition import load_edition
 from knownanswer.naming import TITLE
-from knownanswer.page import CHECK_SCRIPT, PAGES, citation, menu, question_address
+from knownanswer.page import (
+    CHECK_SCRIPT,
+    PAGES,
+    REPORT_FIELD,
+    citation,
+    menu,
+    question_address,
+)
 from knownanswer.report import read_parts, utc_day
 from knownanswer.rules import METHOD_VERSION
 from knownanswer.simulate import PROFILES, responder
@@ -27,6 +35,7 @@ from knownanswer.tasks import closing_instructions
 
 ROOT = Path(__file__).resolve().parents[2]
 ADDRESS = "https://example.org/guide/"
+FORM = "https://github.com/example/guide/issues/new?template=mistake.yml"
 
 
 def test_the_changes_are_dated_and_name_the_method_in_use() -> None:
@@ -288,6 +297,66 @@ def test_each_answered_subject_has_its_practice_questions(site_logs: Path, tmp_p
     assert f'<pre class="prompt-words" id="own-words">{words}</pre>' in use
     assert '<button type="button" data-copy="own-words" hidden>' in use
     assert '<a href="../subjects/integral_calc/practice/">' in use
+
+
+def _reports(page: Path) -> list[dict[str, list[str]]]:
+    """Return what each link of a page to the form for a mistake fills in."""
+    text = page.read_text(encoding="utf-8")
+    links = re.findall(r'<p class="report-mistake">[^<]*<a href="([^"]+)">', text)
+    return [parse_qs(urlsplit(unescape(link)).query) for link in links]
+
+
+def test_each_question_leads_to_the_form_for_a_mistake(site_logs: Path, tmp_path: Path) -> None:
+    out = tmp_path / "site"
+    _write_site(site_logs, out, "--address", ADDRESS, "--report-link", FORM)
+    # The page of a question leads to the form with the question named in it.
+    pages = list(out.glob("questions/*/*/*/*/index.html"))
+    assert pages
+    for page in pages:
+        key = page.parent.relative_to(out / "questions").as_posix()
+        assert _reports(page) == [
+            {
+                "template": ["mistake.yml"],
+                REPORT_FIELD: [key],
+                "title": [f"Mistake in question {key}"],
+            }
+        ]
+    # So does every question of a practice page, and the question of the day.
+    practice = out / "subjects" / "integral_calc" / "practice" / "index.html"
+    found = _reports(practice)
+    assert len(found) == practice.read_text(encoding="utf-8").count(
+        '<article class="practice-item"'
+    )
+    assert len({item[REPORT_FIELD][0] for item in found}) == len(found)
+    assert len(_reports(out / "index.html")) == 1
+    # The method page says what becomes of a report, and leads to the form itself.
+    method = (out / "method" / "index.html").read_text(encoding="utf-8")
+    assert '<h2 id="mistakes">Mistakes</h2>' in method
+    assert f'<a href="{escape(FORM, quote=True)}">the same form</a>' in method
+    # Without the option no page leads to a form: a private repository shows it to nobody.
+    plain = tmp_path / "plain"
+    _write_site(site_logs, plain, "--address", ADDRESS)
+    for page in plain.rglob("*.html"):
+        text = page.read_text(encoding="utf-8")
+        assert 'class="report-mistake"' not in text and 'id="mistakes"' not in text
+    for bad in ("http://github.com/example/guide/issues/new", f"{FORM}#top", "https://x/ y"):
+        with pytest.raises(SystemExit):
+            _write_site(site_logs, tmp_path / "bad", "--report-link", bad)
+
+
+def test_the_form_for_a_mistake_has_the_field_that_the_links_fill_in() -> None:
+    form = yaml.safe_load(
+        (ROOT / ".github" / "ISSUE_TEMPLATE" / "mistake.yml").read_text(encoding="utf-8")
+    )
+    assert form["name"] and form["description"] and form["body"]
+    fields = {item["id"]: item for item in form["body"] if "id" in item}
+    # Every field has an identifier of its own, in the signs that GitHub allows.
+    assert len(fields) == sum(1 for item in form["body"] if item["type"] != "markdown")
+    assert all(re.fullmatch(r"[A-Za-z0-9_-]+", key) for key in fields)
+    # A link fills only a field of text. The question may stay empty, so that the same
+    # form takes a mistake found elsewhere in the guide.
+    assert fields[REPORT_FIELD]["type"] == "input"
+    assert not fields[REPORT_FIELD].get("validations", {}).get("required", False)
 
 
 def test_the_pages_are_the_same_when_written_again(site_logs: Path, tmp_path: Path) -> None:

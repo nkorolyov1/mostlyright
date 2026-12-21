@@ -168,13 +168,22 @@ def _site_address(text: str) -> str:
     return address if address.endswith("/") else f"{address}/"
 
 
+def _form_address(text: str) -> str:
+    """Accept the https address of the form where readers report a mistake."""
+    if not text.startswith("https://"):
+        raise argparse.ArgumentTypeError("give an address that begins with https://")
+    if any(sign in text for sign in ' {}"<>#'):
+        raise argparse.ArgumentTypeError("give an address without spaces, braces, quotes or #")
+    return text
+
+
 def _site(args: argparse.Namespace) -> Site | None:
     """Return the pages around the main page that the options ask for, or None."""
     from .page import Site
 
-    if not (args.pages or args.address):
+    if not (args.pages or args.address or args.report_link):
         return None
-    return Site(address=args.address)
+    return Site(address=args.address, report_link=args.report_link)
 
 
 def _day(text: str) -> str:
@@ -523,6 +532,13 @@ def _daily_arguments(command: argparse.ArgumentParser) -> None:
         "--address",
         type=_site_address,
         help="the public address of the main page, for citations (implies --pages)",
+    )
+    command.add_argument(
+        "--report-link",
+        type=_form_address,
+        help="the address of the form where readers report a mistake, such as the issue form "
+        "of a public repository on GitHub; the link under the answers of each question fills "
+        "in the question (implies --pages)",
     )
 
 

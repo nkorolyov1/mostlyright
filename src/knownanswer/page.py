@@ -32,7 +32,7 @@ from html import escape
 from importlib import resources
 from math import ceil
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from .daily import TOPICS, Daily, DailyQuestion, Event, PracticeQuestion, Reply
 from .edition import made_from_question_file
@@ -360,6 +360,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
   padding:.75rem 1rem;background:var(--wash);border-radius:4px}
 .reply-note,.checked-by{font:.8125rem/1.45 var(--sans);color:var(--ink-2);margin:0 0 .75rem}
 .guide .today-turns{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:.75rem 0 0}
+.guide .report-mistake{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:1rem 0 0}
 .guide [hidden]{display:none!important}
 .try{margin:0 0 1.25rem}
 .try label{display:block;font:600 .9375rem/1.4 var(--sans);margin:0 0 .375rem}
@@ -701,6 +702,11 @@ class Site:
     #: The public address of the main page, ending in a slash; citations carry it
     #: when it is given.
     address: str | None = None
+    #: The address of the form where readers report a mistake (a GitHub issue
+    #: form); the link under the answers of each question fills in its
+    #: identifier.  Only for a public repository: a private one shows the form
+    #: to no reader.
+    report_link: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1916,6 +1922,35 @@ def answer_box(check: str, ident: str) -> str:
     )
 
 
+#: The field of the form for reporting a mistake that names the question.
+REPORT_FIELD = "question"
+
+
+def report_address(link: str, question: str | None = None) -> str:
+    """Return the address of the form for reporting a mistake, with the question filled in.
+
+    The form's own parameters in `link` are kept; `question` fills the field
+    REPORT_FIELD and the title of the report.
+    """
+    parts = urlsplit(link)
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    if question:
+        query = [(key, value) for key, value in query if key not in (REPORT_FIELD, "title")]
+        query += [(REPORT_FIELD, question), ("title", f"Mistake in question {question}")]
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
+def _report_line(link: str | None, question: str) -> str:
+    """Return the line under the answers that leads to the form for a mistake, or nothing."""
+    if not link:
+        return ""
+    return (
+        '<p class="report-mistake">Is the right answer, a verdict or the question itself '
+        f'wrong? <a href="{escape(report_address(link, question), quote=True)}">Report the '
+        "mistake on GitHub</a>. You need a GitHub account, and reports are public.</p>"
+    )
+
+
 def _answers(
     report: Report,
     replies: Sequence[Reply],
@@ -1923,11 +1958,14 @@ def _answers(
     *,
     from_file: bool,
     working: bool,
+    question: str = "",
+    report_link: str | None = None,
 ) -> str:
     """Return the right answer and the final answer of each model, behind a click.
 
     `answer` is the right answer in LaTeX and in plain form.  With `working`,
-    the reply of each model follows, as it was given.
+    the reply of each model follows, as it was given.  With `report_link`, a
+    line at the end leads to the form for reporting a mistake in `question`.
     """
     source = (
         "as the question file gives it"
@@ -1946,11 +1984,18 @@ def _answers(
         f'<p class="right">The right answer is {_math(*answer)}, {source}.</p>'
         '<table class="replies"><thead><tr><th scope="col">Model</th>'
         '<th scope="col">Its final answer</th><th scope="col">Verdict</th></tr></thead>'
-        f"<tbody>{rows}</tbody></table>{shown}</div></details>"
+        f"<tbody>{rows}</tbody></table>{shown}{_report_line(report_link, question)}"
+        "</div></details>"
     )
 
 
-def question_block(report: Report, question: DailyQuestion, *, ident: str = "today") -> str:
+def question_block(
+    report: Report,
+    question: DailyQuestion,
+    *,
+    ident: str = "today",
+    report_link: str | None = None,
+) -> str:
     """Return a question, a box to check an answer, and the answers behind a click."""
     return (
         f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
@@ -1963,6 +2008,8 @@ def question_block(report: Report, question: DailyQuestion, *, ident: str = "tod
             (question.answer_latex, question.answer),
             from_file=question.from_file,
             working=True,
+            question=question.id,
+            report_link=report_link,
         )
     )
 
@@ -1978,7 +2025,13 @@ def practice_anchor(key: str) -> str:
     return "-".join(key.split("/")[-2:])
 
 
-def practice_item(report: Report, question: PracticeQuestion, *, from_file: bool) -> str:
+def practice_item(
+    report: Report,
+    question: PracticeQuestion,
+    *,
+    from_file: bool,
+    report_link: str | None = None,
+) -> str:
     """Return one question of a practice page, hidden until its script shows it."""
     anchor = practice_anchor(question.id)
     words = TOPICS.get(question.template, "")
@@ -1996,6 +2049,8 @@ def practice_item(report: Report, question: PracticeQuestion, *, from_file: bool
             (question.answer_latex, question.answer),
             from_file=from_file,
             working=False,
+            question=question.id,
+            report_link=report_link,
         )
         + "</article>"
     )
@@ -2029,10 +2084,17 @@ def practice_count(daily: Daily | None, key: str) -> int:
     return sum(1 for found in daily.practice if found.subject == key) if daily is not None else 0
 
 
-def _today(report: Report, daily: Daily | None, *, linked: bool = False) -> str:
+def _today(
+    report: Report,
+    daily: Daily | None,
+    *,
+    linked: bool = False,
+    report_link: str | None = None,
+) -> str:
     """Return the question of the day: the question first, the answers behind a click.
 
     When linked, links lead to the question's own page and to the past questions.
+    With `report_link`, a line under the answers leads to the form for a mistake.
     """
     if daily is None or daily.question is None:
         return ""
@@ -2068,7 +2130,7 @@ def _today(report: Report, daily: Daily | None, *, linked: bool = False) -> str:
         '<h2 id="today-title">Question of the day</h2>'
         f'<p class="today-about">{long_date(question.day)}. '
         f"{escape(topic(report, question))}.</p>"
-        f"{question_block(report, question)}"
+        f"{question_block(report, question, report_link=report_link)}"
         f'<p class="today-turns">Each day has its own question, taken in turn from {turns}.</p>'
         f"{links}</section>"
     )
@@ -2325,11 +2387,13 @@ def render_page(
             f'{_cited(found)}<span class="cite-other"><a href="cite/">Other forms of citation, '
             "with BibTeX</a></span>"
         )
+    report_link = site.report_link if site is not None else None
     body = (
         f"{_banner(report)}{band(hero, menu=links)}<main>"
         f"{_card(report, subject_link=_subject_page_link if site is not None else None)}"
         f"{warnings if report.warnings else ''}"
-        f"{_today(report, daily, linked=site is not None)}{_news(report, daily, feed_link)}"
+        f"{_today(report, daily, linked=site is not None, report_link=report_link)}"
+        f"{_news(report, daily, feed_link)}"
         f"{_guidance(report, imported=imported, code_link=code_link)}"
         f"{_facts(report, imported=imported, log_links=log_links, author=author, cite=cite)}"
         f"{_suggestion(report)}"

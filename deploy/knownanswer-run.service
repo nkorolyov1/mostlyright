@@ -28,6 +28,8 @@ EnvironmentFile=-/etc/knownanswer/site.env
 # every question of the day, the past questions, and how to use, check and
 # cite the guide.  Once the code is public, add --code-link with its address,
 # and the page links it; a link to a private repository would lead nowhere.
+# Add then --report-link with the address of its form for mistakes
+# (README), and each question leads readers to it.
 # --every-day says on the page that new answers come every day: leave it out
 # when the timer is not enabled.  knownanswer-page.service has the same
 # options: change both together.

@@ -1,0 +1,41 @@
+# The form where readers of the guide report a mistake.  The pages link to it
+# when they are written with --report-link, and the link under the answers of
+# each question fills in the field `question` (REPORT_FIELD in
+# src/knownanswer/page.py).  The label `mistake` must exist in the repository.
+name: Report a mistake
+description: A question, a right answer or a verdict of the guide that looks wrong.
+title: "Mistake: "
+labels: ["mistake"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for checking the guide. Reports are public. Each one is read; a confirmed
+        mistake is corrected, and the correction is listed under "What changed" on the
+        method page of the guide.
+  - type: input
+    id: question
+    attributes:
+      label: Question
+      description: >-
+        The question, as the link from the guide filled it in, for example
+        pilot/algebra/determinant/017. Leave it empty for a mistake elsewhere in the guide.
+  - type: dropdown
+    id: what
+    attributes:
+      label: What looks wrong
+      options:
+        - The right answer
+        - The verdict on a model's answer
+        - The wording of the question
+        - The answer box
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: Your working or your reason. Formulas in LaTeX are welcome.
+    validations:
+      required: true
