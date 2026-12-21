@@ -176,6 +176,26 @@ so and links to the sample. The sample is made from simulated models and
 says so on every figure. After an update, `systemctl start knownanswer-sample`
 makes it again with the new program.
 
+The page itself is written again by the next session. To write it at once
+with the new program, while no session is running and without asking any
+model, run the command of the service with `--page-only`, as the service's
+own user, then copy the page:
+
+```bash
+systemd-run --wait --collect -p DynamicUser=yes -p User=knownanswer \
+    -p "StateDirectory=knownanswer knownanswer/home knownanswer/cache" \
+    -p WorkingDirectory=/var/lib/knownanswer \
+    -p Environment=HOME=/var/lib/knownanswer/home \
+    -p Environment=INSPECT_CACHE_DIR=/var/lib/knownanswer/cache \
+    /opt/knownanswer/venv/bin/knownanswer run --models /etc/knownanswer/models.toml \
+    --logs /var/lib/knownanswer/logs --state /var/lib/knownanswer/state \
+    --site /var/lib/knownanswer/site --sample-link sample/ --publish-logs \
+    --author "Your Name" --page-only
+/opt/knownanswer/publish.sh
+```
+
+Give it the options of the `ExecStart` line of `knownanswer-run.service`.
+
 To rehearse a run before a key exists, put a model whose identifier begins
 with `mockllm/` into a file of models of its own and give the command
 folders of its own for `--logs`, `--state` and `--site`. Such a model calls

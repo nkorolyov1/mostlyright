@@ -294,7 +294,7 @@ def test_the_command_writes_the_page(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert "<h2>No results yet</h2>" in page
     assert "Model A" in page
     assert "KNOWNANSWER_ABSENT_KEY" not in page
-    assert "KnownAnswer is made by A. Person." in page
+    assert "This guide is made by A. Person." in page
     assert '<a href="https://example.org/code">example.org/code</a>' in page
     assert "Some App: Free plan" in page
     assert "Checked on 21 December 2026" in page
@@ -313,6 +313,29 @@ def test_the_command_writes_the_page(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert published == sorted(path.name for path in (tmp_path / "logs").iterdir())
     assert all(f'href="logs/{name}"' in page for name in published)
     assert (site / "report.json").is_file()
+
+
+def test_the_page_can_be_written_again_without_asking_any_model(tmp_path: Path) -> None:
+    models = tmp_path / "models.toml"
+    models.write_text(LIMITED, encoding="utf-8")
+    logs, site, state = tmp_path / "logs", tmp_path / "site", tmp_path / "state"
+    arguments = ["run", "--models", str(models), "--logs", str(logs)]
+    arguments += ["--state", str(state), "--site", str(site)]
+    assert main([*arguments, "--page-only"]) == 0
+    assert not logs.exists()
+    assert not (state / "status.json").exists()
+    assert "<h2>No results yet</h2>" in (site / "index.html").read_text(encoding="utf-8")
+
+    assert main(arguments) == 0
+    asked = sorted(path.name for path in logs.iterdir())
+    after_session = (site / "index.html").read_text(encoding="utf-8")
+    (site / "index.html").unlink()
+    assert main([*arguments, "--page-only"]) == 0
+    # No model was asked, and the page is the one that the session wrote.
+    assert sorted(path.name for path in logs.iterdir()) == asked
+    assert (site / "index.html").read_text(encoding="utf-8") == after_session
+    with pytest.raises(SystemExit):
+        main([*arguments, "--page-only", "--dry-run"])
 
 
 def test_the_command_refuses_a_bad_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

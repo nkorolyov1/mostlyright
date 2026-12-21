@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
 from inspect_ai import eval as run_eval
+from inspect_ai.log import read_eval_log
 from inspect_ai.model import get_model
 
 from knownanswer import knownanswer
+from knownanswer.cli import write_report
 from knownanswer.edition import load_edition
-from knownanswer.page import long_date, render_page
+from knownanswer.page import HEADLINE, long_date, render_page, shown_share
 from knownanswer.report import Report, ReportError, collect, to_json, to_markdown
 from knownanswer.simulate import PROFILES, Behaviour, Profile, responder
 
@@ -114,10 +117,45 @@ def test_every_form_says_that_replies_are_by_ai_and_that_the_guide_is_independen
 def test_the_page_names_its_maker_and_links_its_code_only_when_asked(report: Report) -> None:
     page = render_page(report, author="A. Person", code_link="https://example.org/code/")
     assert (
-        "<h2>About</h2><p>KnownAnswer is made by A. Person. Its code, method and questions "
+        "<h2>About</h2><p>This guide is made by A. Person. Its code, method and questions "
         'are open: <a href="https://example.org/code/">example.org/code</a>.</p>'
     ) in page
     assert "<h2>About</h2>" not in render_page(report)
+
+
+def test_the_table_at_the_top_marks_the_leading_group_and_the_warning(report: Report) -> None:
+    page = render_page(report)
+    assert f"<h1>{HEADLINE}</h1>" in page
+    start = page.index('<table class="card"')
+    card = page[start : page.index("</table>", start)]
+    # Two complete runs in each subject: the leading group is marked, and the
+    # planted weakness is the only warning.
+    assert card.count('class="mark mark-warn"') == 1
+    assert card.count('class="mark mark-lead"') >= 2
+    weak = card.index("simulated-weak-integrals")
+    assert card.index('class="mark mark-warn"') > weak
+    assert "If you are a student" in page
+    assert "If you are a teacher" in page
+    assert "No maker of a model has paid for this guide or approved it." in page
+    # The table comes before the details.
+    assert page.index('<table class="card"') < page.index("<h2>Results by subject</h2>")
+
+
+def test_a_model_alone_in_a_subject_is_not_marked_as_leading(tmp_path: Path) -> None:
+    _run(PROFILES["steady"], "pilot", tmp_path, subjects="algebra")
+    alone = collect(tmp_path)
+    assert alone.leading_groups["algebra"] == ["mockllm/simulated-steady"]
+    page = render_page(alone)
+    assert 'class="mark mark-lead"' not in page
+
+
+def test_a_share_is_never_rounded_to_all_or_nothing() -> None:
+    assert shown_share(200, 200) == "100%"
+    assert shown_share(199, 200) == "99.5%"
+    assert shown_share(1999, 2000) == "99.9%"
+    assert shown_share(1, 2000) == "0.1%"
+    assert shown_share(0, 200) == "0%"
+    assert shown_share(0, 0) == "\u2013"
 
 
 def test_the_page_stands_alone_and_marks_simulated_data(report: Report) -> None:
@@ -178,7 +216,31 @@ def test_a_run_that_stops_early_gives_no_decision(tmp_path: Path) -> None:
     assert (result.scored, result.expected, result.complete) == (150, 200, False)
     assert result.warning is None
     assert partial.warnings == []
-    assert "150 of 200 questions" in render_page(partial)
+    page = render_page(partial)
+    assert "150 of 200 questions" in page
+    # The table at the top gives the share so far, and no mark before the run is complete.
+    assert "so far: 150 of 200 answered" in page
+    assert 'class="mark ' not in page
+
+
+def test_the_table_gives_no_share_before_the_minimum_of_answers(tmp_path: Path) -> None:
+    profile = PROFILES["steady"]
+    model = get_model(profile.model, custom_outputs=responder(profile, load_edition("pilot")))
+    run_eval(
+        knownanswer(edition="pilot", subjects="algebra"),
+        model=model,
+        log_dir=str(tmp_path),
+        display="none",
+        limit=40,
+    )
+    page = render_page(collect(tmp_path))
+    start = page.index('<table class="card"')
+    card = page[start : page.index("</table>", start)]
+    assert "Measuring" in card
+    assert "40 of 200 answered" in card
+    assert "%" not in card.split("<td", 1)[1].split("</td>", 1)[0]
+    assert "Not asked yet" in card
+    assert "No model has answered a question of this subject yet." in page
 
 
 def test_names_from_logs_are_escaped(tmp_path: Path) -> None:
@@ -192,3 +254,39 @@ def test_names_from_logs_are_escaped(tmp_path: Path) -> None:
 def test_an_empty_folder_is_an_error(tmp_path: Path) -> None:
     with pytest.raises(ReportError, match="no log of the task"):
         collect(tmp_path)
+
+
+def test_published_logs_leave_out_the_accounts_of_providers(tmp_path: Path) -> None:
+    logs = tmp_path / "logs"
+    _run(PROFILES["steady"], "pilot", logs, subjects="algebra")
+    (log,) = sorted(logs.glob("*.eval"))
+    out = tmp_path / "site"
+    assert write_report(logs, out, None, None, publish_logs=True) == 0
+    # A log that names no account is published byte for byte.
+    assert (out / "logs" / log.name).read_bytes() == log.read_bytes()
+
+    # An error message of a provider that names an account, written into one reply.
+    account = b"org_01abcdefghijklmnopqrstuvwx"
+    with zipfile.ZipFile(log) as old:
+        members = [(info.filename, old.read(info)) for info in old.infolist()]
+    marked = False
+    with zipfile.ZipFile(log, "w", zipfile.ZIP_DEFLATED) as new:
+        for name, data in members:
+            text = data
+            if not marked and name.startswith("samples/") and b"ANSWER:" in data:
+                text = data.replace(b"ANSWER:", b"Limit of " + account + b". ANSWER:", 1)
+                marked = True
+            new.writestr(name, text)
+    assert marked
+    assert write_report(logs, out, None, None, publish_logs=True) == 0
+    published = out / "logs" / log.name
+    with zipfile.ZipFile(published) as copy:
+        texts = [copy.read(info) for info in copy.infolist()]
+    assert not any(account in text for text in texts)
+    assert any(b"Limit of [account id removed]. ANSWER:" in text for text in texts)
+    # The copy is still a log that Inspect reads, with every sample.
+    assert len(read_eval_log(str(published)).samples or []) == len(
+        read_eval_log(str(log)).samples or []
+    )
+    page = (out / "index.html").read_text(encoding="utf-8")
+    assert "account identifiers that providers write into their error messages" in page

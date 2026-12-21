@@ -22,8 +22,9 @@ Environment=NO_COLOR=1
 EnvironmentFile=-/etc/knownanswer/keys.env
 EnvironmentFile=-/etc/knownanswer/site.env
 
-# The page names who makes the guide and links its code: for a guide of your
-# own, put your name and your address in the last two options.
+# The page names who makes the guide: for a guide of your own, put your name in
+# the last option.  Once the code is public, add --code-link with its address,
+# and the page links it; a link to a private repository would lead nowhere.
 ExecStart=/opt/knownanswer/venv/bin/knownanswer run \
     --models /etc/knownanswer/models.toml \
     --logs /var/lib/knownanswer/logs \
@@ -31,8 +32,7 @@ ExecStart=/opt/knownanswer/venv/bin/knownanswer run \
     --site /var/lib/knownanswer/site \
     --sample-link sample/ \
     --publish-logs \
-    --author "Mykola Korolov" \
-    --code-link https://github.com/nkorolyov1/knownanswer
+    --author "Mykola Korolov"
 
 # Copy the page to the folder that the web server shows.  Only this step runs
 # as root; it copies files and reads none of them.

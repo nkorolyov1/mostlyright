@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import sys
+import zipfile
 from collections.abc import Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
@@ -96,6 +98,44 @@ def _verify_edition(args: argparse.Namespace) -> int:
     return 1
 
 
+#: An account of a provider, as some providers name it in their error messages:
+#: ``org_`` or ``org-`` and 20 or more letters and digits, as in a rate-limit
+#: message that names the organisation whose limit was reached.
+_ACCOUNT_ID = re.compile(rb"\borg[_-][0-9A-Za-z]{20,}")
+#: What the published copy of a log holds in place of an account.
+ACCOUNT_ID_REMOVED = b"[account id removed]"
+
+
+def _copy_log(source: Path, target: Path) -> None:
+    """Copy a log for publication, without the accounts that it names.
+
+    A log of Inspect is a zip file of JSON documents.  A log that names no
+    account is copied byte for byte; in one that does, every document is copied
+    with each account replaced by a text that keeps the JSON valid.
+    """
+    if zipfile.is_zipfile(source):
+        with zipfile.ZipFile(source) as log:
+            members = [(info, log.read(info)) for info in log.infolist()]
+    else:
+        members = [(None, source.read_bytes())]
+    if not any(_ACCOUNT_ID.search(data) for _, data in members):
+        shutil.copy2(source, target)
+        return
+    partial = target.with_name(f"{target.name}.partial")
+    if members[0][0] is None:
+        partial.write_bytes(_ACCOUNT_ID.sub(ACCOUNT_ID_REMOVED, members[0][1]))
+    else:
+        with zipfile.ZipFile(partial, "w") as copy:
+            for info, data in members:
+                assert info is not None
+                fresh = zipfile.ZipInfo(info.filename, date_time=info.date_time)
+                fresh.compress_type = info.compress_type
+                fresh.external_attr = info.external_attr
+                copy.writestr(fresh, _ACCOUNT_ID.sub(ACCOUNT_ID_REMOVED, data))
+    shutil.copystat(source, partial)
+    partial.replace(target)
+
+
 def _publish_logs(log_dir: Path, out: Path, names: set[str]) -> None:
     """Copy the logs that a report uses into its folder, and remove the others from it."""
     target = out / "logs"
@@ -105,7 +145,7 @@ def _publish_logs(log_dir: Path, out: Path, names: set[str]) -> None:
             old.unlink()
     for source in log_dir.rglob("*"):
         if source.is_file() and source.name in names:
-            shutil.copy2(source, target / source.name)
+            _copy_log(source, target / source.name)
 
 
 def _web_address(text: str) -> str:
@@ -130,7 +170,8 @@ def write_report(
     """Build the report from a folder of logs and write its three files.
 
     With publish_logs, the logs that the report uses are copied to a folder
-    `logs` beside the page, and the page links to them.  With author and
+    `logs` beside the page, without the accounts of providers that their error
+    messages may name, and the page links to them.  With author and
     code_link, the page names who makes the guide and links its code.
     """
     from .page import render_page
@@ -200,7 +241,12 @@ def _report(args: argparse.Namespace) -> int:
 
 
 def _run(args: argparse.Namespace) -> int:
-    """Hold one session of a run, then write the page when a folder for it is given."""
+    """Hold one session of a run, then write the page when a folder for it is given.
+
+    With --page-only no model is asked: the page is written from the logs as
+    they are, as a session that asks nothing would write it, for example after
+    an update of the program.
+    """
     from .edition import load_edition
     from .page import render_waiting_page
     from .registry import RegistryError, load_registry
@@ -212,7 +258,13 @@ def _run(args: argparse.Namespace) -> int:
     except RegistryError as problem:
         print(f"The file of models cannot be used: {problem}", file=sys.stderr)
         return 2
-    statuses = run_once(registry, args.logs, args.state, dry_run=args.dry_run, display=args.display)
+    statuses = run_once(
+        registry,
+        args.logs,
+        args.state,
+        dry_run=args.dry_run or args.page_only,
+        display=args.display,
+    )
     for status in statuses:
         note = f"; {status.note}" if status.note else ""
         asked = f", {status.asked} asked now" if status.asked else ""
@@ -229,7 +281,8 @@ def _run(args: argparse.Namespace) -> int:
         )
     if args.dry_run:
         return 0
-    write_status(statuses, args.state / "status.json")
+    if not args.page_only:
+        write_status(statuses, args.state / "status.json")
     if args.site is None:
         return 0
     edition = load_edition(registry.edition)
@@ -406,7 +459,15 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--code-link", type=_web_address, help="address of the guide's code, linked on the page"
     )
-    run.add_argument("--dry-run", action="store_true", help="say what would be done; call nothing")
+    asking = run.add_mutually_exclusive_group()
+    asking.add_argument(
+        "--dry-run", action="store_true", help="say what would be done; call nothing"
+    )
+    asking.add_argument(
+        "--page-only",
+        action="store_true",
+        help="ask nothing; write the page from the logs as they are (needs --site)",
+    )
     run.add_argument("--display", default="none", choices=("none", "plain", "log", "rich"))
     run.set_defaults(run=_run)
 

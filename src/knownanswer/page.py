@@ -7,9 +7,15 @@ that comes from a log (a model name, a file name) is escaped before it is
 written, and the small script that shows details on hover writes them with
 ``textContent``.
 
+The page opens with a table that a reader can take in at a glance: the share
+of right answers of each model in each subject, and two marks, the leading
+group and the warning, which are given only on complete runs.  The details
+follow below it.
+
 Colours follow one rule for the whole page: blue marks wrong answers, orange
 declined answers, green-blue unreadable replies, and correct answers are the
-plain track that remains.  Red appears only on the warning sign.
+plain track that remains.  Red appears only with the warning sign and green
+only with the sign of the leading group, each beside its word.
 """
 
 from __future__ import annotations
@@ -81,38 +87,57 @@ _WARNING_ICON = (
     "</svg>"
 )
 
+_LEAD_ICON = (
+    '<svg class="tick" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">'
+    '<circle class="tick-body" cx="8" cy="8" r="7.3"/>'
+    '<path class="tick-mark" d="M4.7 8.4 7 10.7l4.3-5"/></svg>'
+)
+
 _STYLE = """
 *,*::before,*::after{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 .guide{
   color-scheme:light;
-  --surface:#ffffff;--ink:#191919;--ink-2:#666666;--hairline:#e7e7e7;--axis:#c2c2c2;
-  --wrong:#257de0;--declined:#f47230;--unreadable:#00b894;--track:#e7e7e7;
-  --critical:#dc3c3d;--notice:#fbb315;--notice-ink:#0b0b0b;--wash:rgba(11,11,11,.04);
+  --surface:#ffffff;--ink:#1b2540;--ink-2:#586176;--hairline:#e1e5ed;--axis:#b7bfcc;
+  --rule:#1b2540;--grid:#e1e8f3;--band:#f6f8fc;
+  --wrong:#257de0;--declined:#f47230;--unreadable:#00b894;--track:#d8dde6;
+  --critical:#dc3c3d;--critical-ink:#a3211f;--critical-wash:#fdeeed;
+  --good:#1e7a40;--good-wash:#e8f4ec;
+  --notice:#fbb315;--notice-ink:#0b0b0b;--wash:rgba(27,37,64,.04);
   --serif:Charter,"Bitstream Charter","Sitka Text",Cambria,"Noto Serif","DejaVu Serif",serif;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;
 }
 @media (prefers-color-scheme:dark){
   :root:where(:not([data-theme="light"])) .guide{
     color-scheme:dark;
-    --surface:#191919;--ink:#efefef;--ink-2:#9c9c9c;--hairline:#303030;--axis:#474747;
-    --wrong:#338ced;--declined:#e76624;--unreadable:#00a888;--track:#383838;
-    --critical:#dc3c3d;--wash:rgba(255,255,255,.05);
+    --surface:#151a24;--ink:#e8ecf4;--ink-2:#9ba4b6;--hairline:#283041;--axis:#4b5569;
+    --rule:#cdd5e3;--grid:#212839;--band:#181e2a;
+    --wrong:#338ced;--declined:#e76624;--unreadable:#00a888;--track:#3a4356;
+    --critical:#e5484d;--critical-ink:#ff9d96;--critical-wash:rgba(229,72,77,.15);
+    --good:#58c886;--good-wash:rgba(88,200,134,.13);--wash:rgba(255,255,255,.05);
   }
 }
 :root[data-theme="dark"] .guide{
   color-scheme:dark;
-  --surface:#191919;--ink:#efefef;--ink-2:#9c9c9c;--hairline:#303030;--axis:#474747;
-  --wrong:#338ced;--declined:#e76624;--unreadable:#00a888;--track:#383838;
-  --critical:#dc3c3d;--wash:rgba(255,255,255,.05);
+  --surface:#151a24;--ink:#e8ecf4;--ink-2:#9ba4b6;--hairline:#283041;--axis:#4b5569;
+  --rule:#cdd5e3;--grid:#212839;--band:#181e2a;
+  --wrong:#338ced;--declined:#e76624;--unreadable:#00a888;--track:#3a4356;
+  --critical:#e5484d;--critical-ink:#ff9d96;--critical-wash:rgba(229,72,77,.15);
+  --good:#58c886;--good-wash:rgba(88,200,134,.13);--wash:rgba(255,255,255,.05);
 }
 body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.6 var(--serif)}
-.guide main{max-width:62rem;margin:0 auto;padding:0 1.25rem 6rem}
+.wrap,.guide main{max-width:72rem;margin:0 auto;padding:0 1.25rem}
+.guide main{padding-bottom:6rem}
 .guide p,.guide li,.guide dd{max-width:40rem}
-.guide h1{font:700 clamp(2.25rem,6vw,3.5rem)/1.05 var(--serif);letter-spacing:-.015em;
-  margin:4.5rem 0 1.25rem;max-width:16ch}
-.guide .lead{font-size:1.3125rem;line-height:1.45;max-width:36rem;margin:0 0 1rem}
-.guide .meta{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:0}
+.band{background-color:var(--band);border-bottom:2px solid var(--rule);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),
+    linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:1.5rem 1.5rem}
+.band .wrap{padding-top:3.75rem;padding-bottom:2.25rem}
+.guide h1{font:700 clamp(2.125rem,5.5vw,3.25rem)/1.08 var(--serif);letter-spacing:-.015em;
+  margin:0 0 1rem;max-width:22ch}
+.guide .lead{font-size:1.3125rem;line-height:1.45;max-width:38rem;margin:0 0 1rem}
+.guide .meta{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:0;max-width:46rem}
 .guide h2{font:700 1.75rem/1.2 var(--serif);letter-spacing:-.01em;margin:4.5rem 0 .75rem}
 .guide h3{font:700 1.3125rem/1.25 var(--serif);margin:3.25rem 0 .5rem}
 .guide a{color:inherit}
@@ -121,7 +146,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 .simulated{background:var(--notice);color:var(--notice-ink);font:600 .9375rem/1.45 var(--sans)}
-.simulated div{max-width:62rem;margin:0 auto;padding:.75rem 1.25rem}
+.simulated div{max-width:72rem;margin:0 auto;padding:.75rem 1.25rem}
 .simulated .sign-body{fill:var(--notice-ink)}
 .simulated .sign-mark{stroke:var(--notice)}
 .simulated .sign-dot{fill:var(--notice)}
@@ -148,14 +173,14 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
   vertical-align:baseline;white-space:nowrap}
 .guide thead th{font-weight:600;border-bottom:1px solid var(--axis);vertical-align:bottom;
   white-space:normal}
-.guide tbody th{font-weight:500;white-space:normal;min-width:14rem;overflow-wrap:anywhere}
+.guide tbody th{font-weight:500;white-space:normal;min-width:11rem;overflow-wrap:anywhere}
 .guide .wide tbody th{min-width:11rem}
 .key{white-space:nowrap}
 .guide th:first-child,.guide td:first-child{padding-left:0}
 .guide td.num,.guide th.num{text-align:right}
 .guide td.quiet{color:var(--ink-2)}
 .guide tbody tr:hover{background:var(--wash)}
-.wide thead th.num{max-width:9rem;overflow-wrap:anywhere}
+.wide thead th.num{max-width:9rem;overflow-wrap:normal}
 .guide td.file{white-space:normal;min-width:13rem;overflow-wrap:anywhere}
 .guide td.text{white-space:normal;min-width:14rem;max-width:26rem}
 .guide td.file ul{list-style:none;margin:.375rem 0 0;padding:0}
@@ -201,11 +226,53 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .plot-axis span:first-child{transform:none}
 .plot-axis span:last-child{transform:translateX(-100%)}
 
-.groups{margin:1rem 0 0;display:grid;grid-template-columns:minmax(9rem,14rem) 1fr;
-  font:.875rem/1.45 var(--sans);max-width:52rem}
-.groups dt,.groups dd{margin:0;padding:.5rem 0;border-bottom:1px solid var(--hairline);
-  max-width:none}
-.groups dt{font-weight:600;padding-right:1rem}
+.guide h2.card-head{margin:3rem 0 .25rem;font-size:1.5rem}
+.card-scroll{overflow-x:auto;margin:1rem 0 0}
+.guide .card{width:100%;border-top:2px solid var(--rule);border-bottom:2px solid var(--rule)}
+.guide .card thead th{font:600 .8125rem/1.3 var(--sans);vertical-align:bottom;
+  padding:.75rem .75rem .6rem;border-bottom:1px solid var(--rule);min-width:6.75rem}
+.guide .card thead th:first-child{padding-left:0;min-width:9.5rem}
+.guide .card th.all,.guide .card td.all{border-left:2px solid var(--rule)}
+.guide .card tbody th{font:600 1rem/1.3 var(--sans);vertical-align:top;
+  padding:.85rem 1rem .85rem 0;min-width:9.5rem;max-width:13rem;overflow-wrap:normal}
+.guide .card td{vertical-align:top;white-space:normal;padding:.75rem;
+  border-left:1px solid var(--hairline)}
+.guide .card tbody tr:last-child th,.guide .card tbody tr:last-child td{border-bottom:0}
+.guide .card td.is-lead{background:var(--good-wash)}
+.guide .card td.is-warn{background:var(--critical-wash)}
+.score{display:block;font:700 1.625rem/1.1 var(--sans);letter-spacing:-.01em;
+  font-variant-numeric:tabular-nums}
+.cell-note{display:block;margin-top:.3rem;font:.75rem/1.35 var(--sans);color:var(--ink-2)}
+.cell-state{display:block;font:600 .875rem/1.3 var(--sans);color:var(--ink-2)}
+.idle .cell-state{font-weight:400}
+.bar{display:block;height:4px;margin-top:.5rem;border-radius:2px;background:var(--track);
+  overflow:hidden;max-width:7rem}
+.bar i{display:block;height:100%;background:var(--ink-2)}
+.mark{display:flex;align-items:center;gap:.3rem;margin-top:.5rem;font:600 .75rem/1.2 var(--sans)}
+.mark .sign{margin:0}
+.mark-lead{color:var(--good)}
+.mark-warn{color:var(--critical-ink)}
+.tick{vertical-align:-2px;flex:none}
+.tick-body{fill:var(--good)}
+.tick-mark{stroke:var(--surface);stroke-width:1.8;fill:none;stroke-linecap:round;
+  stroke-linejoin:round}
+.legend{list-style:none;padding:0;margin:1rem 0 0;font:.8125rem/1.5 var(--sans);
+  color:var(--ink-2);max-width:52rem}
+.legend li{display:grid;grid-template-columns:1.375rem 1fr;margin:.375rem 0;max-width:none}
+.legend .sign,.legend .tick{margin:.2rem 0 0}
+
+.guidance{display:grid;grid-template-columns:repeat(auto-fit,minmax(18rem,1fr));
+  gap:1.5rem 3rem;margin:3.5rem 0 0}
+.guidance section{border-top:2px solid var(--rule);padding-top:.875rem}
+.guide .guidance h2{font:700 1.25rem/1.3 var(--serif);margin:0 0 .5rem}
+.guidance p{margin:0 0 .75rem}
+.facts{margin:3.5rem 0 0}
+.facts dl{display:grid;grid-template-columns:minmax(7.5rem,10rem) minmax(0,40rem);margin:.75rem 0 0}
+.facts dt{font:600 .9375rem/1.6 var(--sans);padding:.55rem 1rem .55rem 0;
+  border-top:1px solid var(--hairline)}
+.facts dd{margin:0;padding:.55rem 0;border-top:1px solid var(--hairline)}
+.details{margin-top:5rem;border-top:2px solid var(--rule)}
+.guide .details>h2:first-child{margin-top:1.75rem}
 
 #tip{position:fixed;left:0;top:0;z-index:10;pointer-events:none;visibility:hidden;
   background:var(--ink);color:var(--surface);font:.8125rem/1.4 var(--sans);
@@ -214,10 +281,28 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 #tip strong{display:block;font-size:.9375rem;font-weight:600}
 #tip span{display:block;opacity:.82}
 @media (max-width:40rem){
-  .guide h1{margin-top:3rem}
-  .groups{grid-template-columns:1fr}
-  .groups dt{border-bottom:0;padding-bottom:0}
-  .groups dd{padding-top:.125rem}
+  .band .wrap{padding-top:2.5rem;padding-bottom:1.75rem}
+  .guide .lead{font-size:1.1875rem}
+  .card-scroll{overflow:visible}
+  .guide .card thead{position:absolute;width:1px;height:1px;overflow:hidden;
+    clip-path:inset(50%);white-space:nowrap}
+  .guide .card,.guide .card tbody,.guide .card tr,.guide .card th,.guide .card td{display:block}
+  .guide .card{border-bottom:0}
+  .guide .card tbody tr{padding:.875rem 0 .5rem;border-bottom:2px solid var(--rule)}
+  .guide .card tbody tr:hover{background:none}
+  .guide .card tbody th{max-width:none;min-width:0;padding:0 0 .5rem;border:0}
+  .guide .card td,.guide .card td.all{display:grid;
+    grid-template-columns:minmax(0,9rem) minmax(0,1fr);column-gap:.75rem;border:0;
+    border-top:1px solid var(--hairline);padding:.55rem .5rem;min-width:0}
+  .guide .card td::before{content:attr(data-label);grid-row:1 / span 6;
+    font:.8125rem/1.35 var(--sans);color:var(--ink-2)}
+  .guide .card td>*{grid-column:2}
+  .score{font-size:1.3125rem}
+  .bar{max-width:none}
+  .guide .card td.idle{display:none}
+  .facts dl{grid-template-columns:1fr}
+  .facts dt{padding-bottom:0}
+  .facts dd{border-top:0;padding-top:.125rem}
   .guide .models thead{position:absolute;width:1px;height:1px;overflow:hidden;
     clip-path:inset(50%);white-space:nowrap}
   .guide .models,.guide .models tbody,.guide .models tr,.guide .models th,
@@ -335,7 +420,20 @@ def _banner(report: Report) -> str:
     )
 
 
-def _intro(report: Report) -> str:
+#: The question that the page answers; it is the same before and after the first results.
+HEADLINE = "Which AI model gets course questions right?"
+
+
+def _plural(count: int, word: str) -> str:
+    return f"{count:,} {word}" if count == 1 else f"{count:,} {word}s"
+
+
+def _band(inner: str) -> str:
+    """Return the top of the page, on the squared paper of an exercise book."""
+    return f'<header class="band"><div class="wrap">{inner}</div></header>'
+
+
+def _hero(report: Report) -> str:
     counts = sorted({subject["questions"] for subject in report.subjects})
     per_subject = (
         f"{counts[0]} questions per subject"
@@ -352,11 +450,14 @@ def _intro(report: Report) -> str:
         if report.condition.decline_option
         else "Models were not offered the option to answer UNKNOWN."
     )
+    models = len(report.models)
+    who = "One AI model is" if models == 1 else f"{models:,} AI models are"
+    total = sum(int(subject["questions"]) for subject in report.subjects)
     return (
-        "<h1>Accuracy guide by subject</h1>"
-        '<p class="lead">How often each AI model answered course questions correctly, wrongly '
-        "or not at all, measured subject by subject. Every answer was checked by computation, "
-        "not by another model.</p>"
+        f"<h1>{HEADLINE}</h1>"
+        f'<p class="lead">{who} given the same {_plural(total, "course question")} in '
+        f"{_plural(len(report.subjects), 'subject')}. Every answer is checked by computation, "
+        "not by another AI model. The table below shows how often each one was right.</p>"
         f'<p class="meta">Edition {escape(report.condition.edition)}{source}, {per_subject}. '
         f"Latest run {long_date(report.latest_run)}. Method version "
         f"{escape(report.method_version)}. {option}</p>"
@@ -398,66 +499,209 @@ def _warnings(report: Report, names: dict[str, str]) -> str:
     return "".join(parts)
 
 
-def _overview_cell(result: SubjectResult | None) -> tuple[str, bool]:
-    if result is None:
-        return '<td class="num quiet">\u2013</td>', False
-    value = percent(result.incorrect.share)
-    if not result.complete:
-        return f'<td class="num quiet">{value}*</td>', True
-    if result.warning and result.warning.warned:
+def shown_share(count: int, total: int) -> str:
+    """Return a count out of a total as a percentage for the table at the top.
+
+    One decimal, as elsewhere on the page, but a share is never rounded up to
+    100% or down to 0%: 199 right answers of 200 show as 99.5%, and 1999 of
+    2000 as 99.9%, not 100.0%.
+    """
+    if total <= 0:
+        return "\u2013"
+    if count == total:
+        return "100%"
+    if count == 0:
+        return "0%"
+    return f"{min(max(100 * count / total, 0.1), 99.9):.1f}%"
+
+
+def _card_cell(
+    result: SubjectResult | None,
+    label: str,
+    minimum: int,
+    *,
+    compared: bool = False,
+    extra: str = "",
+) -> str:
+    """Return one box of the table: the share of right answers, what is left, and the marks.
+
+    No share is shown before ``minimum`` answers, the number below which the
+    guide makes no decision; the marks need a complete run, as the rules do.
+    The leading group is marked only when ``compared``: when at least two
+    models have finished the subject.  A model alone in it leads by default,
+    and a reader would take the mark for a win over the models still running.
+    """
+    data = f' data-label="{escape(label, quote=True)}"'
+    if result is None or result.scored == 0:
+        return f'<td class="idle{extra}"{data}><span class="cell-state">Not asked yet</span></td>'
+    answered = f"{result.scored:,} of {result.expected:,} answered"
+    done = min(1.0, result.scored / max(result.expected, 1))
+    bar = f'<span class="bar"><i style="width:{100 * done:.1f}%"></i></span>'
+    if result.scored < minimum:
         return (
-            f'<td class="num">{_WARNING_ICON}<span class="vh">Warning: </span>{value}</td>',
-            False,
+            f'<td class="measuring{extra}"{data}><span class="cell-state">Measuring</span>'
+            f'<span class="cell-note">{answered}</span>{bar}</td>'
         )
-    return f'<td class="num">{value}</td>', False
-
-
-def _overview(report: Report) -> str:
-    head = "".join(
-        f'<th class="num" scope="col">{escape(subject["name"])}</th>' for subject in report.subjects
-    )
-    rows = []
-    partial = False
-    ordered = sorted(report.models, key=lambda m: (m.overall.incorrect.share, m.model))
-    for model in ordered:
-        cells = []
-        for subject in report.subjects:
-            cell, starred = _overview_cell(model.subjects.get(subject["key"]))
-            cells.append(cell)
-            partial = partial or starred
-        rows.append(
-            f'<tr><th scope="row">{_name(model, report)}</th>{"".join(cells)}'
-            f'<td class="num">{percent(model.overall.incorrect.share)}</td></tr>'
-        )
-    note = " * The run does not cover every question of the subject." if partial else ""
+    total = result.correct.total
+    notes = [f"{shown_share(result.incorrect.count, total)} wrong"]
+    other = result.declined.count + result.invalid.count
+    if other:
+        notes.append(f"{shown_share(other, total)} declined or unreadable")
+    classes, marks = [], []
+    if result.complete:
+        if compared and result.leading is not None and result.leading.leading:
+            classes.append("is-lead")
+            marks.append(f'<span class="mark mark-lead">{_LEAD_ICON}Leading group</span>')
+        if result.warning is not None and result.warning.warned:
+            classes.append("is-warn")
+            marks.append(f'<span class="mark mark-warn">{_WARNING_ICON}Warning</span>')
+        if not result.measured:
+            notes.append("too many unreadable replies for a decision")
+    else:
+        notes.append(f"so far: {answered}")
+    css = " ".join(classes) + extra
+    shown = "".join(f'<span class="cell-note">{escape(note)}</span>' for note in notes)
     return (
-        "<h2>Wrong answers by subject</h2>"
-        "<p>The share of questions that each model answered wrongly. A declined answer or an "
-        "unreadable reply does not count as wrong.</p>"
-        '<div class="scroll"><table class="wide">'
-        f"<caption>Share of wrong answers. The sign marks a warning.{note}</caption>"
+        f'<td class="{css.strip()}"{data}><span class="score">'
+        f'{shown_share(result.correct.count, total)}<span class="vh"> right</span></span>'
+        f"{shown}{'' if result.complete else bar}{''.join(marks)}</td>"
+    )
+
+
+def _card_order(report: Report) -> list[ModelResult]:
+    """Return the models: finished runs first, most right answers first, then the rest by name.
+
+    A run that is not finished is not ranked: its share can change.
+    """
+
+    def key(model: ModelResult) -> tuple[int, float, str]:
+        name = shown_name(report, model.model).lower()
+        if model.overall.complete:
+            return (0, -model.overall.correct.share, name)
+        return (1, 0.0, name)
+
+    return sorted(report.models, key=key)
+
+
+def _card(report: Report) -> str:
+    """Return the table at the top: one row per model, one box per subject."""
+    minimum = int(report.rules["minimum_questions"])
+    head = "".join(f'<th scope="col">{escape(subject["name"])}</th>' for subject in report.subjects)
+    finished = {
+        subject["key"]: sum(
+            1
+            for model in report.models
+            if (found := model.subjects.get(subject["key"])) is not None
+            and found.complete
+            and found.measured
+        )
+        for subject in report.subjects
+    }
+    rows = []
+    for model in _card_order(report):
+        cells = "".join(
+            _card_cell(
+                model.subjects.get(subject["key"]),
+                subject["name"],
+                minimum,
+                compared=finished[subject["key"]] >= 2,
+            )
+            for subject in report.subjects
+        )
+        overall = _card_cell(model.overall, "All subjects", minimum, extra=" all")
+        rows.append(f'<tr><th scope="row">{_name(model, report)}</th>{cells}{overall}</tr>')
+    threshold = percent(report.rules["warning_threshold"], 0)
+    legend = (
+        '<ul class="legend" id="card-legend">'
+        "<li><span></span><span>The large figure is the share of questions that the model "
+        "answered correctly; below it, the share that it answered wrongly.</span></li>"
+        f"<li>{_LEAD_ICON}<span>Leading group: right as often as the best model in the "
+        "subject, as far as an exact paired test on the same questions can tell. It is "
+        "marked once at least two models have answered every question of the subject."
+        "</span></li>"
+        f"<li>{_WARNING_ICON}<span>Warning: a test fixed before the run shows that more than "
+        f"{threshold} of the model\u2019s answers in the subject were wrong.</span></li>"
+        f"<li><span></span><span>Measuring: fewer than {minimum} answers so far, too few for "
+        "a figure. Both marks are given only when a model has answered every question of a "
+        "subject.</span></li></ul>"
+    )
+    return (
+        '<h2 class="card-head">Right answers by subject</h2>'
+        '<div class="card-scroll"><table class="card" aria-describedby="card-legend">'
         f'<thead><tr><th scope="col">Model</th>{head}'
-        '<th class="num" scope="col">All subjects</th></tr></thead>'
-        f"<tbody>{''.join(rows)}</tbody></table></div>"
+        '<th class="all" scope="col">All subjects</th></tr></thead>'
+        f"<tbody>{''.join(rows)}</tbody></table></div>{legend}"
     )
 
 
-def _leading(report: Report) -> str:
-    rows = []
-    for subject in report.subjects:
-        group = report.leading_groups.get(subject["key"])
-        text = (
-            ", ".join(escape(shown_name(report, name)) for name in group)
-            if group
-            else "Not decided: too few questions, or no complete run."
-        )
-        rows.append(f"<dt>{escape(subject['name'])}</dt><dd>{text}</dd>")
+def _guidance(report: Report, *, imported: bool, code_link: str | None) -> str:
+    """Return what a student and a teacher can do with the table."""
+    threshold = percent(report.rules["warning_threshold"], 0)
+    source = (
+        "come from a file of questions written by the maker of this edition"
+        if imported
+        else "are made afresh for each edition"
+    )
+    own = (
+        "<p>The program behind this guide can ask the same models your own exercises: it "
+        "reads a file of questions with their answers and checks every reply in the same "
+        "way.</p>"
+        if code_link
+        else ""
+    )
     return (
-        "<h2>Leading group by subject</h2>"
-        "<p>The leading group holds the model with the most correct answers and every model "
-        "that an exact paired test cannot tell apart from it on the same questions.</p>"
-        f'<dl class="groups">{"".join(rows)}</dl>'
+        '<div class="guidance"><section><h2>If you are a student</h2>'
+        "<p>Find your subject in the table. A model in the leading group was right as often "
+        f"as the best one there. Where a model has a warning, more than {threshold} of its "
+        "answers in that subject were wrong: check what it tells you against your course or "
+        "a second source.</p>"
+        "<p>A model that does well in one subject can do worse in another, and the chat app "
+        "of a model may answer differently from the model measured here.</p></section>"
+        "<section><h2>If you are a teacher</h2>"
+        f"<p>The questions are exercises with one exact answer. They {source}, and every "
+        "answer is checked by computation. The table shows, subject by subject, which models "
+        "were right most often and which ones were wrong often enough to need checking.</p>"
+        f"{own}</section></div>"
     )
+
+
+def _facts(report: Report, *, imported: bool, log_links: str | None, author: str | None) -> str:
+    """Return the few facts that say what the guide is, for anyone who judges it."""
+    total = sum(int(subject["questions"]) for subject in report.subjects)
+    asked = f"{_plural(total, 'question')} in {_plural(len(report.subjects), 'subject')}"
+    if imported:
+        questions = f"{asked}, from a file of questions written by the maker of this edition."
+        check = (
+            "Every answer of the file was read back by the checker before use. A model\u2019s "
+            "final answer is compared with it by exact computation; no AI model takes part in "
+            "the check."
+        )
+    else:
+        questions = f"{asked}, made from templates with new numbers for each edition."
+        check = (
+            "Every reference answer is computed in two independent ways. A model\u2019s final "
+            "answer is compared with it by exact computation; no AI model takes part in the "
+            "check."
+        )
+    answers = sum(model.overall.scored for model in report.models)
+    items = [
+        ("The questions", questions),
+        ("The check", check),
+        (
+            "So far",
+            f"{_plural(len(report.models), 'model')}, {_plural(answers, 'answer')} checked.",
+        ),
+    ]
+    if log_links is not None:
+        items.append((
+            "Open",
+            "Every question, reply and verdict is published in the logs listed under Runs.",
+        ))
+    items.append(("Independent", "No maker of a model has paid for this guide or approved it."))
+    if author:
+        items.append(("Made by", f"{author}."))
+    rows = "".join(f"<dt>{escape(term)}</dt><dd>{escape(text)}</dd>" for term, text in items)
+    return f'<section class="facts"><h2>How it works</h2><dl>{rows}</dl></section>'
 
 
 def _maybe(share: Share | None) -> str:
@@ -675,6 +919,11 @@ def _key(css: str, label: str) -> str:
 
 def _subject(report: Report, key: str, name: str, top: float) -> str:
     present = [model for model in report.models if key in model.subjects]
+    if not present:
+        return (
+            f'<h3 id="{escape(key)}">{escape(name)}</h3>'
+            "<p>No model has answered a question of this subject yet.</p>"
+        )
     ordered = sorted(present, key=lambda m: (m.subjects[key].incorrect.share, m.model))
     complete = [model for model in ordered if model.subjects[key].complete]
     plot = _plot(report, key, name, complete, top) if complete else ""
@@ -744,6 +993,13 @@ def _log_files(model: ModelResult | SuggestionResult, log_links: str | None) -> 
     return f"<details><summary>{len(names)} log files</summary><ul>{items}</ul></details>"
 
 
+#: What the published copies of the logs leave out (see cli._copy_log).
+_PUBLISHED_NOTE = (
+    "In the copies published here, the account identifiers that providers write into "
+    "their error messages are left out; nothing else is changed. "
+)
+
+
 def _runs(report: Report, log_links: str | None) -> str:
     rows = "".join(
         f'<tr><th scope="row">{_name(model, report)}</th>'
@@ -786,7 +1042,7 @@ def _runs(report: Report, log_links: str | None) -> str:
         "<p>One run per model. A run that was made in several parts, for example because "
         "a provider limits the requests of a day, is joined from its logs, and every question "
         "counts once. The logs hold each question, each reply and each verdict. "
-        f"{escape(REPLIES_NOTE)}</p>"
+        f"{_PUBLISHED_NOTE if log_links is not None else ''}{escape(REPLIES_NOTE)}</p>"
         '<div class="scroll"><table><thead><tr><th scope="col">Model</th>'
         '<th scope="col">Run</th><th scope="col">Settings</th>'
         '<th class="num" scope="col">Replies scored</th>'
@@ -846,7 +1102,7 @@ def _method(
     )
     origin = (
         "<li>The questions and their answers come from a question file written by the "
-        "maker of this edition; KnownAnswer did not generate them. Before use, every answer "
+        "maker of this edition; this guide did not generate them. Before use, every answer "
         "was read back by the answer checker, and an antiderivative was used only when its "
         "derivative equals the integrand. The other answers were not computed a second "
         "time.</li>"
@@ -890,7 +1146,7 @@ def _about(author: str | None, code_link: str | None) -> str:
     """Return who makes the guide and where its code is, when they are given."""
     sentences = []
     if author:
-        sentences.append(f"KnownAnswer is made by {escape(author)}.")
+        sentences.append(f"This guide is made by {escape(author)}.")
     if code_link:
         shown = code_link.split("://", 1)[-1].rstrip("/")
         sentences.append(
@@ -1069,22 +1325,32 @@ def render_page(
     subjects = "".join(
         _subject(report, subject["key"], subject["name"], top) for subject in report.subjects
     )
-    title = f"Accuracy guide by subject, edition {escape(report.condition.edition)}"
+    title = f"{HEADLINE} Edition {escape(report.condition.edition)}"
     imported = made_from_question_file(report.condition.generator_version)
     method = _method(
         report.rules, report.tested_pairs, question_file=imported, suggestion=report.suggestion
     )
+    # Warnings come right after the table; when there is none, the sentence that
+    # says so goes with the details.
+    warnings = _warnings(report, names)
     body = (
-        f"{_banner(report)}<main>{_intro(report)}{_warnings(report, names)}{_overview(report)}"
-        f"{_leading(report)}{_suggestion(report)}"
+        f"{_banner(report)}{_band(_hero(report))}<main>{_card(report)}"
+        f"{warnings if report.warnings else ''}"
+        f"{_guidance(report, imported=imported, code_link=code_link)}"
+        f"{_facts(report, imported=imported, log_links=log_links, author=author)}"
+        f"{_suggestion(report)}"
+        '<div class="details"><h2>The full results</h2>'
+        "<p>The figures of the table with their counts and 95% intervals, the other outcomes, "
+        "the models and how the guide asks them, the runs and their logs, and the method.</p>"
         f"{_models(_report_rows(report, progress, labels))}"
         "<h2>Results by subject</h2>"
         "<p>Each plot shows the share of wrong answers with its interval, on the same scale "
         "for every subject. The table below it holds the same numbers and the other "
-        f"outcomes.</p>{subjects}{_classification(report)}{_progress(progress)}"
+        f"outcomes.</p>{subjects}{'' if report.warnings else warnings}"
+        f"{_classification(report)}{_progress(progress)}"
         f"{_runs(report, log_links)}"
         f"{method}"
-        f"{_independence()}{_about(author, code_link)}"
+        f"{_independence()}{_about(author, code_link)}</div>"
         '</main><div id="tip" role="tooltip"></div>'
     )
     return _document(title, body)
@@ -1122,12 +1388,15 @@ def render_waiting_page(
         if sample_link
         else ""
     )
-    body = (
-        "<main><h1>Accuracy guide by subject</h1>"
-        '<p class="lead">How often each AI model answered course questions correctly, wrongly '
-        "or not at all, measured subject by subject. Every answer is checked by computation, "
-        "not by another model.</p>"
+    hero = (
+        f"<h1>{HEADLINE}</h1>"
+        '<p class="lead">Each AI model in this guide is given the same course questions, '
+        "subject by subject. Every answer is checked by computation, not by another AI "
+        "model.</p>"
         f'<p class="meta">Edition {escape(edition)}.</p>'
+    )
+    body = (
+        f"{_band(hero)}<main>"
         "<h2>No results yet</h2>"
         "<p>No model has been measured yet. This page will show the results as soon as the "
         f"first answers are in.</p>{sample}"
@@ -1136,4 +1405,4 @@ def render_waiting_page(
         f"{_independence()}{_about(author, code_link)}"
         '</main><div id="tip" role="tooltip"></div>'
     )
-    return _document(f"Accuracy guide by subject, edition {escape(edition)}", body)
+    return _document(f"{HEADLINE} Edition {escape(edition)}", body)
