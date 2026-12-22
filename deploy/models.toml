@@ -460,13 +460,13 @@ app = "Claude (web, desktop and mobile apps)"
 plans = "Free plan with limited use; paid plans give more"
 source = "https://claude.com/pricing"
 
-# Claude Opus 5.6, asked through Claude Code with a subscription.  It is
-# switched off here on purpose: this server has no sign-in for it and never
-# asks it.  Its sessions are held on the computer of the subscriber, and their
-# logs are copied to this server (deploy/README.md, "Adding a run made on
-# another computer").  The settings below must be the ones of those logs.
-# The effort is Medium, the default of the model; it is written out, so that
-# the report shows it.
+# Claude Opus 5.6 and Claude Sonnet 5.6, asked through Claude Code with a
+# subscription.  They are switched off here on purpose: this server has no
+# sign-in for them and never asks them.  Their sessions are held on the
+# computer of the subscriber, and the logs are copied to this server
+# (deploy/README.md, "Adding a run made on another computer").  The settings
+# below must be the ones of those logs.  The effort is Medium, the default of
+# both models; it is written out, so that the report shows it.
 [[model]]
 id = "claude-code/claude-opus-5-6"
 name = "Claude Opus 5.6 (Claude Code)"
@@ -492,6 +492,32 @@ checked = 2026-12-22
 [[model.chat.offers]]
 app = "Claude (web, desktop and mobile apps)"
 plans = "All paid plans; not on Free"
+source = "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6"
+
+[[model]]
+id = "claude-code/claude-sonnet-5-6"
+name = "Claude Sonnet 5.6 (Claude Code)"
+where = "Model by Anthropic, asked through Claude Code, its command-line program, in a new session for each question, with no tools."
+cost = "plan"
+plan_share = 0.80
+connections = 4
+enabled = false
+
+[model.generate]
+max_tokens = 16000
+effort = "medium"
+
+[model.args]
+claude_code_version = "2.1.355"
+
+# The same announcement says that Sonnet 5.6 is the default model of the Free
+# plan and is on every paid plan.
+[model.chat]
+checked = 2026-12-22
+
+[[model.chat.offers]]
+app = "Claude (web, desktop and mobile apps)"
+plans = "Every plan; the default model on Free"
 source = "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6"
 
 # Models called at their maker directly: OpenAI's two models behind ChatGPT.

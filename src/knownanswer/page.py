@@ -2095,11 +2095,15 @@ def _practice_note(question: PracticeQuestion) -> str:
         if right:
             return "The one AI model that has answered it so far was right."
         return "The one AI model that has answered it so far gave no answer that could be checked."
-    if wrong:
-        return f"{wrong} of the {replies} AI models that answered it gave a wrong answer."
+    models = f"{_number(replies)} AI models that answered it"
+    every = "Both AI models that answered it" if replies == 2 else f"All {models}"
     if right == replies:
-        return f"All {replies} AI models that answered it were right."
-    return f"None of the {replies} AI models that answered it gave a wrong answer."
+        return f"{every} were right."
+    if wrong == replies:
+        return f"{every} gave a wrong answer."
+    if wrong:
+        return f"{upper_first(_number(wrong))} of the {models} gave a wrong answer."
+    return f"{'Neither' if replies == 2 else 'None'} of the {models} gave a wrong answer."
 
 
 def upper_first(words: str) -> str:

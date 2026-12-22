@@ -16,7 +16,15 @@ from inspect_ai.model import get_model
 
 from knownanswer import icon, knownanswer
 from knownanswer.cli import main
-from knownanswer.daily import SUBJECT_TEMPLATES, Daily, DailyQuestion, choose_question, schedule
+from knownanswer.daily import (
+    SUBJECT_TEMPLATES,
+    Daily,
+    DailyQuestion,
+    PracticeQuestion,
+    Reply,
+    choose_question,
+    schedule,
+)
 from knownanswer.edition import load_edition
 from knownanswer.naming import TITLE
 from knownanswer.page import (
@@ -27,6 +35,7 @@ from knownanswer.page import (
     Site,
     citation,
     menu,
+    practice_item,
     question_address,
 )
 from knownanswer.report import collect, read_parts, utc_day
@@ -299,6 +308,36 @@ def test_each_answered_subject_has_its_practice_questions(site_logs: Path, tmp_p
     assert f'<pre class="prompt-words" id="own-words">{words}</pre>' in use
     assert '<button type="button" data-copy="own-words" hidden>' in use
     assert '<a href="../subjects/integral_calc/practice/">' in use
+
+
+def test_the_note_on_a_practice_question_counts_the_models(site_logs: Path) -> None:
+    kinds = {"r": "correct", "w": "incorrect", "d": "declined"}
+    report = collect(site_logs)
+    for outcomes, note in {
+        "r": "The one AI model that has answered it so far was right.",
+        "w": "The one AI model that has answered it so far gave a wrong answer.",
+        "d": "The one AI model that has answered it so far gave no answer that could be checked.",
+        "rr": "Both AI models that answered it were right.",
+        "ww": "Both AI models that answered it gave a wrong answer.",
+        "rw": "One of the two AI models that answered it gave a wrong answer.",
+        "rd": "Neither of the two AI models that answered it gave a wrong answer.",
+        "rrr": "All three AI models that answered it were right.",
+        "www": "All three AI models that answered it gave a wrong answer.",
+        "wrwdr": "Two of the five AI models that answered it gave a wrong answer.",
+        "rrrd": "None of the four AI models that answered it gave a wrong answer.",
+        "r" * 12: "All 12 AI models that answered it were right.",
+    }.items():
+        question = PracticeQuestion(
+            id="pilot/integral_calc/definite_integral/000",
+            subject="integral_calc",
+            template="definite_integral",
+            prompt="Evaluate it.",
+            answer="2",
+            answer_latex="",
+            replies=tuple(Reply(f"a/{n}", kinds[kind], "2", "") for n, kind in enumerate(outcomes)),
+        )
+        item = practice_item(report, question, from_file=False)
+        assert f'<p class="practice-note">{note}</p>' in item
 
 
 def _reports(page: Path) -> list[dict[str, list[str]]]:
