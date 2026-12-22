@@ -24,6 +24,7 @@ from .edition import (
     made_from_question_file,
     write_edition,
 )
+from .questions import GENERATOR_VERSION, HARDER_GENERATOR_VERSION
 from .rules import DEFAULT_RULES
 from .stats import binomial_upper_tail, smallest_count_with_tail_below
 
@@ -35,7 +36,10 @@ _TRUE_SHARES = (Fraction(5, 100), Fraction(10, 100), Fraction(15, 100), Fraction
 
 
 def _build_edition(args: argparse.Namespace) -> int:
-    edition = build_edition(args.name, per_template=args.per_template, salt=args.salt)
+    generator = HARDER_GENERATOR_VERSION if args.harder else GENERATOR_VERSION
+    edition = build_edition(
+        args.name, per_template=args.per_template, salt=args.salt, generator=generator
+    )
     write_edition(edition, args.out)
     print(f"Edition {edition.name}: {len(edition.questions)} questions written to {args.out}")
     print(f"SHA-256 {edition.sha256}")
@@ -90,7 +94,12 @@ def _verify_edition(args: argparse.Namespace) -> int:
             "integrand, the others were not computed a second time."
         )
         return 0
-    rebuilt = build_edition(stored.name, per_template=stored.per_template, salt=stored.salt)
+    rebuilt = build_edition(
+        stored.name,
+        per_template=stored.per_template,
+        salt=stored.salt,
+        generator=stored.generator_version,
+    )
     if rebuilt.sha256 == stored.sha256:
         print("Generated again from its name and salt: identical. Every answer was recomputed.")
         return 0
@@ -542,18 +551,16 @@ def _daily_arguments(command: argparse.ArgumentParser) -> None:
     )
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="knownanswer",
-        description="Measure how often AI models answer course questions correctly, by subject.",
-    )
-    commands = parser.add_subparsers(dest="command", required=True)
-
+def _edition_commands(commands: Any) -> None:
+    """Add the commands that make and check an edition."""
     build = commands.add_parser("build-edition", help="generate an edition file")
     build.add_argument("name")
     build.add_argument("--out", type=Path, required=True)
     build.add_argument("--per-template", type=int, default=DEFAULT_PER_TEMPLATE)
     build.add_argument("--salt", default="", help="public random text that fixes the questions")
+    build.add_argument(
+        "--harder", action="store_true", help="draw from the harder set of question types"
+    )
     build.set_defaults(run=_build_edition)
 
     imported = commands.add_parser(
@@ -566,6 +573,15 @@ def _parser() -> argparse.ArgumentParser:
     verify = commands.add_parser("verify-edition", help="check an edition and regenerate it")
     verify.add_argument("edition", help="name of a packaged edition or path of a file")
     verify.set_defaults(run=_verify_edition)
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="knownanswer",
+        description="Measure how often AI models answer course questions correctly, by subject.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    _edition_commands(commands)
 
     report = commands.add_parser("report", help="build the guide from a folder of logs")
     report.add_argument("logs", type=Path)

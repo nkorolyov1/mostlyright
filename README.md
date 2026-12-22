@@ -38,9 +38,9 @@ The method is described in [docs/METHOD.md](docs/METHOD.md).
 
 Version 0.1. What has been done and what has not:
 
-- The checker, the 24 question templates, the statistics and the report are
-  covered by tests. Each of the 1,200 questions of the `pilot` edition has an
-  answer computed in two independent ways.
+- The checker, the 24 question templates, the 30 harder ones, the statistics
+  and the report are covered by tests. Each of the 1,200 questions of the
+  `pilot` edition has an answer computed in two independent ways.
 - On four simulated models with planted error rates, the pipeline recovers
   every one of the 4,800 planted outcomes, and the warnings appear exactly
   where a high share of wrong answers was planted.
@@ -412,6 +412,7 @@ uv run knownanswer check "ANSWER: 14/6" --reference 7/3
 uv run knownanswer verify-edition pilot       # recompute every answer of an edition
 uv run knownanswer verify-edition my-questions.jsonl   # check an imported edition again
 uv run knownanswer build-edition 2027-02 --salt <public random value> --out 2027-02.jsonl
+uv run knownanswer build-edition hard-2027-02 --harder --per-template 40 --out hard-2027-02.jsonl
 ```
 
 ## Limits

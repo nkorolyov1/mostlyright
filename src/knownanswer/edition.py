@@ -18,7 +18,7 @@ from typing import Any
 
 import sympy
 
-from .questions import GENERATOR_VERSION, SUBJECTS, TEMPLATES, Question, make_question
+from .questions import GENERATOR_VERSION, SUBJECTS, TEMPLATE_SETS, Question, make_question
 
 EDITION_FORMAT = 1
 DEFAULT_PER_TEMPLATE = 50
@@ -62,30 +62,47 @@ def digest(questions: tuple[Question, ...] | list[Question]) -> str:
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
-def template_order() -> list[tuple[str, str]]:
-    """Return all templates: subjects in their fixed order, then template names."""
+def template_order(generator: str = GENERATOR_VERSION) -> list[tuple[str, str]]:
+    """Return the templates of a set: subjects in their fixed order, then template names."""
     subjects = list(SUBJECTS)
-    return sorted(TEMPLATES, key=lambda key: (subjects.index(key[0]), key[1]))
+    return sorted(TEMPLATE_SETS[generator], key=lambda key: (subjects.index(key[0]), key[1]))
 
 
 def build_edition(
-    name: str, *, per_template: int = DEFAULT_PER_TEMPLATE, salt: str = ""
+    name: str,
+    *,
+    per_template: int = DEFAULT_PER_TEMPLATE,
+    salt: str = "",
+    generator: str = GENERATOR_VERSION,
 ) -> Edition:
-    """Generate an edition.  Every question passes its checks or this raises."""
+    """Generate an edition from one set of question types.
+
+    Every question passes its checks or this raises.
+    """
     if per_template < 1:
         raise ValueError("per_template must be at least 1")
+    if generator not in TEMPLATE_SETS:
+        raise ValueError(f"unknown generator version {generator}; known: {list(TEMPLATE_SETS)}")
     questions: list[Question] = []
-    for subject, template in template_order():
+    for subject, template in template_order(generator):
         seen: set[str] = set()
         for index in range(per_template):
-            question = make_question(subject, template, index, edition=name, salt=salt, avoid=seen)
+            question = make_question(
+                subject,
+                template,
+                index,
+                edition=name,
+                salt=salt,
+                avoid=seen,
+                generator=generator,
+            )
             seen.add(question.prompt)
             questions.append(question)
     return Edition(
         name=name,
         salt=salt,
         per_template=per_template,
-        generator_version=GENERATOR_VERSION,
+        generator_version=generator,
         questions=tuple(questions),
         sha256=digest(questions),
     )

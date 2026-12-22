@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
+from fractions import Fraction
 from typing import Any
 
 import sympy as sp
@@ -22,7 +23,10 @@ from ..answers.expr import CTX, to_float
 from ..answers.parse import normalize, parse_expression
 from ..prng import Rng
 
+#: The first set of question types, and the harder set.  An edition is drawn from
+#: one set, and the generator version in its file names the set.
 GENERATOR_VERSION = "0.1"
+HARDER_GENERATOR_VERSION = "harder-0.2"
 
 #: The first word of the key from which the numbers of every question are drawn.
 #: It was the working name of this project, and it stays as it is: with another
@@ -131,21 +135,37 @@ class Draft:
 
 
 Template = Callable[[Rng, int], Draft]
+#: The question types of the first set.
 TEMPLATES: dict[tuple[str, str], Template] = {}
+#: The question types of the harder set.
+HARDER_TEMPLATES: dict[tuple[str, str], Template] = {}
+#: The question types of each generator version.
+TEMPLATE_SETS: dict[str, dict[tuple[str, str], Template]] = {
+    GENERATOR_VERSION: TEMPLATES,
+    HARDER_GENERATOR_VERSION: HARDER_TEMPLATES,
+}
 
 
-def template(subject: str, name: str) -> Callable[[Template], Template]:
-    """Register a function as the template ``name`` of ``subject``."""
+def template(
+    subject: str, name: str, *, generator: str = GENERATOR_VERSION
+) -> Callable[[Template], Template]:
+    """Register a function as the template ``name`` of ``subject`` in one of the sets."""
     if subject not in SUBJECTS:
         raise ValueError(f"unknown subject {subject}")
 
     def register(function: Template) -> Template:
-        if (subject, name) in TEMPLATES:
+        # A name is used once in all sets: the pages name a topic by it.
+        if any((subject, name) in found for found in TEMPLATE_SETS.values()):
             raise ValueError(f"template {subject}/{name} is defined twice")
-        TEMPLATES[subject, name] = function
+        TEMPLATE_SETS[generator][subject, name] = function
         return function
 
     return register
+
+
+def harder_template(subject: str, name: str) -> Callable[[Template], Template]:
+    """Register a function as the template ``name`` of ``subject`` in the harder set."""
+    return template(subject, name, generator=HARDER_GENERATOR_VERSION)
 
 
 # --------------------------------------------------------------------------
@@ -156,6 +176,11 @@ def template(subject: str, name: str) -> Callable[[Template], Template]:
 def latex(expr: Any) -> str:
     """Return LaTeX with ln for the natural logarithm and arctan for atan."""
     return sp.latex(expr, ln_notation=True, inv_trig_style="full")
+
+
+def rational(value: Fraction | int) -> Any:
+    """Return an exact fraction of Python as an exact sympy number."""
+    return sp.Rational(value.numerator, value.denominator)
 
 
 def numeric(expr: Any) -> Any:
@@ -191,8 +216,6 @@ def displayed_equals(shown: str, expr: Any, symbol: Any, points: Iterable[int]) 
     numbers, so a question never shows one formula while its answer was
     computed from another.
     """
-    from fractions import Fraction
-
     from ..answers.expr import evaluate, values_equal
 
     node = parse_expression(normalize(shown), variables=(str(symbol),), strict=True)[0].node
@@ -319,13 +342,14 @@ def make_question(
     edition: str,
     salt: str = "",
     avoid: frozenset[str] | set[str] = frozenset(),
+    generator: str = GENERATOR_VERSION,
 ) -> Question:
     """Build question number ``index`` of one template for an edition."""
-    function_ = TEMPLATES[subject, name]
+    function_ = TEMPLATE_SETS[generator][subject, name]
     level = LEVELS[index % len(LEVELS)]
     identifier = f"{edition}/{subject}/{name}/{index:03d}"
     for attempt in range(_MAX_ATTEMPTS):
-        rng = Rng(SEED_WORD, GENERATOR_VERSION, edition, salt, subject, name, index, attempt)
+        rng = Rng(SEED_WORD, generator, edition, salt, subject, name, index, attempt)
         try:
             draft = function_(rng, level)
             if draft.prompt in avoid:

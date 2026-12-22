@@ -45,6 +45,8 @@ def test_limits_go_under_a_limit_and_beside_an_integral() -> None:
         r"\int_{0}^{4} x \, dx"
     )
     assert "<munderover><mo>\u2211</mo>" in latex_to_mathml(r"\sum_{n=0}^{\infty} n")
+    assert "<msub><mo>\u222d</mo><mi>E</mi></msub>" in latex_to_mathml(r"\iiint_{E} z \, dV")
+    assert "<msub><mo>\u222e</mo><mi>C</mi></msub>" in latex_to_mathml(r"\oint_{C} x \, dy")
 
 
 def test_a_function_name_gets_a_thin_space_after_a_value() -> None:

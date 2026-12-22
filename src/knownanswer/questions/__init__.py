@@ -3,6 +3,7 @@
 from . import (  # ruff: ignore[unused-import]
     algebra,
     differential,
+    harder,
     integral,
     multivariable,
     precalculus,
@@ -10,8 +11,11 @@ from . import (  # ruff: ignore[unused-import]
 )
 from .base import (
     GENERATOR_VERSION,
+    HARDER_GENERATOR_VERSION,
+    HARDER_TEMPLATES,
     LEVELS,
     SUBJECTS,
+    TEMPLATE_SETS,
     TEMPLATES,
     Question,
     make_question,
@@ -20,9 +24,12 @@ from .base import (
 
 __all__ = [
     "GENERATOR_VERSION",
+    "HARDER_GENERATOR_VERSION",
+    "HARDER_TEMPLATES",
     "LEVELS",
     "SUBJECTS",
     "TEMPLATES",
+    "TEMPLATE_SETS",
     "Question",
     "make_question",
     "wrong_answers",

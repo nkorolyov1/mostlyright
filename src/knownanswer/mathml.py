@@ -80,6 +80,9 @@ _OPERATORS = {
 #: Large operators: the character, and where their limits go.
 _LARGE = {
     "int": ("\u222b", "beside"),
+    "iint": ("\u222c", "beside"),
+    "iiint": ("\u222d", "beside"),
+    "oint": ("\u222e", "beside"),
     "sum": ("\u2211", "under"),
     "prod": ("\u220f", "under"),
     "lim": ("lim", "under"),

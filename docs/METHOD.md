@@ -38,6 +38,34 @@ A question type is a template: a program that draws the numbers of a question
 and computes its answer. Each template has three levels; question `i` of a
 template has level `i mod 3 + 1`.
 
+### The harder set
+
+A second set has five question types per subject, 30 in all. They ask for
+problems of the size of an exam question: several steps, or a step at which a
+routine solution goes wrong.
+
+| Subject | Question types |
+|---|---|
+| Precalculus review | trigonometric equation, exact value with inverse functions, power of complex numbers, equation with false roots, number of solutions of an equation |
+| Algebra | entry of a matrix power, least squares fit, sum of a power of all roots, eigenvalues with square roots, matrix with a parameter |
+| Differential calculus | implicit second or third derivative, value of a higher derivative, limit that needs an expansion, greatest or least value on an interval, tangent lines through a point |
+| Integral calculus | rational function, volume of revolution, repeated integration by parts, trigonometric integral, area made of several regions or in polar coordinates |
+| Multivariable calculus | extreme value under a constraint, triple integral, line integral around a closed curve, flux through a closed surface, extreme value on a region |
+| Sequences and series | sum of a power series, Maclaurin coefficient of a composed function, sum by partial fractions, limit of a sum, convergence tests |
+
+The two computations of every answer, described next, hold for this set too.
+In addition, the tests solve its questions a third time from the printed text
+alone, with a separate program that shares only the reader of formulas with
+the question types.
+
+The types were chosen from the topics of the six subjects. Some are longer
+forms of types that had wrong answers in the `pilot` edition, or of problems
+on which the smallest of three Claude models made mistakes while the set was
+being made. The set was tried on these three models before anything else; the
+questions of the trials are in no published edition. An edition is drawn from
+one set only, and results of the two sets are never added up. No edition of
+the harder set has been published yet.
+
 ### Two computations of every answer
 
 A question enters an edition only if all of the following hold:
@@ -371,7 +399,7 @@ Such results are shown with their counts and marked as incomplete.
 |---|---|---|
 | Method | 0.2 | a rule or a number of sections 4 to 6 changes |
 | Prompt | 1 | any wording sent to the model changes |
-| Generator | 0.1 | a template or the random stream changes |
+| Generator | 0.1 for the first set, harder-0.2 for the harder set | a template or the random stream changes |
 | Edition | name + digest | the questions change |
 | Wrong-suggestion test | 1 | its sentence, its rule for the wrong answer, its choice of questions, or a number of its warning rule changes |
 
@@ -392,9 +420,10 @@ test of the version above.
 - **Computational exercises only.** No proofs, no explanations, no word
   problems, no questions with figures. A model can compute well and explain
   badly, and the reverse.
-- **Four question types per subject.** A subject here is a small set of
-  question types, not a course. A low share of wrong answers here does not
-  mean a low share elsewhere in the subject.
+- **Few question types per subject:** four in the first set, five in the
+  harder one. A subject here is a small set of question types, not a course.
+  A low share of wrong answers here does not mean a low share elsewhere in
+  the subject.
 - **Public templates.** The numbers of a new edition are new, but the
   question types are known. A model trained on these types would do better
   here than on course work in general.

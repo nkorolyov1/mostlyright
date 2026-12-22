@@ -33,6 +33,7 @@ Repository = "https://github.com/nkorolyov1/mostlyright"
 
 [project.optional-dependencies]
 dev = [
+    "numpy>=2",
     "pytest>=8",
     "ruff>=0.8",
     "inspect-evals-lint>=0.13",
