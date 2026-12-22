@@ -4,7 +4,9 @@ The file is TOML.  It names the edition, the limits that providers set on
 requests, and the models.  A model that costs nothing to call is marked
 ``free``; a model that costs money is marked ``paid`` and must carry its
 prices and a spending limit, so that a run can never spend more than the
-person who wrote the file allowed.
+person who wrote the file allowed.  A model asked through Claude Code, with
+the subscription of the person who runs the guide, is marked ``plan`` and must
+say at which share of that subscription a session stops.
 
 No key is ever written in this file.  A model names the environment variable
 that holds its key, and the run skips a model whose variable is not set.
@@ -33,7 +35,10 @@ from inspect_ai.model import GenerateConfig
 
 from .report import SIMULATED_PREFIX, shown_settings
 
-COSTS = ("free", "paid")
+COSTS = ("free", "paid", "plan")
+
+#: What the identifier of a model that is asked through Claude Code begins with.
+PLAN_PREFIX = "claude-code/"
 
 _TOP_KEYS = {"edition", "decline_option", "suggestion_test", "limits", "model"}
 _LIMIT_KEYS = {"per_minute", "per_day", "day"}
@@ -50,6 +55,7 @@ _MODEL_KEYS = {
     "args",
     "price",
     "budget_usd",
+    "plan_share",
     "chat",
 }
 _PRICE_KEYS = {"input", "output"}
@@ -124,6 +130,8 @@ class Entry:
     #: US dollars for a million input tokens and for a million output tokens.
     price: tuple[float, float] | None = None
     budget_usd: float | None = None
+    #: The share of the subscription at which a session stops asking, for a ``plan`` model.
+    plan_share: float | None = None
     chat: Chat | None = None
 
     @property
@@ -295,6 +303,27 @@ def _generate(raw: dict[str, Any], where: str) -> None:
         raise RegistryError(f"{where}: generate is not valid: {problem}") from problem
 
 
+def _plan_share(raw: dict[str, Any], where: str) -> float | None:
+    """Read the share of a subscription at which a session stops; only plan models have one."""
+    planned = raw["id"].strip().startswith(PLAN_PREFIX)
+    if planned != (raw["cost"] == "plan"):
+        raise RegistryError(
+            f"{where}: cost = 'plan' is for models asked through Claude Code, whose ids begin "
+            f"with {PLAN_PREFIX!r}, and they have no other cost"
+        )
+    if planned != ("plan_share" in raw):
+        raise RegistryError(
+            f"{where}: a plan model needs plan_share, the share of the subscription at which a "
+            "session stops; no other model has one"
+        )
+    if not planned:
+        return None
+    share = float(_positive(raw["plan_share"], f"{where}: plan_share"))
+    if share > 1:
+        raise RegistryError(f"{where}: plan_share is a share, at most 1")
+    return share
+
+
 def _entry(raw: Any, limits: dict[str, Limit]) -> Entry:
     if not isinstance(raw, dict) or not isinstance(raw.get("id"), str) or not raw["id"].strip():
         raise RegistryError("every model needs an id of the form provider/model")
@@ -306,12 +335,15 @@ def _entry(raw: Any, limits: dict[str, Limit]) -> Entry:
     cost = raw.get("cost")
     if cost not in COSTS:
         raise RegistryError(f"{where}: cost must be one of {list(COSTS)}")
+    plan_share = _plan_share(raw, where)
     limit = raw.get("limit")
     if limit is not None and limit not in limits:
         raise RegistryError(f"{where}: there is no limit named {limit!r}")
     key = raw.get("key")
     simulated = model.startswith(SIMULATED_PREFIX)
-    if key is None and not simulated:
+    if cost == "plan" and key is not None:
+        raise RegistryError(f"{where}: a plan model has no key; Claude Code signs in by itself")
+    if key is None and not simulated and cost != "plan":
         raise RegistryError(f"{where}: key must name the environment variable that holds the key")
     if key is not None and (not isinstance(key, str) or not key.isidentifier()):
         raise RegistryError(
@@ -350,6 +382,7 @@ def _entry(raw: Any, limits: dict[str, Limit]) -> Entry:
         args=dict(raw.get("args", {})),
         price=price,
         budget_usd=budget,
+        plan_share=plan_share,
         chat=_chat(raw["chat"], where) if "chat" in raw else None,
     )
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from html import escape
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ from inspect_ai.model import GenerateConfig, ModelOutput, get_model
 
 from knownanswer import knownanswer
 from knownanswer.edition import load_edition
-from knownanswer.page import render_page, render_waiting_page
+from knownanswer.page import PLAN_NOTE, render_page, render_waiting_page
 from knownanswer.report import ReportError, collect, rules_record, to_json, to_markdown
 from knownanswer.simulate import PROFILES, Profile, responder
 
@@ -312,6 +313,22 @@ def test_chat_apps_are_shown_beside_the_models(whole: Path) -> None:
     plain = render_page(collect(whole, labels={WEAK.model: {"name": "M", "cost": "free"}}))
     assert "<h2>Models in this guide</h2>" in plain
     assert "Chat apps and plans" not in plain
+
+
+def test_a_model_asked_with_a_subscription_says_so(whole: Path) -> None:
+    labels = {WEAK.model: {"name": "Model One", "where": "Through a program.", "cost": "plan"}}
+    page = render_page(collect(whole, labels=labels))
+    table = page[page.index("<h2>Models in this guide</h2>") : page.index("Results by subject")]
+    assert '<td data-label="Interface">Subscription</td>' in table
+    assert "free of charge or paid as shown, unless marked Subscription." in table
+    assert f"<p>{escape(PLAN_NOTE)}</p>" in table
+    # The method says it too, with the rule for a reply that was cut off.
+    assert f"<li>{escape(PLAN_NOTE)}</li><li>When a reply of such a model is cut off" in page
+    # A guide without such a model says nothing about one.
+    page = render_page(collect(whole, labels={WEAK.model: {"name": "M", "cost": "free"}}))
+    assert "free of charge or paid as shown.</p>" in page
+    assert "Subscription" not in page
+    assert "Claude Code" not in page
 
 
 def test_the_waiting_page_names_the_models_and_their_chat_apps() -> None:

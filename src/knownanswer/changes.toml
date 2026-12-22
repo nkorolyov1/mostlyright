@@ -7,6 +7,15 @@
 # the method names the version that the program uses.
 
 [[change]]
+date = 2026-12-22
+part = "pages"
+text = """Claude Opus 5.6, by Anthropic, joins the guide. It is asked through Claude Code, \
+the command-line program of its maker, and not through the programming interface: a new session \
+for every question, with no tools. The program adds two short texts of its own to each \
+question, so its name carries the way it was asked, and the table of models and the method say \
+what that means."""
+
+[[change]]
 date = 2026-12-21
 part = "pages"
 text = """The guide has an address of its own, https://mostlyright.org/, and citations \

@@ -324,6 +324,22 @@ A provider other than Google, Groq, OpenAI and Anthropic needs its own
 package in `/opt/knownanswer/venv`; Inspect names it when the model is first
 started.
 
+## Adding a run made on another computer
+
+The logs of a run can come from elsewhere. A model asked through Claude Code
+(README, the file of models) runs where its subscriber has signed in, which is
+not this server: its sign-in stays where it is, and only the logs travel.
+
+1. Hold the sessions on that computer, with a file of models of its own, until
+   every question has an answer. Start the command outside any repository: a
+   log names the repository in which it was made.
+2. Add the same block to `/etc/knownanswer/models.toml`, with the same
+   `[model.generate]` and `[model.args]`, and with `enabled = false`: this
+   server never asks the model, and the page lists it because it has answers.
+3. While no session is under way, copy the `.eval` files into
+   `/var/lib/knownanswer/logs`, with the owner and the mode of the files there.
+4. `systemctl start knownanswer-page` writes the page with them.
+
 ## The wrong-suggestion test
 
 The guide can also count how often a model takes a student's wrong answer.

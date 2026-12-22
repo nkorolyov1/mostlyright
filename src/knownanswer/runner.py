@@ -31,7 +31,16 @@ from inspect_ai import eval as run_eval
 from inspect_ai.model import GenerateConfig, Model, ModelOutput, ModelUsage, get_model
 
 from .edition import Edition, load_edition
-from .pacing import DAY_USED, MONEY_USED, Meter, Purse, Stopper, limits_in_force
+from .pacing import (
+    DAY_USED,
+    MONEY_USED,
+    PLAN_USED,
+    Allowance,
+    Meter,
+    Purse,
+    Stopper,
+    limits_in_force,
+)
 from .registry import Entry, Registry
 from .report import SUGGESTION_TASK_NAME, Condition, Part, read_parts
 from .rules import METHOD_VERSION
@@ -181,6 +190,7 @@ class _Plan:
     meter: Meter | None
     purse: Purse | None
     status: Status
+    allowance: Allowance | None = None
     stopper: Stopper | None = None
     task: Task | None = None
     #: This session asks the questions of the wrong-suggestion test.
@@ -262,7 +272,8 @@ def _plan(
             purse = Purse(entry.price, entry.budget_usd)
             # Every log of the model has cost money, those of the test included.
             _fill(purse, guide + tested, entry)
-        plan = _Plan(entry, answered, meter, purse, status)
+        allowance = Allowance(entry.plan_share) if entry.plan_share is not None else None
+        plan = _Plan(entry, answered, meter, purse, status, allowance)
         plans.append(plan)
         if suggestion_total:
             done = _answered(tested, entry, condition, SUGGESTION_VERSION)
@@ -278,7 +289,7 @@ def _plan(
             plan.suggestion, plan.answered = True, done
         held = _held(entry, _block_file(state, entry), environ, purse, meter)
         if held is None:
-            plan.stopper = Stopper(plan.answered, meter, purse)
+            plan.stopper = Stopper(plan.answered, meter, purse, allowance)
             continue
         _note(plan, held[1], held[0])
         if not entry.enabled and not plan.suggestion:
@@ -374,6 +385,8 @@ def _after(
             "US dollars are spent",
             STOPPED,
         )
+    elif stopper.reason == PLAN_USED and plan.allowance is not None:
+        _note(plan, f"{PLAN_USED}: {plan.allowance.used:.0%} is used")
     elif stopper.reason is not None:
         _note(plan, stopper.reason)
     else:
@@ -424,7 +437,8 @@ def run_once(
         logs.mkdir(parents=True, exist_ok=True)
         meters = {plan.entry.id: plan.meter for plan in ready if plan.meter is not None}
         purses = {plan.entry.id: plan.purse for plan in ready if plan.purse is not None}
-        with limits_in_force(meters, purses):
+        allowances = {plan.entry.id: plan.allowance for plan in ready if plan.allowance}
+        with limits_in_force(meters, purses, allowances):
             written = run_eval(
                 [plan.task for plan in ready],
                 model=None,

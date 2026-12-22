@@ -1,14 +1,16 @@
 """Keeping a run inside the limits of a provider and inside a spending limit.
 
-Three small pieces work together:
+Four small pieces work together:
 
 - a `Meter` counts the requests of one limit, spaces them out within a
   minute and never lets more through in a day than the limit allows;
 - a `Purse` adds up what the calls of one paid model have cost;
+- an `Allowance` holds how much of a subscription is used, for a model that
+  is asked through a program which its holder has signed in to;
 - a `Stopper` is asked before every question whether it may still start.
-  When the day's requests or the money are used up, it lets the questions
-  that were already started finish and skips the rest, so that the run ends
-  in good order and continues another day.
+  When the day's requests, the money or the share of the subscription are
+  used up, it lets the questions that were already started finish and skips
+  the rest, so that the run ends in good order and continues another day.
 
 Inspect calls the meter before every request, also before a request that is
 sent again after a failure, because providers count those as well.  One
@@ -43,6 +45,7 @@ if TYPE_CHECKING:
 ANSWERED = "answered in an earlier part of the run"
 DAY_USED = "today's requests for new questions are used up"
 MONEY_USED = "the spending limit of the model is reached"
+PLAN_USED = "the subscription is used up to the share set for the run"
 MANAGER = "knownanswer_limits"
 
 #: Of the requests of a day, one in this many is kept for sending again.
@@ -199,16 +202,39 @@ class Purse:
         self.pending += 1
 
 
+class Allowance:
+    """How much of a subscription is used, against the share at which a run stops.
+
+    A subscription limits what its holder uses in some hours and in a week, all of
+    it together.  The share is the one of the fullest limit, as the program that asks
+    the model reported it last; it counts the other work of the holder as well.
+    """
+
+    def __init__(self, share: float) -> None:
+        """Start before the first report, when nothing is known yet."""
+        self.share = share
+        self.used = 0.0
+
+    def allows(self) -> bool:
+        """Return whether one more question may start."""
+        return self.used < self.share
+
+
 class Stopper:
     """Decides, before every question of one model, whether it may start."""
 
     def __init__(
-        self, answered: set[str], meter: Meter | None = None, purse: Purse | None = None
+        self,
+        answered: set[str],
+        meter: Meter | None = None,
+        purse: Purse | None = None,
+        allowance: Allowance | None = None,
     ) -> None:
-        """Skip the answered questions; stop at the limits of the meter and the purse."""
+        """Skip the answered questions; stop at the limits of the other three."""
         self.answered = answered
         self.meter = meter
         self.purse = purse
+        self.allowance = allowance
         self.started = 0
         self.in_flight = 0
         self.reason: str | None = None
@@ -224,6 +250,8 @@ class Stopper:
         if self.reason is None:
             if self.purse is not None and not self.purse.allows():
                 self.reason = MONEY_USED
+            elif self.allowance is not None and not self.allowance.allows():
+                self.reason = PLAN_USED
             elif self.meter is not None and not self.meter.reserve():
                 self.reason = DAY_USED
         if self.reason is not None:
@@ -249,18 +277,32 @@ class Stopper:
 
 _METERS: dict[str, Meter] = {}
 _PURSES: dict[str, Purse] = {}
+_ALLOWANCES: dict[str, Allowance] = {}
 
 
 @contextlib.contextmanager
-def limits_in_force(meters: Mapping[str, Meter], purses: Mapping[str, Purse]) -> Any:
-    """Apply meters and purses, each by the name of its model, while a run is under way."""
+def limits_in_force(
+    meters: Mapping[str, Meter],
+    purses: Mapping[str, Purse],
+    allowances: Mapping[str, Allowance] | None = None,
+) -> Any:
+    """Apply the limits, each by the name of its model, while a run is under way."""
     _METERS.update(meters)
     _PURSES.update(purses)
+    _ALLOWANCES.update(allowances or {})
     try:
         yield
     finally:
         _METERS.clear()
         _PURSES.clear()
+        _ALLOWANCES.clear()
+
+
+def plan_used(model: str, share: float) -> None:
+    """Take over how much of a subscription is used, as reported after a reply of a model."""
+    allowance = _ALLOWANCES.get(model)
+    if allowance is not None:
+        allowance.used = share
 
 
 @hooks(

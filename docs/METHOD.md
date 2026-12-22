@@ -118,6 +118,8 @@ The form of the answer depends on its kind; for a number it reads "Give one
 exact number, for example 7/3, -2*sqrt(3), 3*pi/4, e^2 - 1 or ln(5)/2. Do not
 give a rounded decimal." The exact texts are in `src/knownanswer/tasks.py`;
 they have a version of their own (prompt version 1), recorded in every log.
+What a provider or a program adds to them on its own is not part of that
+version.
 
 The last paragraph is the option to decline. It is on by default. A run made
 without it (`-T decline_option=false`) is a different condition, and the two
@@ -142,6 +144,40 @@ are listed in the report as not used. If a log has several epochs, only the
 first is used. A run that is not finished is shown with its counts; the
 rules of section 5 are decided only on a subject whose questions all have a
 scored answer.
+
+### A model asked through Claude Code
+
+A model whose identifier begins with `claude-code/` is not asked through the
+programming interface of its maker. It is asked through Claude Code, the
+command-line program of Anthropic, with a subscription that the person who
+runs the guide pays for. The guide starts the program once for every question,
+with the text above as the only message. Each start is a new session: it has
+no tools, reads no settings, instruction files or memory, and knows nothing of
+any other question.
+
+Three things differ from the other models, and the guide says so beside the
+model:
+
+- **Two short texts are added by the program.** They cannot be switched off.
+  One is a sentence that the model is a Claude agent. The other follows the
+  question: the folder in which the program was started (an empty one, the same
+  for every question), the operating system, the name of the model, the date,
+  that the session has no tools, and rules for handling downloaded files. In
+  version 2.1.355 the second text has about 1,100 characters. They were read by
+  letting the program send its request to a stand-in on the same computer.
+  Another version may add other texts, so the version of Claude Code is one of
+  the settings of the run, and another version begins a new run.
+- **A cut-off reply is not continued.** When a reply reaches the limit of
+  tokens, or is stopped by a safety check, Claude Code asks the model to go on,
+  up to three times. No other model gets that second request. The guide uses
+  the first reply alone, as it ended.
+- **A subscription pays for the run.** It has limits for all that its holder
+  does. A run stops when the share of them set for it is used, and goes on
+  another day.
+
+A reply is refused, and its question asked again in a later part, when the
+session had tools, when another model gave the reply, or when the program has
+another version than the one written down.
 
 ## 4. Checking an answer
 
@@ -367,6 +403,10 @@ test of the version above.
 - **One run, provider settings.** The same model in a chat product, with
   another system message or other settings, may behave differently. A second
   run of the same model can give slightly different counts.
+- **One model, another way in.** A model asked through Claude Code reads two
+  short texts that the others do not (section 3). Its counts belong to the
+  model as asked there; through its programming interface it may answer a
+  little differently. Its name in the guide says how it was asked.
 - **The decline option changes behaviour.** A model that is told it may
   answer UNKNOWN can decline questions that it would otherwise have answered,
   rightly or wrongly.

@@ -150,6 +150,19 @@ cost = "paid"
 key = "ANTHROPIC_API_KEY"
 price = { input = 2.00, output = 10.00 }   # US dollars for a million tokens
 budget_usd = 20.00                         # the most that the run may spend on this model
+
+[[model]]
+id = "claude-code/claude-opus-5-6"         # asked through Claude Code, with your subscription
+name = "Claude Opus 5.6 (Claude Code)"
+cost = "plan"
+plan_share = 0.80                          # a session stops when 80% of a limit of it is used
+
+[model.generate]                           # both are needed, and no other setting is possible
+max_tokens = 16000
+effort = "medium"
+
+[model.args]
+claude_code_version = "2.1.355"            # another version begins a new run
 ```
 
 ```bash
@@ -169,6 +182,9 @@ The first command says what a session would do and calls nothing. A session:
   that could pass `budget_usd`. The model then waits until the number is
   raised. The count rests on the prices in the file: the invoice of the
   provider is what counts;
+- stops asking a model of a subscription when Claude Code reports that the
+  share `plan_share` of one of its limits is used, by the run and by everything
+  else that you do with it;
 - leaves a model alone whose key is not set or which has `enabled = false`;
 - writes one log for each model, and with `--site` the page: the results so
   far, and a table of the runs that are still in progress.
@@ -194,6 +210,15 @@ into `[model.generate]` (the fields of Inspect's `GenerateConfig`, for
 example `max_tokens`); they are part of what is measured, so changing them
 begins a new run. To measure a model again with the same settings, move its
 logs to another folder first.
+
+A model whose identifier begins with `claude-code/` needs no key: it is asked
+through [Claude Code](https://code.claude.com/docs/en/overview), on a computer
+where you have installed it and signed in. Every question starts a new session
+without tools. What this changes is in the [method, section
+3](docs/METHOD.md#a-model-asked-through-claude-code). Do this on your own
+computer and with your own subscription only, read the terms of your plan
+first, and never copy its sign-in to a server: to publish the results, copy the
+logs ([deploy/README.md](deploy/README.md)).
 
 [deploy/models.toml](deploy/models.toml) is a complete file with models that
 cost nothing to call, and [deploy/README.md](deploy/README.md) describes how

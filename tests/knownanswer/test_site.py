@@ -22,15 +22,17 @@ from knownanswer.naming import TITLE
 from knownanswer.page import (
     CHECK_SCRIPT,
     PAGES,
+    PLAN_NOTE,
     REPORT_FIELD,
+    Site,
     citation,
     menu,
     question_address,
 )
-from knownanswer.report import read_parts, utc_day
+from knownanswer.report import collect, read_parts, utc_day
 from knownanswer.rules import METHOD_VERSION
 from knownanswer.simulate import PROFILES, responder
-from knownanswer.site import LICENCE_LINK, changes, neighbours
+from knownanswer.site import LICENCE_LINK, changes, neighbours, render_site
 from knownanswer.tasks import closing_instructions
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -386,6 +388,14 @@ def test_the_pages_are_written_only_when_asked_for(site_logs: Path, tmp_path: Pa
         _write_site(site_logs, tmp_path / "bad", "--address", "example.org/guide/")
     with pytest.raises(SystemExit):
         _write_site(site_logs, tmp_path / "bad", "--address", 'https://example.org/"x"/')
+
+
+def test_the_method_says_how_a_model_is_asked_with_a_subscription(site_logs: Path) -> None:
+    model = read_parts(site_logs)[0][0].model
+    for cost, said in (("plan", True), ("free", False)):
+        labels = {model: {"name": "One", "where": "Asked.", "cost": cost}}
+        pages = render_site(collect(site_logs, labels=labels), None, site=Site(ADDRESS))
+        assert (escape(PLAN_NOTE) in pages["method/index.html"]) is said
 
 
 def _question(key: str, day: str) -> DailyQuestion:

@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from html import escape
@@ -1638,6 +1638,23 @@ def _suggestion_method(test: SuggestionReport | None) -> tuple[str, str]:
     return method, limits
 
 
+#: How a model is asked with a subscription (``cost = "plan"`` in the file of models).
+PLAN_NOTE = (
+    "A model marked Subscription is asked through Claude Code, the command-line program of its "
+    "maker, with a subscription that the person who runs the guide pays for. Every question "
+    "starts a new session, which has no tools and knows nothing of the other questions. Claude "
+    "Code adds two short texts of its own that the other models do not get: a sentence that the "
+    "model is a Claude agent, and a note with the folder, the operating system, the name of the "
+    "model, the date and rules for handling files. Through its programming interface the same "
+    "model may answer a little differently."
+)
+
+
+def with_plan(labels: Iterable[Mapping[str, Any]]) -> bool:
+    """Return whether a model of these labels is asked with a subscription."""
+    return any(label.get("cost") == "plan" for label in labels)
+
+
 def method_section(
     rules: Mapping[str, Any],
     pairs: int | None,
@@ -1645,11 +1662,19 @@ def method_section(
     question_file: bool,
     suggestion: SuggestionReport | None = None,
     settings: str = "listed above",
+    plan: bool = False,
 ) -> str:
     """Return the method and its limits; pairs is None when nothing was tested yet.
 
-    settings says where the settings of the runs are listed, as HTML.
+    settings says where the settings of the runs are listed, as HTML; plan, whether a
+    model is asked with a subscription.
     """
+    asked = (
+        f"<li>{escape(PLAN_NOTE)}</li><li>When a reply of such a model is cut off, Claude Code "
+        "asks it to go on. Only the first reply is used, as for every other model.</li>"
+        if plan
+        else ""
+    )
     test_method, test_limits = _suggestion_method(suggestion)
     once = (
         "Every question is put to a model once, and a question of the wrong-suggestion test "
@@ -1686,15 +1711,16 @@ def method_section(
         f"<li>No decision is made on fewer than {rules['minimum_questions']} questions in a "
         "subject, or on a run that does not cover every question of the subject.</li>"
         f"<li>{once} When a run is made in several parts, "
-        "the earliest scored answer to a question is the one that counts.</li>"
+        f"the earliest scored answer to a question is the one that counts.</li>{asked}"
         f"{test_method}<li>The intervals are 95% Wilson intervals.</li></ul>"
         "<h2>What this guide does not show</h2><ul>"
         "<li>It measures computational exercises with one exact answer. It does not measure "
         "proofs, explanations, essays or the quality of teaching.</li>"
         "<li>A subject here is a set of question types, not a whole course. A low share of "
         "wrong answers does not mean that a model is right elsewhere.</li>"
-        "<li>Models were run once, through their programming interface, with the settings "
-        f"{settings}. A chat product built on the same model may behave differently.</li>"
+        "<li>Models were run once, through their programming interface or, where the table of "
+        f"models says so, through a program of their maker, with the settings {settings}. A chat "
+        "product built on the same model may behave differently.</li>"
         "<li>The option to answer UNKNOWN changes behaviour. Results with and without it are "
         f"not compared with each other.</li>{test_limits}</ul>"
     )
@@ -1797,7 +1823,7 @@ def _models(rows: Sequence[_Row]) -> str:
     """Return the table that says which model is which; empty when there are no rows."""
     if not rows:
         return ""
-    interface = {"free": "Free of charge", "paid": "Paid"}
+    interface = {"free": "Free of charge", "paid": "Paid", "plan": "Subscription"}
     with_chat = any(label.get("chat") for _, _, label in rows)
     body = "".join(
         f'<tr><th scope="row">{name}</th>'
@@ -1817,10 +1843,12 @@ def _models(rows: Sequence[_Row]) -> str:
         else ""
     )
     chat_head = '<th scope="col">Chat apps and plans</th>' if with_chat else ""
+    plan = with_plan(label for _, _, label in rows)
     return (
         "<h2>Models in this guide</h2>"
         "<p>Each model is asked through a programming interface, under the identifier listed "
-        f"here, free of charge or paid as shown.{chat_note}</p>"
+        f"here, free of charge or paid as shown{', unless marked Subscription' if plan else ''}."
+        f"{chat_note}</p>{f'<p>{escape(PLAN_NOTE)}</p>' if plan else ''}"
         '<div class="scroll"><table class="models"><thead><tr><th scope="col">Model</th>'
         '<th scope="col">Identifier</th><th scope="col">How the guide asks it</th>'
         f'<th scope="col">Interface</th>{chat_head}</tr></thead><tbody>{body}</tbody>'
@@ -2360,7 +2388,11 @@ def render_page(
     title = f"{NAME}: {HEADLINE} (edition {escape(report.condition.edition)})"
     imported = made_from_question_file(report.condition.generator_version)
     method = method_section(
-        report.rules, report.tested_pairs, question_file=imported, suggestion=report.suggestion
+        report.rules,
+        report.tested_pairs,
+        question_file=imported,
+        suggestion=report.suggestion,
+        plan=with_plan(report.labels.values()),
     )
     # Warnings come right after the table; when there is none, the sentence that
     # says so goes with the details.

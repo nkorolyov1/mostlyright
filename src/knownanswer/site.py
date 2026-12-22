@@ -48,6 +48,7 @@ from .page import (
     topic,
     upper_first,
     version_day,
+    with_plan,
 )
 from .report import INDEPENDENCE_NOTE, REPLIES_NOTE, Report, percent
 
@@ -741,6 +742,7 @@ def _method_page(report: Report, *, report_link: str | None = None) -> str:
         question_file=made_from_question_file(report.condition.generator_version),
         suggestion=report.suggestion,
         settings='listed under <a href="../data/#runs">Runs</a>',
+        plan=with_plan(report.labels.values()),
     )
     daily = (
         "<h2>The question of the day</h2><ul>"
