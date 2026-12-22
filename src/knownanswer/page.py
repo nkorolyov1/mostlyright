@@ -167,6 +167,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .guide h3{font:700 1.3125rem/1.25 var(--serif);margin:3.25rem 0 .5rem}
 .guide a{color:inherit}
 .guide code{font-size:.875em}
+.guide li code{overflow-wrap:anywhere}
 .guide :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
@@ -245,7 +246,8 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .plot-head,.plot-axis{grid-column:2;position:relative;font-size:.75rem;color:var(--ink-2);
   font-variant-numeric:tabular-nums}
 .plot-head{height:1.5rem}
-.plot-head span{position:absolute;bottom:.3rem;white-space:nowrap;padding-left:.3rem}
+.plot-head span{position:absolute;bottom:.3rem;white-space:nowrap;padding-right:.3rem;
+  transform:translateX(-100%)}
 .plot-axis{height:1.75rem}
 .plot-axis span{position:absolute;top:.4rem;transform:translateX(-50%)}
 .plot-axis span:first-child{transform:none}
@@ -253,6 +255,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 
 .guide h2.card-head{margin:3rem 0 .25rem;font-size:1.5rem}
 .card-scroll{overflow-x:auto;margin:1rem 0 0}
+.scroll,.card-scroll{position:relative}
 .guide .card{width:100%;border-top:2px solid var(--rule);border-bottom:2px solid var(--rule)}
 .guide .card thead th{font:600 .8125rem/1.3 var(--sans);vertical-align:bottom;
   padding:.75rem .75rem .6rem;border-bottom:1px solid var(--rule);min-width:6.75rem}
@@ -507,7 +510,9 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .guide .exercise p.picture-hint{display:none;font:.8125rem/1.45 var(--sans);
   color:var(--ink-2);margin:0 0 .625rem}
 .guide .verdict{display:block;margin-top:.125rem;font:600 .8125rem/1.35 var(--sans)}
-@media (max-width:40rem){.guide .exercise p.picture-hint{display:block}}
+@media (max-width:40rem){.guide .exercise p.picture-hint{display:block}
+  .plot{grid-template-columns:minmax(0,8rem) minmax(0,1fr)}
+  .guide .replies tbody th{min-width:0}}
 @media print{#tip{display:none}.guide main{max-width:none}.menu,.side-browse{display:none}}
 """
 

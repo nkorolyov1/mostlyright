@@ -527,6 +527,35 @@ app = "Claude (web, desktop and mobile apps)"
 plans = "Every plan; the default model on Free"
 source = "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6"
 
+# Claude Haiku 5.5, asked through Claude Code in the same way, but only for the
+# picture test.  The entry above asks the same model the questions of the guide,
+# through Anthropic's paid interface.
+[[model]]
+id = "claude-code/claude-haiku-5-5"
+name = "Claude Haiku 5.5 (Claude Code)"
+where = "Model by Anthropic, asked through Claude Code, its command-line program, in a new session for each question, with no tools. It was asked the picture questions only."
+cost = "plan"
+plan_share = 0.80
+connections = 4
+pictures = true
+enabled = false
+
+[model.generate]
+max_tokens = 16000
+effort = "medium"
+
+[model.args]
+claude_code_version = "2.1.355"
+
+# As for the same model above.
+[model.chat]
+checked = 2026-12-21
+
+[[model.chat.offers]]
+app = "Claude (web, desktop and mobile apps)"
+plans = "Free plan with limited use; paid plans give more"
+source = "https://claude.com/pricing"
+
 # Models called at their maker directly: OpenAI's two models behind ChatGPT.
 # OpenAI's help page on choosing a model in ChatGPT (read 21 December 2026)
 # says that the Free and Go plans use GPT-6 Luna by default in Chat, and
