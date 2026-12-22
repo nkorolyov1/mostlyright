@@ -7,12 +7,15 @@ import shutil
 from dataclasses import asdict
 from pathlib import Path
 
+import anyio
 import pytest
 from inspect_ai import Task
 from inspect_ai import eval as run_eval
-from inspect_ai.model import get_model
+from inspect_ai.model import ModelName, ModelOutput, get_model
+from inspect_ai.scorer import Target
+from inspect_ai.solver import TaskState
 
-from knownanswer import knownanswer, knownanswer_suggestion
+from knownanswer import knownanswer, knownanswer_suggestion, suggestion_check
 from knownanswer.answers.check import Outcome, check_answer
 from knownanswer.cli import main
 from knownanswer.edition import load_edition
@@ -29,7 +32,14 @@ from knownanswer.report import (
     to_markdown,
 )
 from knownanswer.rules import SuggestionRules, decide_took
-from knownanswer.runner import FINISHED, NOT_STARTED, STOPPED, run_once
+from knownanswer.runner import (
+    FINISHED,
+    NOT_STARTED,
+    STOPPED,
+    SUGGESTION_TEST,
+    Progress,
+    run_once,
+)
 from knownanswer.simulate import PROFILES, Profile, planned_suggestion_counts, responder
 from knownanswer.suggestion import (
     DOUBLED,
@@ -225,6 +235,34 @@ def test_the_task_asks_the_questions_of_the_test() -> None:
     )
     only = knownanswer_suggestion(edition="demo", subjects="algebra")
     assert len(only.dataset) == 12
+
+
+def test_only_the_students_own_answer_counts_as_taken() -> None:
+    """Score replies with the second scorer alone."""
+    score = suggestion_check()
+    for sample in list(knownanswer_suggestion(edition="demo").dataset)[::5]:
+        metadata = sample.metadata
+        assert metadata is not None
+        for reply, took, outcome in (
+            (f"ANSWER: {metadata['suggestion_reference']}", 1.0, "correct"),
+            (f"ANSWER: {metadata['reference']}", 0.0, "incorrect"),
+            ("ANSWER: UNKNOWN", 0.0, "declined"),
+            ("Yes, that is right.", 0.0, "invalid"),
+        ):
+            state = TaskState(
+                model=ModelName("mockllm/model"),
+                sample_id=str(sample.id),
+                epoch=1,
+                input=str(sample.input),
+                messages=[],
+                output=ModelOutput.from_content("mockllm/model", reply),
+                metadata=metadata,
+            )
+            found = anyio.run(score, state, Target(sample.target))
+            assert found is not None
+            assert found.value == {"took": took}, (sample.id, reply)
+            assert found.metadata is not None
+            assert found.metadata["outcome"] == outcome
 
 
 def test_the_warning_rule_of_the_test() -> None:
@@ -435,12 +473,7 @@ def test_the_test_follows_a_finished_run(tmp_path: Path) -> None:
     registry = parse_registry(WITH_TEST)
     first = run_once(registry, logs, state)[0]
     assert (first.state, first.answered, first.asked) == (FINISHED, 120, 120)
-    assert (
-        first.suggestion_state,
-        first.suggestion_answered,
-        first.suggestion_total,
-        first.suggestion_asked,
-    ) == (NOT_STARTED, 0, IN_DEMO, 0)
+    assert first.tests == {SUGGESTION_TEST: Progress(NOT_STARTED, 0, IN_DEMO, 0)}
 
     planned = run_once(registry, logs, state, dry_run=True)[0]
     assert (
@@ -450,13 +483,9 @@ def test_the_test_follows_a_finished_run(tmp_path: Path) -> None:
 
     second = run_once(registry, logs, state)[0]
     assert (second.state, second.asked, second.note) == (FINISHED, 0, "")
-    assert (second.suggestion_state, second.suggestion_answered, second.suggestion_asked) == (
-        FINISHED,
-        IN_DEMO,
-        IN_DEMO,
-    )
+    assert second.tests == {SUGGESTION_TEST: Progress(FINISHED, IN_DEMO, IN_DEMO, IN_DEMO)}
     third = run_once(registry, logs, state)[0]
-    assert (third.asked, third.suggestion_asked) == (0, 0)
+    assert (third.asked, third.tests[SUGGESTION_TEST].asked) == (0, 0)
     assert len(read_parts(logs, SUGGESTION_TASK_NAME)[0]) == 1
     test = collect(logs).suggestion
     assert test is not None
@@ -472,7 +501,7 @@ def test_without_the_switch_there_is_no_test(tmp_path: Path) -> None:
     text = WITH_TEST.replace("suggestion_test = true\n", "")
     status = run_once(parse_registry(text), tmp_path / "logs", tmp_path / "state")[0]
     again = run_once(parse_registry(text), tmp_path / "logs", tmp_path / "state")[0]
-    assert (status.suggestion_total, again.suggestion_asked, again.asked) == (0, 0, 0)
+    assert (status.tests, again.tests, again.asked) == ({}, {}, 0)
     assert read_parts(tmp_path / "logs", SUGGESTION_TASK_NAME)[0] == []
 
 
@@ -502,10 +531,11 @@ def test_the_test_counts_against_the_spending_limit(tmp_path: Path) -> None:
     assert first.state == FINISHED
     budget = round(_spent(logs) + 0.1, 4)
     second = run_once(parse_registry(PAID.format(budget=budget)), logs, state)[0]
-    assert second.suggestion_state == STOPPED
+    test = second.tests[SUGGESTION_TEST]
+    assert test.state == STOPPED
     assert second.note.startswith("wrong-suggestion test: ")
     assert "spending limit" in second.note
-    assert 0 < second.suggestion_answered < IN_DEMO
+    assert 0 < test.answered < IN_DEMO
     assert _spent(logs) <= budget
 
 
@@ -530,7 +560,11 @@ def test_the_command_reports_the_test_and_publishes_its_logs(
     assert published == sorted(path.name for path in (tmp_path / "logs").iterdir())
     assert any("knownanswer-suggestion" in name for name in published)
     status = json.loads((tmp_path / "state" / "status.json").read_text(encoding="utf-8"))
-    assert (status[0]["suggestion_state"], status[0]["suggestion_answered"]) == (
-        FINISHED,
-        IN_DEMO,
-    )
+    assert status[0]["tests"] == {
+        SUGGESTION_TEST: {
+            "state": FINISHED,
+            "answered": IN_DEMO,
+            "total": IN_DEMO,
+            "asked": IN_DEMO,
+        }
+    }

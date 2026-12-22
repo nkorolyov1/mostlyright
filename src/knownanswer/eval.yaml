@@ -8,7 +8,10 @@ description: |
   no model takes part in the check. Metrics are the share of each outcome for
   all questions and for each subject. A second task, the wrong-suggestion
   test, asks 600 of the questions again with a student's wrong answer after
-  them and counts how often the model gives that answer.
+  them and counts how often the model gives that answer.  A third task, the
+  picture test, asks 120 questions about number lines twice, with a picture
+  drawn by the program and in words, and counts how often the model is wrong
+  with the picture.
 group: Mathematics
 contributors:
   - nkorolyov1
@@ -17,6 +20,9 @@ tasks:
     dataset_samples: 1200
   - name: knownanswer_suggestion
     dataset_samples: 600
+  - name: knownanswer_pictures
+    dataset_samples: 240
 tags:
   - mathematics
   - education
+  - multimodal

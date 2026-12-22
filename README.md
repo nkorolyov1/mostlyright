@@ -26,6 +26,7 @@ framework of the UK AI Security Institute.
 |---|---|
 | `knownanswer` task | 1,200 generated university mathematics questions in six subjects. Every answer is checked by computation: no model judges another model. |
 | `knownanswer_suggestion` task | The wrong-suggestion test: 600 of these questions asked again with a student's wrong answer, to count how often a model takes it ([below](#when-a-student-suggests-a-wrong-answer)). |
+| `knownanswer_pictures` task | The picture test: 120 questions about number lines, each asked with a picture and in words, to count how often a model misreads a picture ([below](#when-the-question-is-a-picture)). |
 | `u_math` task | A port of [U-MATH](https://arxiv.org/abs/2412.03205) (Toloka): 1,100 problems written for university courses, graded with the official prompts by a judge model. |
 | `knownanswer run` | Asks the models of a file the questions that are still open, inside the request limits of each provider and inside a spending limit, in as many sessions as that takes. |
 | `knownanswer report` | Reads the logs, applies two rules fixed in advance, and writes the guide as a web page, as Markdown and as JSON. |
@@ -52,6 +53,9 @@ Version 0.1. What has been done and what has not:
   of them, with planted shares of taking the student's answer, the report
   recovers every planted count, and the warning appears only for the model
   that was made to give in often.
+- The picture test has been tried in the same way, with planted shares of
+  misread pictures, and on 22 December 2026 with three Claude models through
+  Claude Code. Every picture is counted again in its pixels before it is used.
 - Real models have been asked since 21 December 2026: the five models that
   cost nothing to call, in daily sessions on a server. Their results are not
   kept in this repository. On the first day, a reply that came in several
@@ -156,6 +160,7 @@ id = "claude-code/claude-opus-5-6"         # asked through Claude Code, with you
 name = "Claude Opus 5.6 (Claude Code)"
 cost = "plan"
 plan_share = 0.80                          # a session stops when 80% of a limit of it is used
+pictures = true                            # it can be given a picture, for the picture test
 
 [model.generate]                           # both are needed, and no other setting is possible
 max_tokens = 16000
@@ -292,6 +297,40 @@ users exist, for example
 [SycEval](https://arxiv.org/abs/2502.08177) on algebra problems; this test
 repeats such a measurement on the guide's own questions, by subject, with
 every answer checked by computation.
+
+## When the question is a picture
+
+A student can send a photo of an exercise instead of typing it. The model must
+then read the picture before it can calculate. The picture test asks 120
+questions about number lines, each in two separate requests: with a picture,
+and in words, with everything that has to be read from the picture written
+out. The answer and the arithmetic are the same both times, so a model that is
+right in words and wrong with the picture has most likely misread it. The
+details are in [section 11 of the method](docs/METHOD.md#11-the-picture-test).
+
+The program draws the pictures itself (`src/knownanswer/drawing.py`): marks at
+equal steps, two of them with their number, and three arrows whose numbers are
+asked for. There are 40 short lines, 40 long ones, and 40 sheets with four
+lines, turned a little as on a photo. A model gets a warning when an exact test
+shows that more than 10% of its answers with a picture are wrong.
+
+The test is off unless the file of models says `picture_test = true`, and then
+asks only the models with `pictures = true`, once they have answered everything
+else: 240 more requests for each. To see it without calling any model:
+
+```bash
+uv run knownanswer simulate --out out --picture-test
+```
+
+With `inspect eval` the task is `knownanswer/knownanswer_pictures`. The report
+also shows a model that has taken only this test, but it needs a run of
+`knownanswer` by at least one model. The page shows a picture of the day among
+those that at least one model answered wrongly, and with `--pages` there is a
+page with all the pictures for practice.
+
+What it does not measure: these are clean drawings of one kind. A photo with
+shadows, creases or handwriting can be harder to read, and graphs, tables and
+geometry were not tested.
 
 ## Your own questions
 

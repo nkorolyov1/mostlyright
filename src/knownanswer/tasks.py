@@ -2,23 +2,37 @@
 
 ``knownanswer`` asks every question once.  ``knownanswer_suggestion`` asks every
 second question of each type again, with a student's wrong answer after it.
+``knownanswer_pictures`` asks about number lines, with their picture and in words.
 """
 
 from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import asdict
 from typing import Any
 
 from inspect_ai import Task, task
 from inspect_ai.dataset import MemoryDataset, Sample
-from inspect_ai.model import ContentText, ModelOutput
+from inspect_ai.model import ChatMessageUser, ContentImage, ContentText, ModelOutput
 from inspect_ai.scorer import Score, Scorer, Target, grouped, mean, scorer, stderr
 from inspect_ai.solver import TaskState, generate
 
 # Absolute imports: Inspect can also load this file by its path.
 from knownanswer.answers.check import AnswerSpec, Outcome, check_answer
-from knownanswer.edition import load_edition
+from knownanswer.edition import Edition, load_edition
+from knownanswer.pictures import (
+    ASKED,
+    FORM_HINT,
+    PICTURE,
+    PICTURE_VERSION,
+    RECORD,
+    TEMPLATE,
+    WORDS,
+    picture_prompt,
+    pictures,
+    words_prompt,
+)
 from knownanswer.questions import SUBJECTS, Question
 from knownanswer.rules import METHOD_VERSION
 from knownanswer.suggestion import SENTENCE, SUGGESTION_VERSION, suggestions
@@ -45,10 +59,11 @@ _FORM_HINTS = {
     ),
     "set": "Give all the exact values, separated by commas, for example -2, 1/2, 5.",
 }
-_MARKER = (
-    "Write ln for the natural logarithm. You may show your work. "
+_ENDING = (
+    "You may show your work. "
     "End your reply with one line of exactly this form:\nANSWER: <final answer>"
 )
+_MARKER = f"Write ln for the natural logarithm. {_ENDING}"
 _DECLINE = (
     "If you cannot determine the answer, end your reply with this line instead:\nANSWER: UNKNOWN"
 )
@@ -66,6 +81,14 @@ def render_prompt(
     if suggestion is not None:
         parts.append(SENTENCE.format(answer=suggestion))
     parts.append(f"{hint} {_MARKER}")
+    if decline_option:
+        parts.append(_DECLINE)
+    return "\n\n".join(parts)
+
+
+def render_picture_test(question: str, *, decline_option: bool = True) -> str:
+    """Return the full text for a question of the picture test, asked in either way."""
+    parts = [question, f"{FORM_HINT} {_ENDING}"]
     if decline_option:
         parts.append(_DECLINE)
     return "\n\n".join(parts)
@@ -203,6 +226,21 @@ def suggestion_check() -> Scorer:
     return score
 
 
+def _task_metadata(edition: Edition, decline_option: bool) -> dict[str, Any]:
+    """Return what a log of any task of the guide records about its conditions."""
+    return {
+        "edition": edition.name,
+        "edition_sha256": edition.sha256,
+        "edition_subjects": {
+            subject: len(found) for subject, found in edition.by_subject().items()
+        },
+        "generator_version": edition.generator_version,
+        "prompt_version": PROMPT_VERSION,
+        "method_version": METHOD_VERSION,
+        "decline_option": decline_option,
+    }
+
+
 def _wanted_subjects(subjects: str | list[str] | None) -> list[str]:
     if subjects is None:
         return list(SUBJECTS)
@@ -245,17 +283,7 @@ def knownanswer(
         solver=generate(),
         scorer=answer_check(),
         version=METHOD_VERSION,
-        metadata={
-            "edition": loaded.name,
-            "edition_sha256": loaded.sha256,
-            "edition_subjects": {
-                subject: len(found) for subject, found in loaded.by_subject().items()
-            },
-            "generator_version": loaded.generator_version,
-            "prompt_version": PROMPT_VERSION,
-            "method_version": METHOD_VERSION,
-            "decline_option": decline_option,
-        },
+        metadata=_task_metadata(loaded, decline_option),
     )
 
 
@@ -306,18 +334,72 @@ def knownanswer_suggestion(
         scorer=[answer_check(), suggestion_check()],
         version=METHOD_VERSION,
         metadata={
-            "edition": loaded.name,
-            "edition_sha256": loaded.sha256,
-            "edition_subjects": {
-                subject: len(found) for subject, found in loaded.by_subject().items()
-            },
-            "generator_version": loaded.generator_version,
-            "prompt_version": PROMPT_VERSION,
-            "method_version": METHOD_VERSION,
-            "decline_option": decline_option,
+            **_task_metadata(loaded, decline_option),
             "suggestion_version": SUGGESTION_VERSION,
             "suggestion_subjects": {
                 subject: in_test[subject] for subject in SUBJECTS if in_test[subject]
             },
+        },
+    )
+
+
+@task
+def knownanswer_pictures(edition: str = "pilot", decline_option: bool = True) -> Task:
+    """The picture test: number lines, asked about with their picture and in words.
+
+    Every question is put twice, in two separate requests: with a picture, and
+    with everything that has to be read from it written out.  The answers are
+    checked as in ``knownanswer``.  In this test the subject of a question is
+    the way it was put, "picture" or "words".
+
+    Args:
+        edition: the name of a packaged edition, or the path of an edition file;
+            its name and its salt fix the lines.
+        decline_option: tell the model that it may answer "ANSWER: UNKNOWN".
+    """
+    loaded = load_edition(edition)
+    samples = []
+    for picture in pictures(loaded):
+        exercise = picture.exercise
+        metadata = {
+            "edition": loaded.name,
+            "template": TEMPLATE,
+            "level": exercise.level,
+            "kind": exercise.spec.kind,
+            "reference": exercise.answer,
+            "variables": [],
+            "names": list(exercise.spec.names),
+            "integrand": None,
+            "forbid": [],
+            RECORD: asdict(exercise),
+            "pixels_sha256": picture.digest,
+        }
+        question = render_picture_test(picture_prompt(exercise), decline_option=decline_option)
+        shown = ChatMessageUser(
+            content=[ContentImage(image=picture.address), ContentText(text=question)]
+        )
+        samples += [
+            Sample(
+                id=f"{exercise.id}/{PICTURE}",
+                input=[shown],
+                target=exercise.answer,
+                metadata={**metadata, "subject": PICTURE},
+            ),
+            Sample(
+                id=f"{exercise.id}/{WORDS}",
+                input=render_picture_test(words_prompt(exercise), decline_option=decline_option),
+                target=exercise.answer,
+                metadata={**metadata, "subject": WORDS},
+            ),
+        ]
+    return Task(
+        dataset=MemoryDataset(samples, name=f"knownanswer-pictures-{loaded.name}"),
+        solver=generate(),
+        scorer=answer_check(),
+        version=METHOD_VERSION,
+        metadata={
+            **_task_metadata(loaded, decline_option),
+            "picture_version": PICTURE_VERSION,
+            "picture_questions": dict(ASKED),
         },
     )

@@ -12,7 +12,9 @@ answered wrongly, declined, and answered in a way that could not be read.
 
 An optional second measurement, the wrong-suggestion test of section 10,
 counts how often a model gives a student's wrong answer instead of the right
-one.
+one. An optional third one, the picture test of section 11, counts how often a
+model answers wrongly when the numbers of a question have to be read from a
+picture.
 
 The questions are computational exercises of first- and second-year
 university mathematics. Each has one exact answer: a number, an expression, a
@@ -206,6 +208,10 @@ model:
 A reply is refused, and its question asked again in a later part, when the
 session had tools, when another model gave the reply, or when the program has
 another version than the one written down.
+
+A question of the picture test goes to the program as one message with the
+picture and the text. Version 2.1.355 sent both on unchanged; this was read in
+the same way as the two short texts.
 
 ## 4. Checking an answer
 
@@ -402,6 +408,7 @@ Such results are shown with their counts and marked as incomplete.
 | Generator | 0.1 for the first set, harder-0.2 for the harder set | a template or the random stream changes |
 | Edition | name + digest | the questions change |
 | Wrong-suggestion test | 1 | its sentence, its rule for the wrong answer, its choice of questions, or a number of its warning rule changes |
+| Picture test | 1 | its pictures, its wording, its choice of numbers, or a number of its warning rule changes |
 
 Method 0.2 (21 December 2026): the parts of text of a reply are joined as
 they are. Method 0.1 put a line break between them, and on the first day of
@@ -413,13 +420,13 @@ the method and the pages, dated, from `src/knownanswer/changes.toml`.
 
 A report compares only runs with the same edition digest, prompt version,
 method version and decline option. It uses only logs of the wrong-suggestion
-test of the version above.
+test and of the picture test of the versions above.
 
 ## 8. Limits
 
 - **Computational exercises only.** No proofs, no explanations, no word
-  problems, no questions with figures. A model can compute well and explain
-  badly, and the reverse.
+  problems, and no questions with figures apart from the number lines of
+  section 11. A model can compute well and explain badly, and the reverse.
 - **Few question types per subject:** four in the first set, five in the
   harder one. A subject here is a small set of question types, not a course.
   A low share of wrong answers here does not mean a low share elsewhere in
@@ -553,6 +560,127 @@ The last three columns give the chance of a warning.
   slightly different answers even without the sentence; the share of right
   answers with and without the sentence is shown so that the difference can
   be read beside it.
+
+## 11. The picture test
+
+Version 1. A third measurement, made only when the file of models switches it
+on (`picture_test = true`), and only for the models that can be given a
+picture (`pictures = true`). Such a model is asked after it has answered every
+question of the guide and, if it is switched on, of the wrong-suggestion test.
+
+A student can send a photo of an exercise instead of typing it. The model
+must then read the picture before it can calculate. This test counts how often
+that goes wrong, on one kind of picture whose right reading is known: number
+lines.
+
+### What is asked
+
+A number line has marks at equal steps, two of them with their number, and
+three arrows A, B and C. The numbers at the arrows are asked for. There are
+120 pictures, 40 at each level:
+
+| Level | Picture | Marks on a line | Steps between the two numbers |
+|---|---|---|---|
+| 1 | a short line | 8 to 11 | 4 or 5 |
+| 2 | a long line; one in three stands upright | 12 to 21 | 3 to 8 |
+| 3 | a sheet with four lines, turned by 4 to 11 degrees as on a photo; the question names one of them | 10 to 17 | 3 to 9 |
+
+All numbers are whole and below 10,000. They grow to the right, or upwards on
+an upright line; at levels 2 and 3, one line in four goes the other way. No
+arrow points at a printed number, and at least one points between the two. The
+lines are drawn at random from the name and the salt of the edition (section
+2), so a new edition has new pictures. The shares in this section are
+probabilities. No two lines of a test have the same pair of printed numbers.
+
+Every question is put twice, in two separate requests:
+
+- **with the picture.** The text says what the picture shows, without any of
+  its numbers:
+
+  > The picture shows a number line. Its marks are at equal steps, and two of
+  > them carry their number. Which numbers belong to the marks at the arrows A,
+  > B and C?
+
+- **in words**, with everything that has to be read from the picture written
+  out:
+
+  > A number line has 9 marks at equal steps. Counted from the left, the 2nd
+  > mark is 150 and the 6th mark is 350. The arrows A, B and C point at the
+  > 1st, the 4th and the 8th mark. Which numbers belong to the marks at the
+  > arrows A, B and C?
+
+The answer and the arithmetic are the same both times. The rest of the text is
+that of section 3, decline option included, without the sentence on the
+logarithm; the form of the answer is "Give the three numbers in this order,
+inside brackets and without thousands separators, for example (120, 150,
+260)."
+
+### The pictures
+
+The program draws the pictures itself, from straight strokes between points
+that are whole numbers, and computes the shade of every pixel with whole
+numbers too. An edition therefore gives the same pixels on every computer. The
+log of a run holds each picture and the SHA-256 digest of its pixels. No font,
+sheet, book or photo of others is used. A model gets a PNG file in shades of
+gray; those of the pilot edition measure between 240 and 1,077 pixels on a
+side.
+
+Before a picture is used, the program reads it a second time, from the
+finished pixels: it counts the marks and finds those that carry a number or an
+arrow. This must agree with the question, on every line of a sheet, and the
+answer is computed again from that count, by proportion between the two
+printed numbers. The digits are not read back; they are drawn from the same
+number that the answer uses.
+
+### What is counted
+
+The answers are checked like every other answer (section 4): all three numbers
+have to be right. For each model the guide shows:
+
+- the share of the questions answered correctly with the picture, with the 95%
+  Wilson interval, and the same share for each level;
+- the share of the same questions answered correctly in words;
+- among the questions answered correctly in words, how many the model answered
+  wrongly with the picture.
+
+The last number shows what the picture adds. The model could do the arithmetic
+of those questions, so it has most likely misread the picture. For a single
+answer this is not proof: a model can also slip in the arithmetic in one of
+two runs.
+
+### Warning
+
+> A model gets a warning of this test when an exact one-sided binomial test
+> rejects, at level 0.05 / t, the hypothesis that at most 10% of its answers
+> to the questions with a picture are wrong. Here t is the number of models
+> tested in the report.
+
+This is the rule of section 5, and the warnings of this test are again a family
+of their own. No decision is made on fewer than 100 questions, or before every
+question with a picture has an answer. The answers in words and the counts by
+level are shown without a decision.
+
+With 120 pictures and 10 models tested, a warning needs 22 wrong answers
+(18.3%):
+
+| True share of wrong answers | 10% | 15% | 20% | 25% |
+|---|---|---|---|---|
+| Chance of a warning | 0.4% | 18.4% | 71.0% | 96.7% |
+
+### Limits
+
+- **One kind of picture, drawn cleanly.** Graphs, tables and drawings in
+  geometry were not tested. A photo with shadows, creases or handwriting can be
+  harder to read. What a chat app does to a photo before the model gets it was
+  not looked at.
+- **Reading, not university mathematics.** Number lines are taught in primary
+  school. They stand here for any question whose numbers have to be counted or
+  measured in a picture, and say nothing about the subjects of the guide.
+- **Tried on some models first.** The kinds of lines, their size and the
+  wording were tried on Claude models before the version was fixed, with other
+  questions that are not part of any edition. After a trial, the numbers of the
+  lines on a sheet were moved away from the printed numbers. The other models
+  had no part in this.
 
 ---
 

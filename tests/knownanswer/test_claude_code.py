@@ -6,6 +6,8 @@ same situations, and writes down how it was started.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -14,7 +16,16 @@ from typing import Any
 import anyio
 import pytest
 from inspect_ai.log import read_eval_log
-from inspect_ai.model import ChatMessageSystem, ChatMessageUser, GenerateConfig, get_model
+from inspect_ai.model import (
+    ChatMessageSystem,
+    ChatMessageUser,
+    Content,
+    ContentAudio,
+    ContentImage,
+    ContentText,
+    GenerateConfig,
+    get_model,
+)
 
 from knownanswer.claude_code import (
     PROGRAM_VARIABLE,
@@ -136,7 +147,7 @@ def program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     return prints
 
 
-def _ask(question: str = "What is 2 + 2?", version: str = VERSION) -> Any:
+def _ask(question: str | list[Content] = "What is 2 + 2?", version: str = VERSION) -> Any:
     model = get_model(
         f"claude-code/{MODEL}", config=SETTINGS, memoize=False, claude_code_version=version
     )
@@ -185,6 +196,58 @@ def test_a_question_is_asked_alone_in_a_session_without_tools(
     assert f"Claude Code {VERSION}" in recorded
     for private in ("session-of-the-holder", "utilization", str(tmp_path), "a-key-that"):
         assert private not in recorded
+
+
+def test_a_picture_goes_with_its_question(program: Any, tmp_path: Path) -> None:
+    program(_init(), _reply("ANSWER: (1, 2, 3)"), _limits(), _result())
+    data = base64.b64encode(b"the bytes of a picture").decode("ascii")
+    question = [
+        ContentImage(image=f"data:image/png;base64,{data}"),
+        ContentText(text="Which numbers belong to A, B and C?"),
+    ]
+    output, call = _ask(question)
+    assert reply_text(output) == "ANSWER: (1, 2, 3)"
+
+    # The program reads one message in JSON: the picture first, then the text.
+    [start] = _starts(tmp_path)
+    arguments = start["arguments"]
+    assert arguments[arguments.index("--input-format") + 1] == "stream-json"
+    assert start["question"].count("\n") == 1
+    text = {"type": "text", "text": "Which numbers belong to A, B and C?"}
+    source = {"type": "base64", "media_type": "image/png", "data": data}
+    assert json.loads(start["question"]) == {
+        "type": "user",
+        "message": {"role": "user", "content": [{"type": "image", "source": source}, text]},
+    }
+
+    # The record of the call names the picture by its digest: the question itself holds it.
+    digest = hashlib.sha256(data.encode("ascii")).hexdigest()
+    picture = {"type": "image", "media_type": "image/png", "base64_sha256": digest}
+    assert call.request["input"] == [picture, text]
+    assert data not in json.dumps(call.request)
+
+    # Without a picture everything stays as it was.
+    _ask([ContentText(text="What is 2 + 2?")])
+    assert "--input-format" not in _starts(tmp_path)[1]["arguments"]
+    assert _starts(tmp_path)[1]["question"] == "What is 2 + 2?"
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        ContentImage(image="https://example.org/picture.png"),
+        ContentImage(image="picture.png"),
+        ContentImage(image="data:text/html;base64,PGI+"),
+        ContentAudio(audio="data:audio/wav;base64,AAAA", format="wav"),
+    ],
+)
+def test_only_a_picture_in_the_question_itself_is_sent(
+    program: Any, tmp_path: Path, part: Content
+) -> None:
+    program(_init(), _reply("ANSWER: 4"))
+    with pytest.raises(ClaudeCodeError, match="each picture in the question"):
+        _ask([part, ContentText(text="What is it?")])
+    assert not (tmp_path / "starts.jsonl").exists()
 
 
 def test_only_the_first_reply_counts_as_it_ended(program: Any) -> None:

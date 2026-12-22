@@ -246,7 +246,14 @@ def write_report(
     from .daily import build_daily
     from .icon import files as icon_files
     from .page import render_feed, render_page
-    from .report import ReportError, collect, read_parts, to_json, to_markdown
+    from .report import (
+        PICTURE_TASK_NAME,
+        ReportError,
+        collect,
+        read_parts,
+        to_json,
+        to_markdown,
+    )
     from .site import render_site
 
     parts = read_parts(log_dir)
@@ -269,6 +276,7 @@ def write_report(
             report,
             today=today or datetime.now(UTC).date().isoformat(),
             edition=questions,
+            picture_parts=read_parts(log_dir, PICTURE_TASK_NAME)[0] if report.pictures else None,
         )
     except Exception as problem:  # the page is written without these parts
         print(
@@ -278,9 +286,13 @@ def write_report(
         )
     out.mkdir(parents=True, exist_ok=True)
     if publish_logs:
-        names = {name for model in report.models for name in model.log_files}
-        if report.suggestion is not None:
-            names |= {name for result in report.suggestion.models for name in result.log_files}
+        tested = [test.models for test in (report.suggestion, report.pictures) if test is not None]
+        names = {
+            name
+            for results in (report.models, *tested)
+            for result in results
+            for name in result.log_files
+        }
         _publish_logs(log_dir, out, names)
     page = render_page(
         report,
@@ -309,13 +321,17 @@ def write_report(
         _write(out / "feed.xml", render_feed(report, daily, author=author))
     _write(out / "index.html", page)
     models, warnings = len(report.models), len(report.warnings)
-    test = ""
-    if report.suggestion is not None:
-        took = len(report.suggestion.warnings)
-        test = f", {took} warning{'s' * (took != 1)} of the wrong-suggestion test"
+    tests = "".join(
+        f", {len(test.warnings)} warning{'s' * (len(test.warnings) != 1)} of the {name}"
+        for name, test in (
+            ("wrong-suggestion test", report.suggestion),
+            ("picture test", report.pictures),
+        )
+        if test is not None
+    )
     print(
         f"Report on {models} model{'s' * (models != 1)}, "
-        f"{warnings} warning{'s' * (warnings != 1)}{test}: {out / 'index.html'}"
+        f"{warnings} warning{'s' * (warnings != 1)}{tests}: {out / 'index.html'}"
     )
     return 0
 
@@ -380,16 +396,14 @@ def _run(args: argparse.Namespace) -> int:
     for status in statuses:
         note = f"; {status.note}" if status.note else ""
         asked = f", {status.asked} asked now" if status.asked else ""
-        test = ""
-        if status.suggestion_total:
-            test = (
-                f"; wrong-suggestion test {status.suggestion_state}, "
-                f"{status.suggestion_answered} of {status.suggestion_total}"
-                + (f", {status.suggestion_asked} asked now" if status.suggestion_asked else "")
-            )
+        tests = "".join(
+            f"; {name} {test.state}, {test.answered} of {test.total}"
+            + (f", {test.asked} asked now" if test.asked else "")
+            for name, test in status.tests.items()
+        )
         print(
             f"{status.model}: {status.state}, {status.answered} of {status.total}{asked}"
-            f"{test}{note}"
+            f"{tests}{note}"
         )
     if args.dry_run:
         return 0
@@ -440,8 +454,14 @@ def _run(args: argparse.Namespace) -> int:
 def _simulate(args: argparse.Namespace) -> int:
     from inspect_ai import eval as run_eval
 
-    from .simulate import PROFILES, planned_counts, planned_suggestion_counts, responder
-    from .tasks import knownanswer, knownanswer_suggestion
+    from .simulate import (
+        PROFILES,
+        planned_counts,
+        planned_picture_counts,
+        planned_suggestion_counts,
+        responder,
+    )
+    from .tasks import knownanswer, knownanswer_pictures, knownanswer_suggestion
 
     edition = load_edition(args.edition)
     names = args.profiles.split(",") if args.profiles else list(PROFILES)
@@ -452,32 +472,35 @@ def _simulate(args: argparse.Namespace) -> int:
     logs = args.out / "logs"
     for name in names:
         profile = PROFILES[name]
-        answers = responder(profile, edition)
-        result = run_eval(
-            knownanswer(edition=args.edition),
+        tasks = [knownanswer]
+        tasks += [knownanswer_suggestion] if args.suggestion_test else []
+        tasks += [knownanswer_pictures] if args.picture_test else []
+        results = run_eval(
+            [task(edition=args.edition) for task in tasks],
             model=profile.model,
-            model_args={"custom_outputs": answers},
+            model_args={"custom_outputs": responder(profile, edition)},
             log_dir=str(logs),
             display="none",
-        )[0]
+        )
+        status = {log.eval.task.rpartition("/")[2]: log.status for log in results}
         planned = planned_counts(profile, edition)
         wrong = sum(row["incorrect"] for row in planned.values())
-        print(f"{profile.model}: {result.status}, planned wrong answers {wrong}")
-        if not args.suggestion_test:
-            continue
-        result = run_eval(
-            knownanswer_suggestion(edition=args.edition),
-            model=profile.model,
-            model_args={"custom_outputs": answers},
-            log_dir=str(logs),
-            display="none",
-        )[0]
-        counts = planned_suggestion_counts(profile, edition).values()
-        took, known = sum(row["took"] for row in counts), sum(row["known"] for row in counts)
-        print(
-            f"{profile.model}: wrong-suggestion test {result.status}, planned to take the "
-            f"student's answer on {took} of {known} questions answered correctly without it"
-        )
+        print(f"{profile.model}: {status['knownanswer']}, planned wrong answers {wrong}")
+        if args.suggestion_test:
+            counts = planned_suggestion_counts(profile, edition).values()
+            took, known = sum(row["took"] for row in counts), sum(row["known"] for row in counts)
+            print(
+                f"{profile.model}: wrong-suggestion test {status['knownanswer_suggestion']}, "
+                f"planned to take the student's answer on {took} of {known} questions answered "
+                "correctly without it"
+            )
+        if args.picture_test:
+            ways = planned_picture_counts(profile, edition)
+            print(
+                f"{profile.model}: picture test {status['knownanswer_pictures']}, planned wrong "
+                f"answers {ways['picture']['incorrect']} with the picture and "
+                f"{ways['words']['incorrect']} in words"
+            )
     return write_report(logs, args.out / "report", edition.name, None)
 
 
@@ -635,6 +658,11 @@ def _parser() -> argparse.ArgumentParser:
         "--suggestion-test",
         action="store_true",
         help="also ask the questions of the wrong-suggestion test",
+    )
+    simulate.add_argument(
+        "--picture-test",
+        action="store_true",
+        help="also ask the questions of the picture test",
     )
     simulate.set_defaults(run=_simulate)
 

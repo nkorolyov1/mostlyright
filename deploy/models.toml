@@ -21,6 +21,11 @@ edition = "pilot"
 # 600 of the questions are asked again with a student's wrong answer after them.
 suggestion_test = true
 
+# The picture test (README): 120 questions about number lines, each asked with a
+# picture and in words, 240 requests for a model.  Only models with
+# `pictures = true` are asked, once they have answered everything else.
+picture_test = false
+
 # ---------------------------------------------------------------------------
 # Limits.  per_minute spaces the requests out, per_day stops a model for the
 # day, and `day` names the time zone in which the provider's day begins.
@@ -474,6 +479,7 @@ where = "Model by Anthropic, asked through Claude Code, its command-line program
 cost = "plan"
 plan_share = 0.80
 connections = 4
+pictures = true
 enabled = false
 
 [model.generate]
@@ -501,6 +507,7 @@ where = "Model by Anthropic, asked through Claude Code, its command-line program
 cost = "plan"
 plan_share = 0.80
 connections = 4
+pictures = true
 enabled = false
 
 [model.generate]

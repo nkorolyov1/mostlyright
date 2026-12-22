@@ -22,6 +22,7 @@ from .daily import MEMORY, SUBJECT_TEMPLATES, TOPICS, Daily, DailyQuestion
 from .edition import made_from_question_file
 from .naming import NAME
 from .page import (
+    PICTURES_ADDRESS,
     Citation,
     Site,
     band,
@@ -33,6 +34,7 @@ from .page import (
     menu,
     method_section,
     names_list,
+    picture_item,
     practice_address,
     practice_count,
     practice_item,
@@ -497,6 +499,31 @@ def _question_page(
     return _page(title, "questions/", root, inner, main, within=True)
 
 
+def _practice_box(items: str, count: int, wrong: int) -> str:
+    """Return the questions of a practice page with the buttons that step through them.
+
+    `wrong` of the `count` questions were answered wrongly by a model; a box to
+    tick keeps to those.  Without scripts all the questions are shown.
+    """
+    only = ""
+    if 0 < wrong < count:
+        only = (
+            '<label class="practice-only"><input type="checkbox"> Only the '
+            f"{'question' if wrong == 1 else f'{wrong:,} questions'} that a model answered "
+            "wrongly</label>"
+        )
+    return (
+        '<div class="practice" data-practice>'
+        '<div class="practice-bar" hidden><p class="practice-position" aria-live="polite"></p>'
+        f"{only}</div>{items}"
+        '<p class="practice-steps" hidden><button type="button" class="practice-back">'
+        'Previous</button><button type="button" class="practice-next">Next question</button>'
+        "</p></div>"
+        "<noscript><style>.guide .practice-item[hidden]{display:block!important}</style>"
+        "</noscript>"
+    )
+
+
 def _practice_page(
     report: Report, daily: Daily, key: str, name: str, *, report_link: str | None = None
 ) -> str:
@@ -527,29 +554,41 @@ def _practice_page(
         f"{latest_answers(report, daily)} "
         f'<a href="{root}method/">Method version {escape(report.method_version)}</a>.</p>'
     )
-    only = ""
-    if 0 < wrong < len(found):
-        only = (
-            '<label class="practice-only"><input type="checkbox"> Only the '
-            f"{'question' if wrong == 1 else f'{wrong:,} questions'} that a model answered "
-            "wrongly</label>"
-        )
     from_file = made_from_question_file(report.condition.generator_version)
     items = "".join(
         practice_item(report, question, from_file=from_file, report_link=report_link)
         for question in found
     )
-    main = (
-        '<div class="practice" data-practice>'
-        '<div class="practice-bar" hidden><p class="practice-position" aria-live="polite"></p>'
-        f"{only}</div>{items}"
-        '<p class="practice-steps" hidden><button type="button" class="practice-back">'
-        'Previous</button><button type="button" class="practice-next">Next question</button>'
-        "</p></div>"
-        "<noscript><style>.guide .practice-item[hidden]{display:block!important}</style>"
-        "</noscript>"
-    )
+    main = _practice_box(items, len(found), wrong)
     return _page(f"Practice questions in {name}", "", root, inner, main, within=True)
+
+
+def _pictures_page(report: Report, daily: Daily, *, report_link: str | None = None) -> str:
+    """Return the practice page of the picture test: its questions, one at a time."""
+    found = sorted(
+        daily.pictures,
+        key=lambda question: hashlib.sha256(question.exercise.id.encode()).hexdigest(),
+    )
+    wrong = sum(1 for question in found if question.wrong)
+    counted = "1 picture" if len(found) == 1 else f"{len(found):,} pictures"
+    so_far = (
+        f"{counted}, {wrong:,} of them answered wrongly by at least one model."
+        if wrong
+        else f"{counted}; no model has answered any of them wrongly."
+    )
+    inner = (
+        f"{_trail([('../', 'Results'), ('../#pictures', 'Questions with a picture')])}"
+        "<h1>Practice with pictures</h1>"
+        '<p class="lead">Each picture shows number lines with three arrows. Read the numbers at '
+        "the arrows, check your answer in the box, then open the answers to see what each AI "
+        "model read.</p>"
+        f'<p class="so-far">{escape(so_far)}</p>'
+        f'<p class="meta">Edition {escape(report.condition.edition)}. The pictures are drawn by '
+        'the program behind this guide. <a href="../method/">How the picture test works</a>.</p>'
+    )
+    items = "".join(picture_item(report, question, report_link=report_link) for question in found)
+    main = _practice_box(items, len(found), wrong)
+    return _page("Practice with pictures", "", "../", inner, main, within=True)
 
 
 def _use(report: Report, daily: Daily | None, *, code_link: str | None) -> str:
@@ -585,6 +624,14 @@ def _use(report: Report, daily: Daily | None, *, code_link: str | None) -> str:
         if subjects
         else ""
     )
+    photo = (
+        "<li>If you send a model a photo of an exercise, compare the numbers in its answer with "
+        "the ones on your sheet, or type them into your question. The "
+        '<a href="../#pictures">picture test</a> shows how often each model was wrong when it '
+        "had to read a picture.</li>"
+        if report.pictures is not None
+        else ""
+    )
     teach = (
         "<li>The practice questions of a subject show every question that the models have "
         "answered so far, with the answer of each model. Students can check their own answer "
@@ -602,7 +649,7 @@ def _use(report: Report, daily: Daily | None, *, code_link: str | None) -> str:
         "<li>Solve the question of the day, and check your answer in the box under it before "
         "you open the answers. It is a question that at least one model answered wrongly, and "
         "the answers show the reply of every model as it was given.</li>"
-        f"{practice}"
+        f"{practice}{photo}"
         "<li>A model that does well in one subject can do worse in another, and the chat app "
         "of a model may answer differently from the model measured here.</li></ul>"
         "<h2>If you are a teacher</h2><ul>"
@@ -687,6 +734,13 @@ def _versions(report: Report) -> str:
             "its sentence, its rule for the wrong answer, its choice of questions or a number "
             "of its warning rule changes",
         ))
+    if report.pictures is not None:
+        rows.append((
+            "Picture test",
+            escape(report.pictures.version),
+            "its pictures, its wording, its choice of numbers or a number of its warning rule "
+            "changes",
+        ))
     body = "".join(
         f'<tr><th scope="row">{part}</th><td class="text">{version}</td>'
         f'<td class="text">{escape(when)}</td></tr>'
@@ -741,6 +795,7 @@ def _method_page(report: Report, *, report_link: str | None = None) -> str:
         report.tested_pairs,
         question_file=made_from_question_file(report.condition.generator_version),
         suggestion=report.suggestion,
+        pictures=report.pictures,
         settings='listed under <a href="../data/#runs">Runs</a>',
         plan=with_plan(report.labels.values()),
     )
@@ -919,6 +974,10 @@ def render_site(
             pages[f"{practice}index.html"] = _practice_page(
                 report, daily, subject["key"], subject["name"], report_link=site.report_link
             )
+    if daily is not None and daily.pictures:
+        pages[f"{PICTURES_ADDRESS}index.html"] = _pictures_page(
+            report, daily, report_link=site.report_link
+        )
     if daily is not None:
         for key, question in daily.questions.items():
             folder = question_address(key)

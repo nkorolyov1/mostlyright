@@ -358,6 +358,21 @@ in. The dry run of
 the first start (`knownanswer_dry`) says, for each model, how far its test
 is and what the next session would ask.
 
+## The picture test
+
+The guide can also count how often a model misreads a picture. The file of
+models of this bundle leaves it off. To switch it on, write `true` in the line
+`picture_test = false`, and `pictures = true` in the block of every model that
+can be given a picture: a model without that line is not asked. Look up first
+whether the provider takes pictures for the model, and what it counts for one;
+a picture can use more of a limit on tokens than a question in words.
+
+It adds 240 requests for a model, after everything else: 120 questions about
+number lines, each with a picture and in words. The page shows the results in
+a section of its own, with a page of all the pictures for practice. Results that
+were made on another computer (above) are shown whether the test is on here or
+not.
+
 ## A teacher's own questions
 
 The program makes an edition from a question file: a teacher's own questions

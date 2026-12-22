@@ -1,9 +1,9 @@
 """What changes on the page from day to day: the question of the day and what is new.
 
-Both come from the logs and the date alone, like the rest of the page: the
-page written again on the same day shows the same question, and anyone with
-the logs can write the same page.  This module finds the facts; the page
-puts them into words.
+With the picture test, every day has a picture of its own too.  All of this comes
+from the logs and the date alone, like the rest of the page: the page written
+again on the same day shows the same question, and anyone with the logs can write
+the same page.  This module finds the facts; the page puts them into words.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from typing import Any
 
 from .answers.check import AnswerSpec, browser_check
 from .edition import Edition
+from .pictures import PICTURE, WORDS, Exercise
 from .published import without_accounts
 from .report import (
     SIMULATED_PREFIX,
@@ -176,6 +177,27 @@ class PracticeQuestion:
 
 
 @dataclass(frozen=True, slots=True)
+class PictureQuestion:
+    """A question of the picture test that a model has answered, for practice.
+
+    Like `PracticeQuestion`, it holds the final answers and not the replies.
+    """
+
+    exercise: Exercise
+    #: The final answers to the question with its picture, and to the question in
+    #: words, in the order of the report.
+    replies: tuple[Reply, ...]
+    in_words: tuple[Reply, ...]
+    #: What a page needs to check an answer in the browser, as JSON, or an empty text.
+    check: str = ""
+
+    @property
+    def wrong(self) -> bool:
+        """Tell whether at least one model answered it wrongly with the picture."""
+        return any(reply.outcome == "incorrect" for reply in self.replies)
+
+
+@dataclass(frozen=True, slots=True)
 class Answered:
     """The answers that one model gave on one day."""
 
@@ -233,6 +255,10 @@ class Daily:
     questions: dict[str, DailyQuestion] = field(default_factory=dict)
     #: Every question that a model has answered, in the order of the edition.
     practice: tuple[PracticeQuestion, ...] = ()
+    #: Every question of the picture test that a model has answered with its picture,
+    #: and the one shown today.
+    pictures: tuple[PictureQuestion, ...] = ()
+    picture: PictureQuestion | None = None
 
 
 def _allowed(report: Report) -> Callable[[str], bool]:
@@ -481,6 +507,46 @@ def practice_questions(
     return tuple(found)
 
 
+def picture_questions(report: Report, parts: list[Part]) -> tuple[PictureQuestion, ...]:
+    """Return every question of the picture test that a model has answered with its picture.
+
+    The parts are the logs of that test.  They hold the lines of every question,
+    so the pictures can be drawn without the edition.
+    """
+    if report.pictures is None:
+        return ()
+    allowed = _allowed(report)
+    version = report.pictures.version
+    counted = [part for part in parts if part.test_version == version and allowed(part.model)]
+    runs = {run.model: run for run in join_runs(counted, report.condition)[0]}
+    replies: dict[str, dict[str, list[Reply]]] = {}
+    found: dict[str, Exercise] = {}
+    for model in (result.model for result in report.pictures.models if result.model in runs):
+        for answer in runs[model].answers.values():
+            if answer.exercise is None:
+                continue
+            exercise = Exercise.from_record(answer.exercise)
+            found[exercise.id] = exercise
+            ways = replies.setdefault(exercise.id, {PICTURE: [], WORDS: []})
+            ways[answer.subject].append(Reply(model, answer.outcome, answer.given, ""))
+    return tuple(
+        PictureQuestion(
+            exercise=exercise,
+            replies=tuple(replies[key][PICTURE]),
+            in_words=tuple(replies[key][WORDS]),
+            check=check_text(exercise.spec),
+        )
+        for key, exercise in sorted(found.items())
+        if replies[key][PICTURE]
+    )
+
+
+def picture_of(day: str, found: tuple[PictureQuestion, ...]) -> PictureQuestion | None:
+    """Return the picture of a day: one that a model misread, or any when none was misread."""
+    pool = [question for question in found if question.wrong] or list(found)
+    return min(pool, key=lambda question: _order(day, question.exercise.id), default=None)
+
+
 def _when(snapshot: Snapshot) -> str:
     parts = [
         part
@@ -570,10 +636,12 @@ def build_daily(
     today: str,
     edition: Edition | None = None,
     rules: Rules = DEFAULT_RULES,
+    picture_parts: list[Part] | None = None,
 ) -> Daily:
     """Return the question of the day and the changes of the results, from the logs of a report.
 
-    Every question shown so far comes with it, for the pages that keep them.
+    Every question shown so far comes with it, for the pages that keep them.  With the
+    logs of the picture test, its questions and the picture of the day do too.
     """
     allowed = _allowed(report)
     counted = [part for part in parts if allowed(part.model)]
@@ -588,6 +656,7 @@ def build_daily(
         key: _question(report, runs, key, day=day, turns=turns, edition=edition, notes=notes)
         for key, (day, turns) in sorted(last_shown.items())
     }
+    pictures = picture_questions(report, picture_parts or [])
     return Daily(
         today=today,
         latest=latest,
@@ -596,4 +665,6 @@ def build_daily(
         shown=tuple((day, key) for day, key, _ in reversed(days)),
         questions=questions,
         practice=practice_questions(report, runs, edition),
+        pictures=pictures,
+        picture=picture_of(today, pictures),
     )

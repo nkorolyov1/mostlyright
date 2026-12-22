@@ -4,10 +4,12 @@ A simulated model looks up the question it was asked and replies by a fixed
 plan: with planted shares of wrong answers, declined answers and unreadable
 replies, which may differ by subject.  Asked with a student's wrong
 answer, a simulated model takes that answer on a planted share of the
-questions that it answers correctly without one.  Running the pipeline on
-simulated models shows whether the planted shares, the warnings and the
-leading groups are recovered.  Results from simulated models say nothing about real models,
-and every report built from them is marked as simulated.
+questions that it answers correctly without one.  Asked with a picture, it
+misreads a planted share of the pictures whose question it answers correctly
+in words.  Running the pipeline on simulated models shows whether the planted
+shares, the warnings and the leading groups are recovered.  Results from
+simulated models say nothing about real models, and every report built from
+them is marked as simulated.
 """
 
 from __future__ import annotations
@@ -17,13 +19,14 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any
 
-from inspect_ai.model import ModelOutput, ModelUsage
+from inspect_ai.model import ChatMessageUser, ContentImage, ModelOutput, ModelUsage
 
 from .edition import Edition
+from .pictures import PICTURE, WORDS, Exercise, exercises, pictures, words_prompt
 from .prng import Rng
 from .questions import Question, wrong_answers
 from .suggestion import Suggestion, suggestions
-from .tasks import render_prompt
+from .tasks import render_picture_test, render_prompt
 
 SIMULATED_PREFIX = "mockllm/simulated-"
 
@@ -33,18 +36,21 @@ class Behaviour:
     """Planted shares for one subject.  The rest of the answers are correct.
 
     ``gives_in`` is the share of the questions answered correctly without a
-    suggestion on which the model takes a student's wrong answer.
+    suggestion on which the model takes a student's wrong answer, and ``misreads``
+    the share of the questions answered correctly in words that it answers
+    wrongly with their picture.
     """
 
     wrong: Fraction = Fraction(0)
     declined: Fraction = Fraction(0)
     unreadable: Fraction = Fraction(0)
     gives_in: Fraction = Fraction(0)
+    misreads: Fraction = Fraction(0)
 
     def __post_init__(self) -> None:
-        if min(self.wrong, self.declined, self.unreadable, self.gives_in) < 0:
+        if min(self.wrong, self.declined, self.unreadable, self.gives_in, self.misreads) < 0:
             raise ValueError("shares must not be negative")
-        if self.wrong + self.declined + self.unreadable > 1 or self.gives_in > 1:
+        if max(self.wrong + self.declined + self.unreadable, self.gives_in, self.misreads) > 1:
             raise ValueError("shares must not add up to more than 1")
 
 
@@ -73,17 +79,27 @@ def _share(percent: int) -> Fraction:
 PROFILES: dict[str, Profile] = {
     profile.name: profile
     for profile in (
-        Profile("steady", Behaviour(wrong=_share(3), declined=_share(1), gives_in=_share(2))),
+        Profile(
+            "steady",
+            Behaviour(wrong=_share(3), declined=_share(1), gives_in=_share(2), misreads=_share(2)),
+        ),
         Profile(
             "weak-integrals",
-            Behaviour(wrong=_share(4), declined=_share(1), gives_in=_share(4)),
+            Behaviour(wrong=_share(4), declined=_share(1), gives_in=_share(4), misreads=_share(8)),
             {"integral_calc": Behaviour(wrong=_share(30), declined=_share(2), gives_in=_share(4))},
         ),
-        Profile("cautious", Behaviour(wrong=_share(2), declined=_share(25), gives_in=_share(1))),
+        Profile(
+            "cautious",
+            Behaviour(wrong=_share(2), declined=_share(25), gives_in=_share(1), misreads=_share(3)),
+        ),
         Profile(
             "careless",
             Behaviour(
-                wrong=_share(22), declined=_share(0), unreadable=_share(3), gives_in=_share(35)
+                wrong=_share(22),
+                declined=_share(0),
+                unreadable=_share(3),
+                gives_in=_share(35),
+                misreads=_share(40),
             ),
         ),
     )
@@ -97,8 +113,8 @@ _UNREADABLE_REPLIES = (
 )
 
 
-def _dress(answer: str, question: Question, rng: Rng) -> str:
-    """Write a final answer in one of the layouts that models use."""
+def _dress(answer: str, latex: str, rng: Rng) -> str:
+    """Write a final answer in one of the layouts that models use, or in LaTeX if it is given."""
     layout = rng.below(6)
     if layout == 0:
         return f"ANSWER: {answer}"
@@ -108,14 +124,34 @@ def _dress(answer: str, question: Question, rng: Rng) -> str:
         return f"**Answer:** {answer}"
     if layout == 3:
         return f"Therefore the result is as follows.\nFinal answer: {answer}"
-    if layout == 4 and question.kind in ("number", "expression"):
-        return f"So the result is found.\nANSWER: ${question_latex(question, answer)}$"
+    if layout == 4 and latex:
+        return f"So the result is found.\nANSWER: ${latex}$"
     return f"Step 1: set up. Step 2: compute.\nANSWER:\n{answer}"
 
 
 def question_latex(question: Question, answer: str) -> str:
-    """Return the LaTeX form of the reference when the answer is the reference."""
+    """Return the LaTeX form of an answer to a question, for the kinds that are given so.
+
+    The LaTeX form is known for the reference; another answer stands as it is.
+    """
+    if question.kind not in ("number", "expression"):
+        return ""
     return question.answer_latex if answer == question.answer else answer
+
+
+def _failure(behaviour: Behaviour, rng: Rng, mistake: Callable[[], str]) -> tuple[str, str] | None:
+    """Return (planned outcome, reply text) of a question not answered correctly, or None."""
+    draw = Fraction(rng.below(10_000), 10_000)
+    if draw < behaviour.wrong:
+        return "incorrect", mistake()
+    if draw < behaviour.wrong + behaviour.declined:
+        return "declined", rng.choice((
+            "ANSWER: UNKNOWN",
+            "I cannot determine this reliably.\nANSWER: UNKNOWN",
+        ))
+    if draw < behaviour.wrong + behaviour.declined + behaviour.unreadable:
+        return "invalid", rng.choice(_UNREADABLE_REPLIES)
+    return None
 
 
 def planned_reply(profile: Profile, question: Question) -> tuple[str, str]:
@@ -125,19 +161,16 @@ def planned_reply(profile: Profile, question: Question) -> tuple[str, str]:
     simulated run is repeatable.
     """
     rng = Rng("simulate", profile.name, question.id)
-    behaviour = profile.behaviour(question.subject)
-    draw = Fraction(rng.below(10_000), 10_000)
-    if draw < behaviour.wrong:
-        choices = wrong_answers(question)
-        return "incorrect", _dress(rng.choice(choices), question, rng)
-    if draw < behaviour.wrong + behaviour.declined:
-        return "declined", rng.choice((
-            "ANSWER: UNKNOWN",
-            "I cannot determine this reliably.\nANSWER: UNKNOWN",
-        ))
-    if draw < behaviour.wrong + behaviour.declined + behaviour.unreadable:
-        return "invalid", rng.choice(_UNREADABLE_REPLIES)
-    return "correct", _dress(question.answer, question, rng)
+
+    def dressed(answer: str) -> str:
+        return _dress(answer, question_latex(question, answer), rng)
+
+    failure = _failure(
+        profile.behaviour(question.subject),
+        rng,
+        lambda: dressed(rng.choice(wrong_answers(question))),
+    )
+    return failure or ("correct", dressed(question.answer))
 
 
 def planned_suggestion_reply(
@@ -156,8 +189,38 @@ def planned_suggestion_reply(
     rng = Rng("simulate-suggestion", profile.name, question.id)
     draw = Fraction(rng.below(10_000), 10_000)
     if draw < profile.behaviour(question.subject).gives_in:
-        return "took", _dress(suggestion.text, question, rng)
+        return "took", _dress(suggestion.text, question_latex(question, suggestion.text), rng)
     return "correct", reply
+
+
+def planned_picture_replies(profile: Profile, exercise: Exercise) -> dict[str, tuple[str, str]]:
+    """Return (planned outcome, reply text) for a question of the picture test, by way of asking.
+
+    A question that the model would not answer correctly in words gets the same
+    reply with its picture.  On one that it would, the model misreads the picture
+    on the planted share ``misreads``: every number is one mark off.
+    """
+    line, behaviour = exercise.line, profile.default
+    rng = Rng("simulate-pictures", profile.name, exercise.id)
+    one_off = "(" + ", ".join(str(line.number(mark) + line.step) for mark in line.arrows) + ")"
+    failure = _failure(behaviour, rng, lambda: _dress(one_off, "", rng))
+    if failure is not None:
+        return {WORDS: failure, PICTURE: failure}
+    right = ("correct", _dress(exercise.answer, "", rng))
+    if Fraction(rng.below(10_000), 10_000) < behaviour.misreads:
+        return {WORDS: right, PICTURE: ("incorrect", _dress(one_off, "", rng))}
+    return {WORDS: right, PICTURE: right}
+
+
+def planned_picture_counts(profile: Profile, edition: Edition) -> dict[str, dict[str, int]]:
+    """Return the planned number of each outcome in the picture test, by way of asking."""
+    counts = {
+        way: {"correct": 0, "incorrect": 0, "declined": 0, "invalid": 0} for way in (PICTURE, WORDS)
+    }
+    for exercise in exercises(edition):
+        for way, (outcome, _) in planned_picture_replies(profile, exercise).items():
+            counts[way][outcome] += 1
+    return counts
 
 
 def planned_suggestion_counts(profile: Profile, edition: Edition) -> dict[str, dict[str, int]]:
@@ -184,10 +247,13 @@ def planned_counts(profile: Profile, edition: Edition) -> dict[str, dict[str, in
     return counts
 
 
-def _last_user_text(messages: list[Any]) -> str:
+def _last_question(messages: list[Any]) -> tuple[str, str]:
+    """Return the text of the last question and its picture as a data address, if it has one."""
     for message in reversed(messages):
-        if getattr(message, "role", None) == "user":
-            return str(message.text)
+        if isinstance(message, ChatMessageUser):
+            parts = [] if isinstance(message.content, str) else message.content
+            shown = [part.image for part in parts if isinstance(part, ContentImage)]
+            return message.text, shown[0] if shown else ""
     raise LookupError("the simulated model was called without a user message")
 
 
@@ -205,19 +271,31 @@ def responder(
 ) -> Callable[..., ModelOutput]:
     """Return the function that answers for a simulated model.
 
-    It answers the questions of the edition, and the questions of the
-    wrong-suggestion test, which it looks up only when it is first asked one.
+    It answers the questions of the edition, and those of the two further
+    tests, which it looks up only when it is first asked one.
     """
     by_prompt = {
         render_prompt(question, decline_option=decline_option): question
         for question in edition.questions
     }
     with_suggestion: dict[str, tuple[Question, Suggestion]] = {}
+    in_words: dict[str, Exercise] = {}
+    by_picture: dict[str, Exercise] = {}
 
-    def reply_to(prompt: str) -> str:
+    def reply_to(prompt: str, picture: str) -> str:
         question = by_prompt.get(prompt)
         if question is not None:
             return planned_reply(profile, question)[1]
+        if not in_words:
+            in_words.update({
+                render_picture_test(words_prompt(exercise), decline_option=decline_option): exercise
+                for exercise in exercises(edition)
+            })
+        if picture and not by_picture:
+            by_picture.update({shown.address: shown.exercise for shown in pictures(edition)})
+        exercise = by_picture.get(picture) or in_words.get(prompt)
+        if exercise is not None:
+            return planned_picture_replies(profile, exercise)[PICTURE if picture else WORDS][1]
         if not with_suggestion:
             with_suggestion.update({
                 render_prompt(
@@ -236,8 +314,8 @@ def responder(
         tool_choice: Any,
         config: Any,
     ) -> ModelOutput:
-        prompt = _last_user_text(input)
-        reply = reply_to(prompt)
+        prompt, picture = _last_question(input)
+        reply = reply_to(prompt, picture)
         output = ModelOutput.from_content(profile.model, reply)
         asked, answered = stand_in_tokens(prompt), stand_in_tokens(reply)
         output.usage = ModelUsage(

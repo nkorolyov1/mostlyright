@@ -11,7 +11,8 @@ already counted.
 
 Logs of the wrong-suggestion test are read apart from the others.  Each of
 their answers is paired with the answer of the same model to the same question
-asked without the suggestion, in the run that the guide shows.
+asked without the suggestion, in the run that the guide shows.  Logs of the
+picture test hold both answers of a pair, to the picture and to the words.
 """
 
 from __future__ import annotations
@@ -27,7 +28,8 @@ from typing import Any
 
 from inspect_ai.log import list_eval_logs, read_eval_log, read_eval_log_sample_summaries
 
-from .questions import SUBJECTS
+from .pictures import PICTURE, PICTURE_VERSION, RECORD, WORDS
+from .questions import LEVELS, SUBJECTS
 from .rules import (
     DEFAULT_RULES,
     DEFAULT_SUGGESTION_RULES,
@@ -48,6 +50,7 @@ TASK_NAME = "knownanswer"
 SCORER_NAME = "answer_check"
 SUGGESTION_TASK_NAME = "knownanswer_suggestion"
 SUGGESTION_SCORER_NAME = "suggestion_check"
+PICTURE_TASK_NAME = "knownanswer_pictures"
 OUTCOMES = ("correct", "incorrect", "declined", "invalid")
 SIMULATED_PREFIX = "mockllm/"
 
@@ -127,6 +130,8 @@ class Answer:
     took: bool | None = None
     #: The final answer as the answer reader found it in the reply.
     given: str = ""
+    #: In the picture test: the record of the lines in the picture.
+    exercise: Mapping[str, Any] | None = None
 
 
 @dataclass(slots=True)
@@ -155,10 +160,11 @@ class Part:
     #: When the first question of the log was started, in seconds; logs are put
     #: in order by it, because `created` is kept to the second only.
     began: float = 0.0
-    #: For a log of the wrong-suggestion test: the version of the test, and the
-    #: number of its questions in each subject.  Empty for other logs.
-    suggestion_version: str = ""
-    suggestion_subjects: dict[str, int] = field(default_factory=dict)
+    #: For a log of one of the two further tests: the version of the test, and the
+    #: number of its questions in each subject (in the picture test: for each way
+    #: of asking).  Empty for the logs of the guide.
+    test_version: str = ""
+    test_subjects: dict[str, int] = field(default_factory=dict)
     #: When the log was finished, or an empty text while it is written.
     completed: str = ""
 
@@ -288,6 +294,8 @@ class Report:
     #: The wrong-suggestion test, when the folder holds logs of it for the
     #: models of the guide.
     suggestion: SuggestionReport | None = None
+    #: The picture test, when the folder holds logs of it for this edition.
+    pictures: PictureReport | None = None
 
 
 @dataclass(slots=True)
@@ -353,6 +361,43 @@ class SuggestionReport:
     tested: int
 
 
+@dataclass(slots=True)
+class PictureResult:
+    """One model in the picture test."""
+
+    model: str
+    simulated: bool
+    log_files: list[str]
+    created: str
+    last_created: str
+    settings: dict[str, Any]
+    tokens: dict[str, int]
+    unscored: int
+    #: The answers to the questions with a picture, which the warning of this test is
+    #: about, and the answers to the same questions in words; None without an answer.
+    picture: SubjectResult | None
+    words: SubjectResult | None
+    #: The right answers to the questions with a picture, by level.
+    levels: dict[str, Share]
+    #: Of the questions that the model answered correctly in words, those that it
+    #: answered wrongly with the picture.
+    only_with_picture: Share | None
+
+
+@dataclass(slots=True)
+class PictureReport:
+    """The picture test: the same questions with a picture and in words."""
+
+    version: str
+    rules: dict[str, Any]
+    #: The number of questions, each of them asked in both ways.
+    expected: int
+    models: list[PictureResult]
+    warnings: list[dict[str, Any]]
+    #: The number of models on which the warning rule was applied.
+    tested: int
+
+
 def _is_task(name: str, task: str = TASK_NAME) -> bool:
     return name.rsplit("/", maxsplit=1)[-1] == task
 
@@ -408,8 +453,12 @@ def _read_header(info: Any, task: str = TASK_NAME) -> Part | None:
         settings=settings,
         versions=dict(log.eval.packages or {}),
         source=info,
-        suggestion_version=str(metadata.get("suggestion_version", "")),
-        suggestion_subjects=dict(metadata.get("suggestion_subjects") or {}),
+        test_version=str(
+            metadata.get("suggestion_version") or metadata.get("picture_version") or ""
+        ),
+        test_subjects=dict(
+            metadata.get("suggestion_subjects") or metadata.get("picture_questions") or {}
+        ),
         completed=str(log.stats.completed_at or "") if log.stats else "",
     )
 
@@ -461,6 +510,7 @@ def _read_answers(part: Part) -> None:
             notes=tuple(details.get("notes") or ()),
             took=None if took is None else bool((took.metadata or {}).get("took")),
             given=str(score.answer or "") if score else "",
+            exercise=metadata.get(RECORD),
         )
     part.began = min(starts[1:] or starts)
     part.tokens = dict(sorted(tokens.items()))
@@ -703,8 +753,8 @@ def _suggestion_parts(
         run = runs.get(part.model)
         if part.condition != condition:
             why = "another edition or condition"
-        elif part.suggestion_version != SUGGESTION_VERSION:
-            version = part.suggestion_version or "unknown"
+        elif part.test_version != SUGGESTION_VERSION:
+            version = part.test_version or "unknown"
             why = f"another version of the wrong-suggestion test ({version})"
         elif run is None:
             why = "a wrong-suggestion test of a model that has no run in this guide"
@@ -719,7 +769,7 @@ def _suggestion_parts(
 
 def _suggestion_result(run: Run, plain: Run, rules: Rules) -> SuggestionResult:
     """Pair the answers of a run of the test with those of the model's run in the guide."""
-    expected = run.used[0].suggestion_subjects
+    expected = run.used[0].test_subjects
     paired = {key: plain.answers[key] for key in run.answers if key in plain.answers}
     known = {key: run.answers[key] for key, before in paired.items() if before.outcome == "correct"}
     outcomes: Counter[str] = Counter()
@@ -819,7 +869,7 @@ def _suggestion_report(
         for result in results
         if result.warning and result.warning.warned and result.took
     ]
-    expected = joined[0].used[0].suggestion_subjects
+    expected = joined[0].used[0].test_subjects
     return SuggestionReport(
         version=SUGGESTION_VERSION,
         sentence=SENTENCE,
@@ -830,6 +880,115 @@ def _suggestion_report(
             for key, name in SUBJECTS.items()
             if expected.get(key)
         ],
+        models=results,
+        warnings=sorted(warnings, key=lambda item: (-item["share"], item["model"])),
+        tested=len(testable),
+    ), skipped
+
+
+def _picture_result(run: Run, rules: Rules) -> PictureResult:
+    """Count the answers of a run of the picture test, and compare its two ways of asking."""
+    expected = run.used[0].test_subjects
+    by_way = {
+        way: {
+            key.removesuffix(f"/{way}"): answer
+            for key, answer in run.answers.items()
+            if answer.subject == way
+        }
+        for way in (PICTURE, WORDS)
+    }
+    shown, told = by_way[PICTURE], by_way[WORDS]
+    known = [key for key, answer in told.items() if answer.outcome == "correct" and key in shown]
+    levels = {}
+    for level in LEVELS:
+        mine = [answer.outcome == "correct" for answer in shown.values() if answer.level == level]
+        if mine:
+            levels[str(level)] = _share(sum(mine), len(mine), rules)
+    return PictureResult(
+        model=run.model,
+        simulated=run.model.startswith(SIMULATED_PREFIX),
+        log_files=[part.log_file for part in run.used],
+        created=run.created,
+        last_created=run.last_created,
+        settings=run.settings,
+        tokens=run.tokens,
+        unscored=len(run.failed),
+        picture=_result(PICTURE, [*shown.values()], expected[PICTURE], rules) if shown else None,
+        words=_result(WORDS, [*told.values()], expected[WORDS], rules) if told else None,
+        levels=levels,
+        only_with_picture=(
+            _share(sum(shown[key].outcome == "incorrect" for key in known), len(known), rules)
+            if known
+            else None
+        ),
+    )
+
+
+def _picture_report(
+    parts: list[Part], condition: Condition, rules: Rules
+) -> tuple[PictureReport | None, list[dict[str, str]]]:
+    """Build the results of the picture test, and say which of its logs were not used.
+
+    The test stands on its own: it needs no run of the guide to compare with.
+    Its warning rule is the one of the guide, with the number of models tested
+    in the place of the number of (model, subject) pairs.
+    """
+    usable, skipped = [], []
+    for part in parts:
+        if part.condition == condition and part.test_version != PICTURE_VERSION:
+            version = part.test_version or "unknown"
+            why = f"another version of the picture test ({version})"
+            skipped.append({"log": part.log_file, "why": why})
+        else:
+            usable.append(part)
+    joined, more = join_runs(usable, condition)
+    skipped += more
+    if not joined:
+        return None, skipped
+    results = sorted(
+        (_picture_result(run, rules) for run in joined),
+        key=lambda result: (
+            -(result.picture.correct.share if result.picture else -1.0),
+            result.model,
+        ),
+    )
+    testable = [
+        result.picture
+        for result in results
+        if result.picture is not None
+        and result.picture.complete
+        and result.picture.scored >= rules.minimum_questions
+    ]
+    for picture in testable:
+        picture.warning = decide_warning(
+            picture.incorrect.count, picture.scored, len(testable), rules
+        )
+    warnings = [
+        {
+            "model": result.model,
+            "simulated": result.simulated,
+            "wrong": result.picture.incorrect.count,
+            "questions": result.picture.scored,
+            "share": result.picture.incorrect.share,
+            "low": result.picture.incorrect.low,
+            "high": result.picture.incorrect.high,
+            "p_value": result.picture.warning.p_value,
+            "level": result.picture.warning.level,
+            "created": result.created,
+            "last_created": result.last_created,
+            "log_files": result.log_files,
+        }
+        for result in results
+        if result.picture and result.picture.warning and result.picture.warning.warned
+    ]
+    return PictureReport(
+        version=PICTURE_VERSION,
+        rules={
+            "threshold": float(rules.warning_threshold),
+            "family_alpha": float(rules.family_alpha),
+            "minimum_questions": rules.minimum_questions,
+        },
+        expected=joined[0].used[0].test_subjects[PICTURE],
         models=results,
         warnings=sorted(warnings, key=lambda item: (-item["share"], item["model"])),
         tested=len(testable),
@@ -861,7 +1020,8 @@ def collect(
 
     The labels say what is known about a model apart from its logs (see
     `Report.labels`); only those of models in the report are kept.  Logs of
-    the wrong-suggestion test add its results (see `Report.suggestion`).
+    the two further tests add their results (see `Report.suggestion` and
+    `Report.pictures`).
     The logs of the guide may be given as `read_parts` returned them, so that
     they are read once.
     """
@@ -883,8 +1043,11 @@ def collect(
     suggestion, unpaired = _suggestion_report(
         read_parts(log_dir, SUGGESTION_TASK_NAME)[0], condition, by_model, rules, suggestion_rules
     )
-    if unpaired:
-        skipped = sorted(skipped + unpaired, key=lambda item: item["log"])
+    pictures, unused = _picture_report(read_parts(log_dir, PICTURE_TASK_NAME)[0], condition, rules)
+    skipped = sorted(skipped + unpaired + unused, key=lambda item: item["log"])
+    shown = {model.model for model in models}
+    if pictures is not None:
+        shown |= {result.model for result in pictures.models}
     simulated = [model.simulated for model in models]
     expected = chosen[0].edition_subjects
     return Report(
@@ -905,11 +1068,10 @@ def collect(
         tested_pairs=tested,
         skipped=skipped,
         labels={
-            model.model: dict(labels[model.model])
-            for model in models
-            if labels and model.model in labels
+            model: dict(label) for model, label in sorted((labels or {}).items()) if model in shown
         },
         suggestion=suggestion,
+        pictures=pictures,
     )
 
 
@@ -956,10 +1118,11 @@ def history(
 
 
 def to_json(report: Report) -> str:
-    """Return the report as JSON text; without the wrong-suggestion test, it has no key for it."""
+    """Return the report as JSON text; it has no key for a further test that was not run."""
     data = asdict(report)
-    if data["suggestion"] is None:
-        del data["suggestion"]
+    for test in ("suggestion", "pictures"):
+        if data[test] is None:
+            del data[test]
     return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 
@@ -1117,6 +1280,77 @@ def _markdown_suggestion(report: Report, test: SuggestionReport) -> list[str]:
     return [*lines, ""]
 
 
+def picture_sentence(warning: dict[str, Any], name: str | None = None) -> str:
+    """Return a warning of the picture test as one measured statement."""
+    return (
+        f"{name or warning['model']} gave a wrong answer to {warning['wrong']} of "
+        f"{warning['questions']} questions with a picture ({percent(warning['share'])}; "
+        f"95% interval {100 * warning['low']:.1f}–{100 * warning['high']:.1f}%). "
+        f"Run of {run_days(warning['created'], warning['last_created'])}."
+    )
+
+
+def _markdown_pictures(report: Report, test: PictureReport) -> list[str]:
+    threshold = percent(test.rules["threshold"], 0)
+    lines = [
+        "## When the question is a picture",
+        "",
+        f"Picture test, version {test.version}. {test.expected} questions about number lines "
+        "were asked twice, in two separate requests: with a picture, and in words, with "
+        'everything that has to be read from the picture written out. "Wrong only with the '
+        'picture" counts the questions that the model answered correctly in words and wrongly '
+        "with the picture.",
+        "",
+        f"A warning is given when a test fixed in advance shows that more than {threshold} of "
+        "the answers of a model to the questions with a picture are wrong.",
+        "",
+    ]
+    if test.warnings:
+        lines += [
+            "- " + picture_sentence(warning, _markdown_name(report, warning["model"]))
+            for warning in test.warnings
+        ]
+    else:
+        lines.append("No warning from this test.")
+    lines += [
+        "",
+        "| Model | Pictures | Right with the picture | 95% interval | Right in words "
+        "| Wrong only with the picture | Warning |",
+        "|---|---:|---:|---:|---:|---:|:---:|",
+    ]
+    for result in test.models:
+        shown, told, only = result.picture, result.words, result.only_with_picture
+        if shown is None:
+            pictures, right, spread, warned = f"0 of {test.expected}", "–", "–", "–"
+        else:
+            pictures = (
+                str(shown.scored) if shown.complete else f"{shown.scored} of {shown.expected}"
+            )
+            right, spread = percent(shown.correct.share), interval(shown.correct)
+            warned = "–" if shown.warning is None else "WARNING" if shown.warning.warned else "no"
+        lines.append(
+            f"| {_markdown_name(report, result.model)} | {pictures} | {right} | {spread} "
+            f"| {percent(told.correct.share) if told else '–'} "
+            f"| {f'{only.count} of {only.total}' if only else '–'} | {warned} |"
+        )
+    lines += [
+        "",
+        "| Model | Run of the test | Replies scored | Not scored | Input tokens "
+        "| Output tokens | Log |",
+        "|---|---|---:|---:|---:|---:|---|",
+    ]
+    lines += [
+        f"| {_markdown_name(report, result.model)} "
+        f"| {run_days(result.created, result.last_created)} "
+        f"| {sum(way.scored for way in (result.picture, result.words) if way)} "
+        f"| {result.unscored} | {result.tokens.get('input_tokens', 0)} "
+        f"| {result.tokens.get('output_tokens', 0)} "
+        f"| {', '.join(f'`{name}`' for name in result.log_files)} |"
+        for result in test.models
+    ]
+    return [*lines, ""]
+
+
 def to_markdown(report: Report) -> str:
     """Return the report as Markdown text."""
     names = {subject["key"]: subject["name"] for subject in report.subjects}
@@ -1165,6 +1399,8 @@ def to_markdown(report: Report) -> str:
         lines += _markdown_subject(report, subject["key"], subject["name"])
     if report.suggestion is not None:
         lines += _markdown_suggestion(report, report.suggestion)
+    if report.pictures is not None:
+        lines += _markdown_pictures(report, report.pictures)
     lines += [
         "## Runs",
         "",

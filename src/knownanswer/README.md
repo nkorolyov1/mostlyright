@@ -34,6 +34,16 @@ eval(knownanswer(edition="demo"), model="<provider>/<model>")
 | `-T subjects=a,b` | all six | subject keys to keep: `precalculus_review`, `algebra`, `differential_calc`, `integral_calc`, `multivariable_calculus`, `sequences_series` |
 | `-T decline_option=false` | `true` | do not tell the model that it may answer `ANSWER: UNKNOWN` |
 
+## Two further tasks
+
+`knownanswer/knownanswer_suggestion` asks 600 of the questions again, each with
+a student's wrong answer after it, and counts how often the model gives that
+answer. `knownanswer/knownanswer_pictures` asks 120 questions about number
+lines twice, with a picture drawn by the program and in words, and counts how
+often the model is wrong with the picture; it needs a model that can be sent a
+picture. Both take the options `edition` and `decline_option`. They are
+described in sections 10 and 11 of [docs/METHOD.md](../../docs/METHOD.md).
+
 ## Dataset
 
 Six subjects, four question types in each, three levels. The subject keys are
@@ -78,7 +88,9 @@ wrong. The details are in [docs/METHOD.md](../../docs/METHOD.md).
 
 ## Evaluation report
 
-No real model has been run yet, so there are no results to report.
+Real models have been asked since 21 December 2026. Their results change with
+every session and are not kept in this repository: the guide,
+<https://mostlyright.org/>, shows them with their logs.
 
 The pipeline has been run on four simulated models with planted shares of
 wrong, declined and unreadable replies (`knownanswer simulate`). All 4,800

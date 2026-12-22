@@ -1,10 +1,11 @@
 """Asking a model through Claude Code, the command-line program of its maker.
 
 A subscription to Claude includes Claude Code, and the program can be given
-one prompt and print one reply.  This provider starts it once for every
-question, as ``claude-code/<model>``.  Each start is a session of its own: it
-has no tools, reads none of the settings, instruction files or memory of the
-person at the computer, and knows nothing of any other question.
+one prompt, with pictures if there are any, and print one reply.  This provider
+starts it once for every question, as ``claude-code/<model>``.  Each start is a
+session of its own: it has no tools, reads none of the settings, instruction
+files or memory of the person at the computer, and knows nothing of any other
+question.
 
 This is not the programming interface of the maker, and the guide says so
 beside the model.  Three differences matter:
@@ -28,8 +29,10 @@ nothing about the account into a log.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 from dataclasses import dataclass, field
@@ -42,6 +45,7 @@ from inspect_ai.model import (
     ChatMessage,
     ChatMessageAssistant,
     ChatMessageUser,
+    ContentImage,
     ContentText,
     GenerateConfig,
     ModelAPI,
@@ -76,6 +80,13 @@ ARGUMENTS = (
     "--include-partial-messages",
     "--verbose",
 )
+
+#: What it is told in addition when the question has a picture: the question then comes
+#: as a message in JSON, not as a text.
+WITH_PICTURE = ("--input-format", "stream-json")
+
+#: A picture as a data address: its kind and its content.
+_PICTURE = re.compile(r"data:(image/[a-z]+);base64,([A-Za-z0-9+/=]+)")
 
 #: The variables that the program gets from the environment: no key is among them.
 _HANDED_ON = ("HOME", "PATH", "USER", "LANG")
@@ -175,6 +186,38 @@ def read_session(output: str) -> Session:
         elif kind == "result" and event.get("is_error"):
             session.error = str(event.get("result") or event.get("subtype") or "")
     return session
+
+
+def _question(message: ChatMessageUser) -> tuple[tuple[str, ...], str, Any]:
+    """Return how a question is handed to the program.
+
+    That is what the program is told besides, what it reads, and what the log
+    keeps of that: a picture is named there by its digest, because the log
+    holds the picture itself in the question.
+    """
+    if isinstance(message.content, str) or all(
+        isinstance(part, ContentText) for part in message.content
+    ):
+        return (), message.text, message.text
+    sent: list[dict[str, Any]] = []
+    kept: list[dict[str, Any]] = []
+    for part in message.content:
+        if isinstance(part, ContentText):
+            sent.append({"type": "text", "text": part.text})
+            kept.append(sent[-1])
+            continue
+        picture = _PICTURE.fullmatch(part.image) if isinstance(part, ContentImage) else None
+        if picture is None:
+            raise ClaudeCodeError(
+                "a question holds text and pictures, each picture in the question"
+            )
+        kind, data = picture.groups()
+        source = {"type": "base64", "media_type": kind, "data": data}
+        sent.append({"type": "image", "source": source})
+        digest = hashlib.sha256(data.encode("ascii")).hexdigest()
+        kept.append({"type": "image", "media_type": kind, "base64_sha256": digest})
+    line = json.dumps({"type": "user", "message": {"role": "user", "content": sent}})
+    return WITH_PICTURE, line + "\n", kept
 
 
 def _empty_folder() -> Path:
@@ -281,9 +324,9 @@ class ClaudeCode(ModelAPI):
         """Ask one question in a session of its own and return the model's first reply."""
         if tools or len(input) != 1 or not isinstance(input[0], ChatMessageUser):
             raise ClaudeCodeError("a session takes one message of a user, and no tools")
-        question = input[0].text
+        more, question, kept = _question(input[0])
         max_tokens, effort = self._settings(config)
-        arguments = [*ARGUMENTS, "--model", self.model_name, "--effort", effort]
+        arguments = [*ARGUMENTS, *more, "--model", self.model_name, "--effort", effort]
         switches = {**_SWITCHES, "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(max_tokens)}
         handed_on = {name: os.environ[name] for name in _HANDED_ON if name in os.environ}
         finished = await anyio.run_process(
@@ -316,7 +359,7 @@ class ClaudeCode(ModelAPI):
                 "program": f"Claude Code {session.version or self.version}",
                 "arguments": arguments,
                 "environment": switches,
-                "input": question,
+                "input": kept,
             },
             response={
                 "model": reply.model,

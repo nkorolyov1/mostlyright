@@ -18,6 +18,8 @@ beside the model; the guide does not measure the apps.
 ``suggestion_test = true`` switches on the wrong-suggestion test for every
 model of the file: once a model has answered every question, it is asked
 every second question of each type again, with a student's wrong answer.
+``picture_test = true`` switches on the picture test for the models marked
+``pictures = true``, which can be sent a picture; it comes last.
 """
 
 from __future__ import annotations
@@ -40,7 +42,7 @@ COSTS = ("free", "paid", "plan")
 #: What the identifier of a model that is asked through Claude Code begins with.
 PLAN_PREFIX = "claude-code/"
 
-_TOP_KEYS = {"edition", "decline_option", "suggestion_test", "limits", "model"}
+_TOP_KEYS = {"edition", "decline_option", "suggestion_test", "picture_test", "limits", "model"}
 _LIMIT_KEYS = {"per_minute", "per_day", "day"}
 _MODEL_KEYS = {
     "id",
@@ -56,6 +58,7 @@ _MODEL_KEYS = {
     "price",
     "budget_usd",
     "plan_share",
+    "pictures",
     "chat",
 }
 _PRICE_KEYS = {"input", "output"}
@@ -132,6 +135,8 @@ class Entry:
     budget_usd: float | None = None
     #: The share of the subscription at which a session stops asking, for a ``plan`` model.
     plan_share: float | None = None
+    #: The model can be sent a picture, so it takes part in the picture test.
+    pictures: bool = False
     chat: Chat | None = None
 
     @property
@@ -179,6 +184,8 @@ class Registry:
     models: tuple[Entry, ...]
     #: Ask the wrong-suggestion test after the questions of the guide.
     suggestion_test: bool = False
+    #: Ask the picture test after that, of the models that can be sent a picture.
+    picture_test: bool = False
 
     @property
     def labels(self) -> dict[str, dict[str, Any]]:
@@ -324,6 +331,14 @@ def _plan_share(raw: dict[str, Any], where: str) -> float | None:
     return share
 
 
+def _switch(raw: dict[str, Any], key: str, where: str = "") -> bool:
+    """Return a setting that is on or off, and off when it is left out."""
+    value = raw.get(key, False)
+    if not isinstance(value, bool):
+        raise RegistryError(f"{where}{key} must be true or false")
+    return value
+
+
 def _entry(raw: Any, limits: dict[str, Limit]) -> Entry:
     if not isinstance(raw, dict) or not isinstance(raw.get("id"), str) or not raw["id"].strip():
         raise RegistryError("every model needs an id of the form provider/model")
@@ -383,6 +398,7 @@ def _entry(raw: Any, limits: dict[str, Limit]) -> Entry:
         price=price,
         budget_usd=budget,
         plan_share=plan_share,
+        pictures=_switch(raw, "pictures", f"{where}: "),
         chat=_chat(raw["chat"], where) if "chat" in raw else None,
     )
 
@@ -402,9 +418,6 @@ def parse_registry(text: str) -> Registry:
     if not isinstance(raw_models, list):
         raise RegistryError("models are written as [[model]] tables")
     models = tuple(_entry(item, limits) for item in raw_models)
-    suggestion_test = raw.get("suggestion_test", False)
-    if not isinstance(suggestion_test, bool):
-        raise RegistryError("suggestion_test must be true or false")
     seen: set[str] = set()
     for entry in models:
         if entry.id in seen:
@@ -415,7 +428,8 @@ def parse_registry(text: str) -> Registry:
         decline_option=bool(raw.get("decline_option", True)),
         limits=limits,
         models=models,
-        suggestion_test=suggestion_test,
+        suggestion_test=_switch(raw, "suggestion_test"),
+        picture_test=_switch(raw, "picture_test"),
     )
 
 

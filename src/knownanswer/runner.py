@@ -10,10 +10,11 @@ open, it does nothing.
 The logs are the only memory of a run.  What a session knows about earlier
 sessions, it reads from them.
 
-When the file of models switches on the wrong-suggestion test, a model whose
-questions all have a scored answer is asked the questions of that test in
-the sessions that follow, under the same limits.  A session asks a model one
-of the two, never both.
+The file of models can switch on two further tests: the wrong-suggestion test,
+and the picture test for the models that can be sent a picture.  A model whose
+questions all have a scored answer is asked the questions of these tests in the
+sessions that follow, one test after the other and under the same limits.  A
+session asks a model the questions of the guide or those of one test, never more.
 """
 
 from __future__ import annotations
@@ -21,8 +22,8 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -41,12 +42,20 @@ from .pacing import (
     Stopper,
     limits_in_force,
 )
+from .pictures import ASKED, PICTURE_VERSION
 from .registry import Entry, Registry
-from .report import SUGGESTION_TASK_NAME, Condition, Part, read_parts
+from .report import (
+    PICTURE_TASK_NAME,
+    SUGGESTION_TASK_NAME,
+    TASK_NAME,
+    Condition,
+    Part,
+    read_parts,
+)
 from .rules import METHOD_VERSION
 from .simulate import stand_in_tokens
 from .suggestion import SUGGESTION_VERSION, suggestions
-from .tasks import PROMPT_VERSION, knownanswer, knownanswer_suggestion
+from .tasks import PROMPT_VERSION, knownanswer, knownanswer_pictures, knownanswer_suggestion
 
 NOT_STARTED = "not started"
 IN_PROGRESS = "in progress"
@@ -60,8 +69,65 @@ SENDING = {"max_retries": 6, "attempt_timeout": 900, "adaptive_connections": Fal
 #: A session stops asking a model when this many of its questions have failed.
 FAIL_AFTER = 5
 
-#: What a note about the wrong-suggestion test begins with.
-SUGGESTION_NOTE = "wrong-suggestion test"
+#: The names of the two further tests, in a status and in a note about them.
+SUGGESTION_TEST = "wrong-suggestion test"
+PICTURE_TEST = "picture test"
+
+
+@dataclass(frozen=True, slots=True)
+class Questions:
+    """What a session can ask: the questions of the guide, or those of a further test."""
+
+    #: The name of the test; empty for the questions of the guide.
+    name: str
+    #: The task that asks them, by its name in the logs, and what makes the task.
+    task: str
+    make: Callable[..., Task]
+    #: The version of the test; empty for the questions of the guide.
+    version: str
+    total: int
+    #: The questions come with pictures, so only some models can be asked.
+    pictures: bool = False
+
+
+def _question_sets(registry: Registry, edition: Edition) -> list[Questions]:
+    """Return the questions of the guide, then those of the tests that are switched on."""
+    found = [Questions("", TASK_NAME, knownanswer, "", len(edition.questions))]
+    if registry.suggestion_test:
+        total = len(suggestions(edition))
+        found.append(
+            Questions(
+                SUGGESTION_TEST,
+                SUGGESTION_TASK_NAME,
+                knownanswer_suggestion,
+                SUGGESTION_VERSION,
+                total,
+            )
+        )
+    if registry.picture_test:
+        total = sum(ASKED.values())
+        found.append(
+            Questions(
+                PICTURE_TEST,
+                PICTURE_TASK_NAME,
+                knownanswer_pictures,
+                PICTURE_VERSION,
+                total,
+                pictures=True,
+            )
+        )
+    return found
+
+
+@dataclass(slots=True)
+class Progress:
+    """How far a model is with a further test."""
+
+    state: str
+    answered: int
+    total: int
+    #: How many of its questions were asked in this session.
+    asked: int = 0
 
 
 @dataclass(slots=True)
@@ -77,13 +143,9 @@ class Status:
     asked: int = 0
     #: False for a model that is switched off and has no answer: a page leaves it out.
     listed: bool = True
-    #: The wrong-suggestion test, when the file of models switches it on: where it
-    #: stands, how many of its questions have a scored answer, and how many were
-    #: asked in this session.  It begins when the run above is finished.
-    suggestion_state: str = ""
-    suggestion_answered: int = 0
-    suggestion_total: int = 0
-    suggestion_asked: int = 0
+    #: The further tests that the model takes, by name, in the order in which they
+    #: are asked.  They begin when the run above is finished.
+    tests: dict[str, Progress] = field(default_factory=dict)
 
     def public(self) -> dict[str, Any]:
         """Return what a page may show: no key names and no messages of providers."""
@@ -115,14 +177,14 @@ def condition_of(registry: Registry, edition: Edition) -> Condition:
 def _belongs(part: Part, entry: Entry, condition: Condition, version: str = "") -> bool:
     """Return whether a log is one of the model's, made under the condition.
 
-    ``version`` is the version of the wrong-suggestion test for a log of that
-    test, and empty for the other logs.
+    ``version`` is the version of the test for a log of a further test, and empty
+    for the logs of the guide.
     """
     return (
         part.model == entry.id
         and part.condition == condition
         and part.settings_key == entry.settings_key
-        and part.suggestion_version == version
+        and part.test_version == version
     )
 
 
@@ -134,9 +196,19 @@ def _answered(parts: list[Part], entry: Entry, condition: Condition, version: st
     return found
 
 
-def _fill(purse: Purse, parts: list[Part], entry: Entry) -> None:
+#: The logs of a folder, by the name of the task that made them.
+Logs = Mapping[str, list[Part]]
+
+
+def _read_logs(folder: Path) -> Logs:
+    """Read the logs of the guide and of both further tests."""
+    tasks = (TASK_NAME, SUGGESTION_TASK_NAME, PICTURE_TASK_NAME)
+    return {task: read_parts(folder, task)[0] if folder.is_dir() else [] for task in tasks}
+
+
+def _fill(purse: Purse, logs: Logs, entry: Entry) -> None:
     """Put into the purse what every log of the model has cost, whatever its settings."""
-    for part in parts:
+    for part in (part for parts in logs.values() for part in parts):
         if part.model != entry.id:
             continue
         purse.spent += (
@@ -190,24 +262,24 @@ class _Plan:
     meter: Meter | None
     purse: Purse | None
     status: Status
+    #: What this session is about for the model: the guide or a further test.
+    questions: Questions
     allowance: Allowance | None = None
     stopper: Stopper | None = None
     task: Task | None = None
-    #: This session asks the questions of the wrong-suggestion test.
-    suggestion: bool = False
+
+    @property
+    def progress(self) -> Status | Progress:
+        """Return the record of how far the model is with these questions."""
+        return self.status.tests[self.questions.name] if self.questions.name else self.status
 
 
 def _note(plan: _Plan, note: str, state: str | None = None) -> None:
     """Record a note and a new state for the run that the session is about."""
-    status = plan.status
-    if plan.suggestion:
-        status.note = f"{SUGGESTION_NOTE}: {note}" if note else ""
-        if state is not None:
-            status.suggestion_state = state
-    else:
-        status.note = note
-        if state is not None:
-            status.state = state
+    name = plan.questions.name
+    plan.status.note = f"{name}: {note}" if name and note else note
+    if state is not None:
+        plan.progress.state = state
 
 
 def _held(
@@ -235,32 +307,33 @@ def _held(
     return None
 
 
+def _state(answered: int, total: int) -> str:
+    return FINISHED if answered >= total else IN_PROGRESS if answered else NOT_STARTED
+
+
 def _plan(
     registry: Registry,
-    parts: tuple[list[Part], list[Part]],
+    sets: list[Questions],
+    logs: Logs,
     condition: Condition,
-    totals: tuple[int, int],
     state: Path,
     environ: Mapping[str, str],
 ) -> list[_Plan]:
     """Decide for every model whether this session asks it anything, and why not.
 
-    ``parts`` holds the logs of the guide and those of the wrong-suggestion
-    test; ``totals`` the number of questions of each, the second 0 when the
-    test is not switched on.
+    ``sets`` holds the questions of the guide, then those of the further tests.
     """
-    guide, tested = parts
-    total, suggestion_total = totals
+    guide, *tests = sets
     meters: dict[str, Meter] = {}
     plans = []
     for entry in registry.models:
-        answered = _answered(guide, entry, condition)
+        answered = _answered(logs[guide.task], entry, condition)
         status = Status(
             model=entry.id,
             name=entry.name,
-            state=IN_PROGRESS if answered else NOT_STARTED,
+            state=_state(len(answered), guide.total),
             answered=len(answered),
-            total=total,
+            total=guide.total,
         )
         meter = purse = None
         if entry.limit is not None:
@@ -270,29 +343,27 @@ def _plan(
             meter = meters[entry.limit]
         if entry.price is not None and entry.budget_usd is not None:
             purse = Purse(entry.price, entry.budget_usd)
-            # Every log of the model has cost money, those of the test included.
-            _fill(purse, guide + tested, entry)
+            # Every log of the model has cost money, those of the tests included.
+            _fill(purse, logs, entry)
         allowance = Allowance(entry.plan_share) if entry.plan_share is not None else None
-        plan = _Plan(entry, answered, meter, purse, status, allowance)
+        plan = _Plan(entry, answered, meter, purse, status, guide, allowance)
         plans.append(plan)
-        if suggestion_total:
-            done = _answered(tested, entry, condition, SUGGESTION_VERSION)
-            status.suggestion_total = suggestion_total
-            status.suggestion_answered = len(done)
-            status.suggestion_state = (
-                FINISHED if len(done) >= suggestion_total else IN_PROGRESS if done else NOT_STARTED
-            )
-        if len(answered) >= total:
-            status.state = FINISHED
-            if status.suggestion_state in ("", FINISHED):
+        for test in tests:
+            if test.pictures and not entry.pictures:
                 continue
-            plan.suggestion, plan.answered = True, done
+            done = _answered(logs[test.task], entry, condition, test.version)
+            status.tests[test.name] = Progress(_state(len(done), test.total), len(done), test.total)
+            if plan.progress.state == FINISHED:
+                # Everything before this test is answered: the session is about it.
+                plan.questions, plan.answered = test, done
+        if plan.progress.state == FINISHED:
+            continue
         held = _held(entry, _block_file(state, entry), environ, purse, meter)
         if held is None:
             plan.stopper = Stopper(plan.answered, meter, purse, allowance)
             continue
         _note(plan, held[1], held[0])
-        if not entry.enabled and not plan.suggestion:
+        if not entry.enabled and plan.questions is guide:
             status.listed = bool(answered)
     return plans
 
@@ -318,9 +389,8 @@ def _tasks(plans: list[_Plan], registry: Registry, environ: Mapping[str, str]) -
             )
             plan.stopper = None
             continue
-        made = knownanswer_suggestion if plan.suggestion else knownanswer
         plan.task = task_with(
-            made(edition=registry.edition, decline_option=registry.decline_option),
+            plan.questions.make(edition=registry.edition, decline_option=registry.decline_option),
             model=model,
             early_stopping=plan.stopper,
         )
@@ -328,24 +398,15 @@ def _tasks(plans: list[_Plan], registry: Registry, environ: Mapping[str, str]) -
     return ready
 
 
-def _after(
-    plan: _Plan, log: Any, parts: list[Part], condition: Condition, total: int, state: Path
-) -> None:
-    """Bring the status of a model up to date after its part of the session.
-
-    ``parts`` and ``total`` are those of the run that the session asked: the
-    guide's, or the wrong-suggestion test's.
-    """
-    entry, status, stopper = plan.entry, plan.status, plan.stopper
+def _after(plan: _Plan, log: Any, logs: Logs, condition: Condition, state: Path) -> None:
+    """Bring the status of a model up to date after its part of the session."""
+    entry, stopper, version = plan.entry, plan.stopper, plan.questions.version
     assert stopper is not None
-    version = SUGGESTION_VERSION if plan.suggestion else ""
+    parts, total = logs[plan.questions.task], plan.questions.total
     answered = _answered(parts, entry, condition, version)
     name = Path(str(log.location)).name if log is not None else ""
     mine = [part for part in parts if part.log_file == name] if name else []
-    if plan.suggestion:
-        status.suggestion_asked = stopper.started
-    else:
-        status.asked = stopper.started
+    plan.progress.asked = stopper.started
     if mine and mine[0].scored and not _belongs(mine[0], entry, condition, version):
         # The answers exist, but the next session would not find them and would ask
         # the same questions again.  Stop here until a person has looked at it.
@@ -361,10 +422,7 @@ def _after(
         )
         _note(plan, f"the new log is not recognised as a log of this model; see {blocked}", STOPPED)
         return
-    if plan.suggestion:
-        status.suggestion_answered = len(answered)
-    else:
-        status.answered = len(answered)
+    plan.progress.answered = len(answered)
     if len(answered) >= total:
         _note(plan, "", FINISHED)
         return
@@ -417,15 +475,13 @@ def run_once(
     environ = os.environ if environ is None else environ
     edition = load_edition(registry.edition)
     condition = condition_of(registry, edition)
-    totals = (len(edition.questions), len(suggestions(edition)) if registry.suggestion_test else 0)
-    parts = read_parts(logs)[0] if logs.is_dir() else []
-    tested = read_parts(logs, SUGGESTION_TASK_NAME)[0] if logs.is_dir() else []
-    plans = _plan(registry, (parts, tested), condition, totals, state, environ)
+    sets = _question_sets(registry, edition)
+    plans = _plan(registry, sets, _read_logs(logs), condition, state, environ)
     if dry_run:
         for plan in plans:
             if plan.stopper is not None:
                 left = plan.meter.left_today if plan.meter else None
-                open_now = (totals[1] if plan.suggestion else totals[0]) - len(plan.answered)
+                open_now = plan.questions.total - len(plan.answered)
                 _note(
                     plan,
                     f"would ask up to {open_now if left is None else min(open_now, left)} "
@@ -449,17 +505,12 @@ def run_once(
                 log_buffer=1,
                 display=display,  # type: ignore[arg-type]
             )
-        parts = read_parts(logs)[0]
-        tested = read_parts(logs, SUGGESTION_TASK_NAME)[0]
+        now = _read_logs(logs)
         # A model takes part in a session once.  An interrupted session can
         # return fewer logs than it had tasks, so the logs are found by model.
         by_model = {str(log.eval.model): log for log in written}
         for plan in ready:
-            log = by_model.get(plan.entry.id)
-            if plan.suggestion:
-                _after(plan, log, tested, condition, totals[1], state)
-            else:
-                _after(plan, log, parts, condition, totals[0], state)
+            _after(plan, by_model.get(plan.entry.id), now, condition, state)
     return [plan.status for plan in plans]
 
 
