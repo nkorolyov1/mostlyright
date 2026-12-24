@@ -10,11 +10,11 @@ open, it does nothing.
 The logs are the only memory of a run.  What a session knows about earlier
 sessions, it reads from them.
 
-The file of models can switch on two further tests: the wrong-suggestion test,
-and the picture test for the models that can be sent a picture.  A model whose
-questions all have a scored answer is asked the questions of these tests in the
-sessions that follow, one test after the other and under the same limits.  A
-session asks a model the questions of the guide or those of one test, never more.
+The file of models can name an edition of harder questions and switch on two
+further tests: the wrong-suggestion test, and the picture test for the models that
+can be sent a picture.  A model whose questions all have a scored answer is asked
+these in the sessions that follow, one set after the other, in this order and under
+the same limits.  A session asks a model the questions of one set, never more.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ from inspect_ai import Task, task_with
 from inspect_ai import eval as run_eval
 from inspect_ai.model import GenerateConfig, Model, ModelOutput, ModelUsage, get_model
 
-from .edition import Edition, load_edition
+from .edition import Edition, load_edition, load_harder_edition
 from .pacing import (
     DAY_USED,
     MONEY_USED,
@@ -69,50 +69,69 @@ SENDING = {"max_retries": 6, "attempt_timeout": 900, "adaptive_connections": Fal
 #: A session stops asking a model when this many of its questions have failed.
 FAIL_AFTER = 5
 
-#: The names of the two further tests, in a status and in a note about them.
+#: The names of what comes after the questions of the guide, in a status and in a note.
+HARDER_QUESTIONS = "harder questions"
 SUGGESTION_TEST = "wrong-suggestion test"
 PICTURE_TEST = "picture test"
 
 
 @dataclass(frozen=True, slots=True)
 class Questions:
-    """What a session can ask: the questions of the guide, or those of a further test."""
+    """What a session can ask: the questions of the guide, or a set that comes after them."""
 
-    #: The name of the test; empty for the questions of the guide.
+    #: The name of the set; empty for the questions of the guide.
     name: str
     #: The task that asks them, by its name in the logs, and what makes the task.
     task: str
     make: Callable[..., Task]
-    #: The version of the test; empty for the questions of the guide.
-    version: str
+    #: The edition that the task is given, and the condition that its logs record.
+    edition: str
+    condition: Condition
     total: int
+    #: The version of a further test; empty for the questions of the guide and the harder ones.
+    version: str = ""
     #: The questions come with pictures, so only some models can be asked.
     pictures: bool = False
 
 
 def _question_sets(registry: Registry, edition: Edition) -> list[Questions]:
-    """Return the questions of the guide, then those of the tests that are switched on."""
-    found = [Questions("", TASK_NAME, knownanswer, "", len(edition.questions))]
+    """Return the questions of the guide, the harder ones, then those of the tests switched on."""
+    name, condition = registry.edition, condition_of(registry, edition)
+    found = [Questions("", TASK_NAME, knownanswer, name, condition, len(edition.questions))]
+    if registry.harder_edition is not None:
+        harder = load_harder_edition(registry.harder_edition)
+        found.append(
+            Questions(
+                HARDER_QUESTIONS,
+                TASK_NAME,
+                knownanswer,
+                registry.harder_edition,
+                condition_of(registry, harder),
+                len(harder.questions),
+            )
+        )
     if registry.suggestion_test:
-        total = len(suggestions(edition))
         found.append(
             Questions(
                 SUGGESTION_TEST,
                 SUGGESTION_TASK_NAME,
                 knownanswer_suggestion,
-                SUGGESTION_VERSION,
-                total,
+                name,
+                condition,
+                len(suggestions(edition)),
+                version=SUGGESTION_VERSION,
             )
         )
     if registry.picture_test:
-        total = sum(ASKED.values())
         found.append(
             Questions(
                 PICTURE_TEST,
                 PICTURE_TASK_NAME,
                 knownanswer_pictures,
-                PICTURE_VERSION,
-                total,
+                name,
+                condition,
+                sum(ASKED.values()),
+                version=PICTURE_VERSION,
                 pictures=True,
             )
         )
@@ -121,7 +140,7 @@ def _question_sets(registry: Registry, edition: Edition) -> list[Questions]:
 
 @dataclass(slots=True)
 class Progress:
-    """How far a model is with a further test."""
+    """How far a model is with a set that comes after the questions of the guide."""
 
     state: str
     answered: int
@@ -143,8 +162,8 @@ class Status:
     asked: int = 0
     #: False for a model that is switched off and has no answer: a page leaves it out.
     listed: bool = True
-    #: The further tests that the model takes, by name, in the order in which they
-    #: are asked.  They begin when the run above is finished.
+    #: The harder questions and the further tests that the model takes, by name, in the
+    #: order in which they are asked.  They begin when the run above is finished.
     tests: dict[str, Progress] = field(default_factory=dict)
 
     def public(self) -> dict[str, Any]:
@@ -174,34 +193,31 @@ def condition_of(registry: Registry, edition: Edition) -> Condition:
     )
 
 
-def _belongs(part: Part, entry: Entry, condition: Condition, version: str = "") -> bool:
-    """Return whether a log is one of the model's, made under the condition.
-
-    ``version`` is the version of the test for a log of a further test, and empty
-    for the logs of the guide.
-    """
+def _belongs(part: Part, entry: Entry, questions: Questions) -> bool:
+    """Return whether a log is one in which the model was asked these questions."""
     return (
         part.model == entry.id
-        and part.condition == condition
+        and part.condition == questions.condition
         and part.settings_key == entry.settings_key
-        and part.test_version == version
+        and part.test_version == questions.version
     )
-
-
-def _answered(parts: list[Part], entry: Entry, condition: Condition, version: str = "") -> set[str]:
-    found: set[str] = set()
-    for part in parts:
-        if _belongs(part, entry, condition, version):
-            found |= part.scored.keys()
-    return found
 
 
 #: The logs of a folder, by the name of the task that made them.
 Logs = Mapping[str, list[Part]]
 
 
+def _answered(logs: Logs, entry: Entry, questions: Questions) -> set[str]:
+    """Return which of these questions have a scored answer of the model."""
+    found: set[str] = set()
+    for part in logs[questions.task]:
+        if _belongs(part, entry, questions):
+            found |= part.scored.keys()
+    return found
+
+
 def _read_logs(folder: Path) -> Logs:
-    """Read the logs of the guide and of both further tests."""
+    """Read the logs of the guide, with those of the harder questions, and of both tests."""
     tasks = (TASK_NAME, SUGGESTION_TASK_NAME, PICTURE_TASK_NAME)
     return {task: read_parts(folder, task)[0] if folder.is_dir() else [] for task in tasks}
 
@@ -262,7 +278,7 @@ class _Plan:
     meter: Meter | None
     purse: Purse | None
     status: Status
-    #: What this session is about for the model: the guide or a further test.
+    #: What this session is about for the model: the guide, or a set that comes after it.
     questions: Questions
     allowance: Allowance | None = None
     stopper: Stopper | None = None
@@ -315,19 +331,18 @@ def _plan(
     registry: Registry,
     sets: list[Questions],
     logs: Logs,
-    condition: Condition,
     state: Path,
     environ: Mapping[str, str],
 ) -> list[_Plan]:
     """Decide for every model whether this session asks it anything, and why not.
 
-    ``sets`` holds the questions of the guide, then those of the further tests.
+    ``sets`` holds the questions of the guide, then the sets that come after them.
     """
     guide, *tests = sets
     meters: dict[str, Meter] = {}
     plans = []
     for entry in registry.models:
-        answered = _answered(logs[guide.task], entry, condition)
+        answered = _answered(logs, entry, guide)
         status = Status(
             model=entry.id,
             name=entry.name,
@@ -343,7 +358,7 @@ def _plan(
             meter = meters[entry.limit]
         if entry.price is not None and entry.budget_usd is not None:
             purse = Purse(entry.price, entry.budget_usd)
-            # Every log of the model has cost money, those of the tests included.
+            # Every log of the model has cost money, whatever was asked in it.
             _fill(purse, logs, entry)
         allowance = Allowance(entry.plan_share) if entry.plan_share is not None else None
         plan = _Plan(entry, answered, meter, purse, status, guide, allowance)
@@ -351,10 +366,10 @@ def _plan(
         for test in tests:
             if test.pictures and not entry.pictures:
                 continue
-            done = _answered(logs[test.task], entry, condition, test.version)
+            done = _answered(logs, entry, test)
             status.tests[test.name] = Progress(_state(len(done), test.total), len(done), test.total)
             if plan.progress.state == FINISHED:
-                # Everything before this test is answered: the session is about it.
+                # Everything before this set is answered: the session is about it.
                 plan.questions, plan.answered = test, done
         if plan.progress.state == FINISHED:
             continue
@@ -390,7 +405,9 @@ def _tasks(plans: list[_Plan], registry: Registry, environ: Mapping[str, str]) -
             plan.stopper = None
             continue
         plan.task = task_with(
-            plan.questions.make(edition=registry.edition, decline_option=registry.decline_option),
+            plan.questions.make(
+                edition=plan.questions.edition, decline_option=registry.decline_option
+            ),
             model=model,
             early_stopping=plan.stopper,
         )
@@ -398,16 +415,15 @@ def _tasks(plans: list[_Plan], registry: Registry, environ: Mapping[str, str]) -
     return ready
 
 
-def _after(plan: _Plan, log: Any, logs: Logs, condition: Condition, state: Path) -> None:
+def _after(plan: _Plan, log: Any, logs: Logs, state: Path) -> None:
     """Bring the status of a model up to date after its part of the session."""
-    entry, stopper, version = plan.entry, plan.stopper, plan.questions.version
+    entry, stopper, total = plan.entry, plan.stopper, plan.questions.total
     assert stopper is not None
-    parts, total = logs[plan.questions.task], plan.questions.total
-    answered = _answered(parts, entry, condition, version)
+    parts, answered = logs[plan.questions.task], _answered(logs, entry, plan.questions)
     name = Path(str(log.location)).name if log is not None else ""
     mine = [part for part in parts if part.log_file == name] if name else []
     plan.progress.asked = stopper.started
-    if mine and mine[0].scored and not _belongs(mine[0], entry, condition, version):
+    if mine and mine[0].scored and not _belongs(mine[0], entry, plan.questions):
         # The answers exist, but the next session would not find them and would ask
         # the same questions again.  Stop here until a person has looked at it.
         blocked = _block_file(state, entry)
@@ -473,10 +489,8 @@ def run_once(
         display: how Inspect shows its progress.
     """
     environ = os.environ if environ is None else environ
-    edition = load_edition(registry.edition)
-    condition = condition_of(registry, edition)
-    sets = _question_sets(registry, edition)
-    plans = _plan(registry, sets, _read_logs(logs), condition, state, environ)
+    sets = _question_sets(registry, load_edition(registry.edition))
+    plans = _plan(registry, sets, _read_logs(logs), state, environ)
     if dry_run:
         for plan in plans:
             if plan.stopper is not None:
@@ -510,7 +524,7 @@ def run_once(
         # return fewer logs than it had tasks, so the logs are found by model.
         by_model = {str(log.eval.model): log for log in written}
         for plan in ready:
-            _after(plan, by_model.get(plan.entry.id), now, condition, state)
+            _after(plan, by_model.get(plan.entry.id), now, state)
     return [plan.status for plan in plans]
 
 

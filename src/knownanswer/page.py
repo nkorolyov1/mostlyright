@@ -270,6 +270,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .guide .card td.is-warn{background:var(--critical-wash)}
 .score{display:block;font:700 1.625rem/1.1 var(--sans);letter-spacing:-.01em;
   font-variant-numeric:tabular-nums}
+.guide .counted .score{font-size:1.25rem;white-space:nowrap}
 .cell-note{display:block;margin-top:.3rem;font:.75rem/1.35 var(--sans);color:var(--ink-2)}
 .cell-state{display:block;font:600 .875rem/1.3 var(--sans);color:var(--ink-2)}
 .idle .cell-state{font-weight:400}
@@ -369,6 +370,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .o-declined,.o-invalid{color:var(--ink-2);font-weight:600}
 .working,.where{margin:.5rem 0 0;border-top:1px solid var(--hairline)}
 .working>summary,.where>summary{font:.9375rem/1.4 var(--sans);padding:.6rem 0}
+.where p,.reveal .right{overflow-x:auto}
 .guide pre.reply{font:.8125rem/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   white-space:pre-wrap;overflow-wrap:anywhere;max-height:28rem;overflow:auto;margin:0 0 .5rem;
   padding:.75rem 1rem;background:var(--wash);border-radius:4px}
@@ -913,6 +915,11 @@ def _hero(
     kind = "course question" if imported else "university mathematics question"
     total = sum(int(subject["questions"]) for subject in report.subjects)
     subjects = len(report.subjects)
+    harder = (
+        ' There is also a <a href="#harder">table of harder questions</a>.'
+        if report.harder is not None
+        else ""
+    )
     method = f"Method version {escape(report.method_version)}"
     if method_link:
         method = f'<a href="{escape(method_link, quote=True)}">{method}</a>'
@@ -924,7 +931,7 @@ def _hero(
         '<nav class="pick" aria-labelledby="pick-title">'
         '<p class="pick-title" id="pick-title">Before you rely on a model for your course, '
         f"pick your subject:</p>{subject_list(report, subject_link)}</nav>"
-        f'<p class="so-far">{_so_far(report, every_day=every_day)}</p>'
+        f'<p class="so-far">{_so_far(report, every_day=every_day)}{harder}</p>'
         f'<p class="meta">Edition {escape(report.condition.edition)}{source}, {per_subject}. '
         f"{latest_answers(report, daily)} {option} {method}.</p>"
         f"{_today_link(report, daily)}"
@@ -992,7 +999,7 @@ def _warning_item(report: Report, warning: Mapping[str, Any], names: dict[str, s
     )
 
 
-def subject_warnings(report: Report, key: str) -> str:
+def subject_warnings(report: Report, key: str, *, level: int = 2) -> str:
     """Return the warnings of one subject under their heading, or nothing when it has none."""
     names = {subject["key"]: subject["name"] for subject in report.subjects}
     items = [
@@ -1004,7 +1011,7 @@ def subject_warnings(report: Report, key: str) -> str:
         return ""
     threshold = percent(report.rules["warning_threshold"], 0)
     return (
-        "<h2>Warnings</h2>"
+        f"<h{level}>Warnings</h{level}>"
         f"<p>A warning states a measured fact: a test fixed before the run shows that more than "
         f"{threshold} of a model\u2019s answers in the subject were wrong. It is not a "
         "judgement of the model as a whole.</p>"
@@ -1028,6 +1035,12 @@ def shown_share(count: int, total: int) -> str:
     return f"{min(max(100 * count / total, 0.1), 99.9):.1f}%"
 
 
+def _few(report: Report) -> bool:
+    """Return whether a subject of the edition has too few questions for a share or a decision."""
+    minimum = int(report.rules["minimum_questions"])
+    return any(int(subject["questions"]) < minimum for subject in report.subjects)
+
+
 def _card_cell(
     result: SubjectResult | None,
     label: str,
@@ -1039,7 +1052,8 @@ def _card_cell(
     """Return one box of the table: the share of right answers, what is left, and the marks.
 
     No share is shown before ``minimum`` answers, the number below which the
-    guide makes no decision; the marks need a complete run, as the rules do.
+    guide makes no decision; the marks need a complete run, as the rules do.  A
+    subject that has fewer questions than that shows the counts once all are answered.
     The leading group is marked only when ``compared``: when at least two
     models have finished the subject.  A model alone in it leads by default,
     and a reader would take the mark for a win over the models still running.
@@ -1050,16 +1064,27 @@ def _card_cell(
     answered = f"{result.scored:,} of {result.expected:,} answered"
     done = min(1.0, result.scored / max(result.expected, 1))
     bar = f'<span class="bar"><i style="width:{100 * done:.1f}%"></i></span>'
-    if result.scored < minimum:
+    few = result.scored < minimum
+    if few and not result.complete:
         return (
             f'<td class="measuring{extra}"{data}><span class="cell-state">Measuring</span>'
             f'<span class="cell-note">{answered}</span>{bar}</td>'
         )
     total = result.correct.total
-    notes = [f"{shown_share(result.incorrect.count, total)} wrong"]
+
+    def figure(count: int) -> str:
+        return f"{count:,}" if few else shown_share(count, total)
+
+    notes = [f"{figure(result.incorrect.count)} wrong"]
     other = result.declined.count + result.invalid.count
     if other:
-        notes.append(f"{shown_share(other, total)} declined or unreadable")
+        notes.append(f"{figure(other)} declined or unreadable")
+    if few:
+        shown = "".join(f'<span class="cell-note">{note}</span>' for note in notes)
+        return (
+            f'<td class="counted{extra}"{data}><span class="score">{result.correct.count:,} of '
+            f'{total:,}<span class="vh"> right</span></span>{shown}</td>'
+        )
     classes, marks = [], []
     if result.complete:
         if compared and result.leading is not None and result.leading.leading:
@@ -1097,7 +1122,15 @@ def _card_order(report: Report) -> list[ModelResult]:
 
 
 def _card(report: Report, *, subject_link: Callable[[str], str] | None = None) -> str:
-    """Return the table at the top: one row per model, one box per subject.
+    """Return the table at the top under its heading, with the key to its marks."""
+    return (
+        '<h2 class="card-head">Right answers by subject</h2>'
+        f"{_card_table(report, subject_link)}{_card_legend(report)}"
+    )
+
+
+def _card_table(report: Report, subject_link: Callable[[str], str] | None) -> str:
+    """Return a table with one row per model and one box per subject.
 
     With subject_link, the name of each subject leads to its results.
     """
@@ -1127,19 +1160,18 @@ def _card(report: Report, *, subject_link: Callable[[str], str] | None = None) -
         overall = _card_cell(model.overall, "All subjects", minimum, extra=" all")
         rows.append(f'<tr><th scope="row">{_name(model, report)}</th>{cells}{overall}</tr>')
     return (
-        '<h2 class="card-head">Right answers by subject</h2>'
         '<div class="card-scroll"><table class="card" aria-describedby="card-legend">'
         f'<thead><tr><th scope="col">Model</th>{head}'
         '<th class="all" scope="col">All subjects</th></tr></thead>'
-        f"<tbody>{''.join(rows)}</tbody></table></div>{_card_legend(report)}"
+        f"<tbody>{''.join(rows)}</tbody></table></div>"
     )
 
 
-def subject_card(report: Report, key: str, name: str) -> str:
+def subject_card(report: Report, key: str, name: str, *, legend: bool = True) -> str:
     """Return the table of one subject: one row per model, the finished runs best first.
 
     A run that is not finished is not ranked, as in the table at the top: its
-    share can change.
+    share can change.  The second table of a page goes without the key to the marks.
     """
     minimum = int(report.rules["minimum_questions"])
     found = {model.model: model.subjects.get(key) for model in report.models}
@@ -1162,7 +1194,7 @@ def subject_card(report: Report, key: str, name: str) -> str:
     return (
         '<div class="card-scroll"><table class="card card-one" aria-describedby="card-legend">'
         f'<thead><tr><th scope="col">Model</th><th scope="col">{escape(name)}</th></tr></thead>'
-        f"<tbody>{rows}</tbody></table></div>{_card_legend(report)}"
+        f"<tbody>{rows}</tbody></table></div>{_card_legend(report) if legend else ''}"
     )
 
 
@@ -1170,6 +1202,7 @@ def _card_legend(report: Report) -> str:
     """Return the key to the marks of the table."""
     minimum = int(report.rules["minimum_questions"])
     threshold = percent(report.rules["warning_threshold"], 0)
+    counts = f"<li><span></span><span>{few_note(report)}</span></li>" if _few(report) else ""
     return (
         '<ul class="legend" id="card-legend">'
         "<li><span></span><span>The large figure is the share of questions that the model "
@@ -1182,7 +1215,104 @@ def _card_legend(report: Report) -> str:
         f"{threshold} of the model\u2019s answers in the subject were wrong.</span></li>"
         f"<li><span></span><span>Measuring: fewer than {minimum} answers so far, too few for "
         "a figure. Both marks are given only when a model has answered every question of a "
-        "subject.</span></li></ul>"
+        f"subject.</span></li>{counts}</ul>"
+    )
+
+
+def few_note(report: Report) -> str:
+    """Return why a table gives counts, for an edition with few questions in a subject."""
+    minimum = int(report.rules["minimum_questions"])
+    counts = {int(subject["questions"]) for subject in report.subjects}
+    where = f"only {counts.pop():,}" if len(counts) == 1 else f"fewer than {minimum}"
+    return (
+        f"With {where} questions in a subject, the table gives counts: a percentage, a leading "
+        f"group or a warning needs at least {minimum}."
+    )
+
+
+def _harder_so_far(harder: Report) -> str:
+    """Return how many answers to the harder questions are in, and from how many models."""
+    models = len(harder.models)
+    expected = models * sum(int(subject["questions"]) for subject in harder.subjects)
+    answered = sum(model.overall.scored for model in harder.models)
+    if answered >= expected:
+        return f"All {expected:,} answers of {_plural(models, 'model')} are in."
+    return f"So far {answered:,} of {expected:,} answers are in, from {_plural(models, 'model')}."
+
+
+def harder_kind(harder: Report) -> str:
+    """Return what the harder questions are, as the end of a sentence."""
+    if made_from_question_file(harder.condition.generator_version):
+        return "from a file of harder questions written by the maker of this edition"
+    return (
+        "of the size of an exam question: they take several steps, or have a step at which a "
+        "routine solution goes wrong"
+    )
+
+
+def _harder(
+    report: Report,
+    daily: Daily | None,
+    *,
+    subject_link: Callable[[str], str] | None = None,
+) -> str:
+    """Return the table of the harder questions with their warnings; empty without any.
+
+    A link leads to the harder question of the day, which comes after the question of the
+    day.
+    """
+    harder = report.harder
+    if harder is None:
+        return ""
+    total = sum(int(subject["questions"]) for subject in harder.subjects)
+    names = {subject["key"]: subject["name"] for subject in harder.subjects}
+    same = names.keys() == {subject["key"] for subject in report.subjects}
+    few = f" {few_note(harder)}" if _few(harder) else ""
+    parts = [
+        '<section class="harder" id="harder" aria-labelledby="harder-title">'
+        '<h2 class="card-head" id="harder-title">Harder questions</h2>'
+        f"<p>{_plural(total, 'other question')}{' in the same subjects' if same else ''}, "
+        f"{escape(harder_kind(harder))}. They are checked in the same way, and their results "
+        f"are never added to the table above.{few}</p>"
+        f'<p class="so-far">{_harder_so_far(harder)}</p>'
+        f"{_card_table(harder, subject_link)}"
+    ]
+    if harder.warnings:
+        threshold = percent(harder.rules["warning_threshold"], 0)
+        items = "".join(_warning_item(harder, warning, names) for warning in harder.warnings)
+        parts.append(
+            "<h3>Warnings</h3><p>A test fixed before the run shows that more than "
+            f"{threshold} of a model\u2019s answers to the harder questions of a subject were "
+            f'wrong:</p><ul class="warnings">{items}</ul>'
+        )
+    if daily is not None and daily.harder is not None:
+        parts.append(
+            '<p class="today-link"><a href="#harder-today">Harder question of the day: '
+            f"{escape(topic(harder, daily.harder))}</a></p>"
+        )
+    return f"{''.join(parts)}</section>"
+
+
+def _harder_today(report: Report, daily: Daily | None, report_link: str | None) -> str:
+    """Return the harder question of the day, with its answers behind a click."""
+    if report.harder is None or daily is None or daily.harder is None:
+        return ""
+    question = daily.harder
+    turns = (
+        "Each day shows another harder question."
+        if question.turns == 0
+        else "It is the only harder question that a model has answered wrongly so far."
+        if question.turns == 1
+        else f"Each day has its own, taken in turn from the {question.turns:,} harder questions "
+        "that at least one model answered wrongly."
+    )
+    return (
+        '<section class="today" id="harder-today" aria-labelledby="harder-today-title">'
+        '<h2 id="harder-today-title">Harder question of the day</h2>'
+        f'<p class="today-about">{escape(topic(report.harder, question))}.</p>'
+        f"{question_block(report, question, ident='harder', report_link=report_link)}"
+        f'<p class="today-turns">{turns} <a href="#harder">How each model did on the harder '
+        "questions</a>.</p></section>"
     )
 
 
@@ -1201,13 +1331,20 @@ def _guidance(report: Report, *, imported: bool, code_link: str | None) -> str:
         if code_link
         else ""
     )
+    exam = (
+        '<p>If your exercises take several steps, look at the <a href="#harder">harder '
+        "questions</a> too: a model that is right on short exercises can be wrong on longer "
+        "ones.</p>"
+        if report.harder is not None
+        else ""
+    )
     return (
         '<div class="guidance"><section><h2>If you are a student</h2>'
         "<p>Find your subject in the list at the top of the page, or in the table above. A "
         "model in the leading group was right as often as the best model in that subject. "
         f"Where a model has a warning, more than {threshold} of its "
         "answers in that subject were wrong: check what it tells you against your course or "
-        "a second source.</p>"
+        f"a second source.</p>{exam}"
         "<p>A model that does well in one subject can do worse in another, and the chat app "
         "of a model may answer differently from the model measured here.</p></section>"
         "<section><h2>If you are a teacher</h2>"
@@ -1247,14 +1384,13 @@ def _facts(
             "check."
         )
     answers = sum(model.overall.scored for model in report.models)
-    items = [
-        ("The questions", questions),
-        ("The check", check),
-        (
-            "So far",
-            f"{_plural(len(report.models), 'model')}, {_plural(answers, 'answer')} checked.",
-        ),
-    ]
+    so_far = f"{_plural(len(report.models), 'model')}, {_plural(answers, 'answer')} checked"
+    if report.harder is not None:
+        more = sum(int(subject["questions"]) for subject in report.harder.subjects)
+        questions += f" {more:,} harder questions are a second set, with a table of their own."
+        there = sum(model.overall.scored for model in report.harder.models)
+        so_far += f", and {_plural(there, 'answer')} to harder questions"
+    items = [("The questions", questions), ("The check", check), ("So far", f"{so_far}.")]
     if log_links is not None:
         items.append((
             "Open",
@@ -1626,8 +1762,26 @@ def _key(css: str, label: str) -> str:
     )
 
 
-def _subject(report: Report, key: str, name: str, top: float) -> str:
-    return f'<h3 id="{escape(key)}">{escape(name)}</h3>{_subject_body(report, key, name, top)}'
+def _subject(report: Report, key: str, name: str, top: float, *, prefix: str = "") -> str:
+    return (
+        f'<h3 id="{prefix}{escape(key)}">{escape(name)}</h3>{_subject_body(report, key, name, top)}'
+    )
+
+
+def _harder_subjects(harder: Report | None) -> str:
+    """Return the plot and the table of each subject for the harder questions."""
+    if harder is None:
+        return ""
+    top = _scale_top(harder)
+    subjects = "".join(
+        _subject(harder, subject["key"], subject["name"], top, prefix="harder-")
+        for subject in harder.subjects
+    )
+    return (
+        "<h2>Harder questions by subject</h2>"
+        "<p>The same plots and tables for the harder questions. Their plots have a scale of "
+        f"their own.</p>{subjects}"
+    )
 
 
 def subject_detail(report: Report, key: str, name: str) -> str:
@@ -1660,6 +1814,27 @@ def _subject_body(report: Report, key: str, name: str, top: float) -> str:
 
 
 def _classification(report: Report) -> str:
+    """Return how many replies had each outcome, and why, for each set of questions."""
+    harder = (
+        _reasons(
+            report.harder,
+            "Number of replies to the harder questions by outcome and reason, all subjects "
+            "together.",
+        )
+        if report.harder is not None
+        else ""
+    )
+    caption = "Number of replies by outcome and reason, all subjects together."
+    return (
+        "<h2>How the replies were classified</h2>"
+        "<p>Each reply gets one of four outcomes. An unreadable reply is never counted as "
+        "wrong: when the checker cannot be sure, it does not guess.</p>"
+        f"{_reasons(report, caption)}{harder}"
+    )
+
+
+def _reasons(report: Report, caption: str) -> str:
+    """Return the table of outcomes and reasons of one set of questions."""
     seen = {
         (outcome, reason)
         for model in report.models
@@ -1681,11 +1856,8 @@ def _classification(report: Report) -> str:
             f'<th scope="row">{escape(REASONS.get((outcome, reason), reason))}</th>{cells}</tr>'
         )
     return (
-        "<h2>How the replies were classified</h2>"
-        "<p>Each reply gets one of four outcomes. An unreadable reply is never counted as "
-        "wrong: when the checker cannot be sure, it does not guess.</p>"
-        '<div class="scroll"><table class="wide"><caption>Number of replies by outcome and '
-        'reason, all subjects together.</caption><thead><tr><th scope="col">Outcome</th>'
+        f'<div class="scroll"><table class="wide"><caption>{caption}</caption>'
+        '<thead><tr><th scope="col">Outcome</th>'
         f'<th scope="col">Reason</th>{head}</tr></thead><tbody>{"".join(rows)}</tbody>'
         "</table></div>"
     )
@@ -1718,6 +1890,31 @@ _PUBLISHED_NOTE = (
 )
 
 
+#: The columns of a table of runs.
+_RUN_COLUMNS = (
+    '<thead><tr><th scope="col">Model</th>'
+    '<th scope="col">Run</th><th scope="col">Settings</th>'
+    '<th class="num" scope="col">Replies scored</th>'
+    '<th class="num" scope="col">Not scored</th>'
+    '<th class="num" scope="col">Input tokens</th>'
+    '<th class="num" scope="col">Output tokens</th><th scope="col">Log</th></tr></thead>'
+)
+
+
+def _runs(report: Report, log_links: str | None) -> str:
+    """Return the runs of one set of questions, with their settings and their logs."""
+    rows = "".join(
+        f'<tr><th scope="row">{_name(model, report)}</th>'
+        f"<td>{long_days(model.created, model.last_created)}</td><td>{_settings(model)}</td>"
+        f'<td class="num">{model.overall.scored}</td><td class="num">{model.unscored}</td>'
+        f'<td class="num">{model.tokens.get("input_tokens", 0):,}</td>'
+        f'<td class="num">{model.tokens.get("output_tokens", 0):,}</td>'
+        f'<td class="file">{_log_files(model, log_links)}</td></tr>'
+        for model in report.models
+    )
+    return f'<div class="scroll"><table>{_RUN_COLUMNS}<tbody>{rows}</tbody></table></div>'
+
+
 def _picture_runs(test: PictureReport, report: Report, log_links: str | None) -> str:
     """Return the runs of the picture test, with their settings and their logs."""
     rows = "".join(
@@ -1732,27 +1929,15 @@ def _picture_runs(test: PictureReport, report: Report, log_links: str | None) ->
     )
     return (
         "<p>Runs of the picture test:</p>"
-        '<div class="scroll"><table><thead><tr><th scope="col">Model</th>'
-        '<th scope="col">Run</th><th scope="col">Settings</th>'
-        '<th class="num" scope="col">Replies scored</th>'
-        '<th class="num" scope="col">Not scored</th>'
-        '<th class="num" scope="col">Input tokens</th>'
-        '<th class="num" scope="col">Output tokens</th><th scope="col">Log</th></tr>'
-        f"</thead><tbody>{rows}</tbody></table></div>"
+        f'<div class="scroll"><table>{_RUN_COLUMNS}<tbody>{rows}</tbody></table></div>'
     )
 
 
 def runs_section(report: Report, log_links: str | None) -> str:
-    rows = "".join(
-        f'<tr><th scope="row">{_name(model, report)}</th>'
-        f"<td>{long_days(model.created, model.last_created)}</td><td>{_settings(model)}</td>"
-        f'<td class="num">{model.overall.scored}</td><td class="num">{model.unscored}</td>'
-        f'<td class="num">{model.tokens.get("input_tokens", 0):,}</td>'
-        f'<td class="num">{model.tokens.get("output_tokens", 0):,}</td>'
-        f'<td class="file">{_log_files(model, log_links)}</td></tr>'
-        for model in report.models
-    )
+    """Return the runs of every set of questions, with their settings and their logs."""
     tests = ""
+    if report.harder is not None:
+        tests = f"<p>Runs of the harder questions:</p>{_runs(report.harder, log_links)}"
     if report.suggestion is not None:
         test_rows = "".join(
             f'<tr><th scope="row">{_name(result, report)}</th>'
@@ -1763,7 +1948,7 @@ def runs_section(report: Report, log_links: str | None) -> str:
             f'<td class="file">{_log_files(result, log_links)}</td></tr>'
             for result in report.suggestion.models
         )
-        tests = (
+        tests += (
             "<p>Runs of the wrong-suggestion test, with the same settings as the runs above:"
             '</p><div class="scroll"><table><thead><tr><th scope="col">Model</th>'
             '<th scope="col">Run</th><th class="num" scope="col">Replies scored</th>'
@@ -1787,14 +1972,44 @@ def runs_section(report: Report, log_links: str | None) -> str:
         "a provider limits the requests of a day, is joined from its logs, and every question "
         "counts once. The logs hold each question, each reply and each verdict. "
         f"{_PUBLISHED_NOTE if log_links is not None else ''}{escape(REPLIES_NOTE)}</p>"
-        '<div class="scroll"><table><thead><tr><th scope="col">Model</th>'
-        '<th scope="col">Run</th><th scope="col">Settings</th>'
-        '<th class="num" scope="col">Replies scored</th>'
-        '<th class="num" scope="col">Not scored</th>'
-        '<th class="num" scope="col">Input tokens</th>'
-        '<th class="num" scope="col">Output tokens</th><th scope="col">Log</th></tr>'
-        f"</thead><tbody>{rows}</tbody></table></div>{tests}{skipped}"
+        f"{_runs(report, log_links)}{tests}{skipped}"
     )
+
+
+def _harder_method(harder: Report | None) -> tuple[str, str]:
+    """Return what the method and its limits say about the harder questions."""
+    if harder is None:
+        return "", ""
+    rules = harder.rules
+    imported = made_from_question_file(harder.condition.generator_version)
+    tested = (
+        f"the {harder.tested_pairs:,} pairs of model and subject tested in it"
+        if harder.tested_pairs > 1
+        else "the number of pairs of model and subject tested in it"
+    )
+    counts = sorted({int(subject["questions"]) for subject in harder.subjects})
+    size = f"{counts[0]:,}" if len(counts) == 1 else f"{counts[0]:,} to {counts[-1]:,}"
+    made = (
+        "They come from a question file, and are read back, asked and checked like the others."
+        if imported
+        else "They are made, asked and checked like the others."
+    )
+    method = (
+        f"<li>The harder questions are a set of their own, with {size} questions per subject, "
+        f"{escape(harder_kind(harder))}. {made} The same rules hold for them: no decision on "
+        f"fewer than {rules['minimum_questions']} questions in a subject, and a test level of "
+        f"{percent(rules['family_alpha'], 0)} divided by {tested}. The results of the two sets "
+        "are never added up.</li>"
+    )
+    limits = (
+        ""
+        if imported
+        else "<li>The types of the harder questions were chosen from the topics of the subjects. "
+        "Some are longer forms of types that had wrong answers in the first set, or of problems "
+        "on which a small Claude model made mistakes while the set was being made. So this set "
+        "shows how models do on such questions, not how often a course asks them.</li>"
+    )
+    return method, limits
 
 
 def _suggestion_method(test: SuggestionReport | None) -> tuple[str, str]:
@@ -1876,6 +2091,7 @@ def method_section(
     pairs: int | None,
     *,
     question_file: bool,
+    harder: Report | None = None,
     suggestion: SuggestionReport | None = None,
     pictures: PictureReport | None = None,
     settings: str = "listed above",
@@ -1892,9 +2108,8 @@ def method_section(
         if plan
         else ""
     )
-    test_method, test_limits = map(
-        "".join, zip(_suggestion_method(suggestion), _picture_method(pictures), strict=True)
-    )
+    further = (_harder_method(harder), _suggestion_method(suggestion), _picture_method(pictures))
+    test_method, test_limits = map("".join, zip(*further, strict=True))
     once = (
         "Every question is put to a model once, and a question of the wrong-suggestion test "
         "once more with the sentence."
@@ -2028,9 +2243,10 @@ def _report_rows(
     if not known:
         return []
     listed: list[ModelResult | PictureResult] = [*report.models]
-    if report.pictures is not None:
-        names = {model.model for model in listed}
-        listed += [result for result in report.pictures.models if result.model not in names]
+    for further in (report.harder, report.pictures):
+        if further is not None:
+            names = {model.model for model in listed}
+            listed += [result for result in further.models if result.model not in names]
     rows = [
         (
             shown_name(report, model.model).lower(),
@@ -2252,10 +2468,14 @@ def question_block(
     report_link: str | None = None,
 ) -> str:
     """Return a question, a box to check an answer, and the answers behind a click."""
+    told = (
+        "At least one AI model answered it wrongly."
+        if question.turns
+        else "No AI model has answered it wrongly so far."
+    )
     return (
         f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
-        '<p class="today-try">Solve it yourself first. At least one AI model answered it '
-        "wrongly.</p>"
+        f'<p class="today-try">Solve it yourself first. {told}</p>'
         f"{answer_box(question.check, ident)}"
         + _answers(
             report,
@@ -2466,55 +2686,81 @@ def names_list(names: list[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def event_words(event: Event, report: Report) -> tuple[str, str]:
-    """Return the title and the sentence of a change of the results."""
-    subjects = {subject["key"]: subject["name"] for subject in report.subjects}
-    subject = subjects.get(event.subject, event.subject)
-    name = shown_name(report, event.model) if event.model else ""
-    result = event.result
-    if event.kind == "answers":
-        answers = sum(item.answers for item in event.answered)
-        wrong = sum(item.wrong for item in event.answered)
-        models = len(event.answered)
-        were = "was" if wrong == 1 else "were"
-        verdict = f"{wrong:,} of them {were} wrong" if wrong else "none of them was wrong"
-        sentence = f"{_plural(answers, 'new answer')} from {_plural(models, 'model')}; {verdict}."
-        first = [shown_name(report, item.model) for item in event.answered if item.first]
-        if first and len(first) == models:
-            sentence = f"The first answers: {answers:,} from {_plural(models, 'model')}; {verdict}."
-        elif first:
-            sentence += f" First answers from {names_list(first)}."
-        title = f"{long_date(event.day)}: {_plural(answers, 'new answer')}, {wrong:,} wrong"
-        return title, sentence
-    if event.kind == "finished" and event.finished:
-        done = [(subjects.get(key, key), found) for key, found in event.finished]
-        unread = [where for where, found in done if not found.measured]
-        if len(done) == 1:
-            [(where, found)] = done
-            share = shown_share(found.correct.count, found.scored)
-            sentence = (
-                f"{name} has answered all {found.scored:,} questions of {where}: "
-                f"{found.correct.count:,} right ({share})."
-            )
-            if unread:
-                sentence += (
-                    " Too many of its answers could not be read for this share to be compared."
-                )
-            return f"{name} finished {where}: {share} right", sentence
-        total = sum(found.scored for _, found in done)
-        shares = [
-            f"{shown_share(found.correct.count, found.scored)} in {where}" for where, found in done
-        ]
+def _subject_names(report: Report) -> dict[str, str]:
+    """Return the names of the subjects of the guide and of the harder questions, by key."""
+    harder = report.harder.subjects if report.harder is not None else []
+    return {subject["key"]: subject["name"] for subject in [*harder, *report.subjects]}
+
+
+def _answers_words(event: Event, report: Report) -> tuple[str, str]:
+    """Return the title and the sentence of the new answers of a day."""
+    answers = sum(item.answers for item in event.answered)
+    wrong = sum(item.wrong for item in event.answered)
+    source = _plural(len(event.answered), "model")
+    were = "was" if wrong == 1 else "were"
+    verdict = f"{wrong:,} of them {were} wrong" if wrong else "none of them was wrong"
+    # The words that tell the two sets of questions apart; the first set needs none.
+    asked = " to harder questions" if event.harder else ""
+    sentence = f"{_plural(answers, 'new answer')}{asked} from {source}; {verdict}."
+    first = [shown_name(report, item.model) for item in event.answered if item.first]
+    if first and len(first) == len(event.answered):
+        sentence = f"The first answers{asked}: {answers:,} from {source}; {verdict}."
+    elif first:
+        sentence += f" First answers{asked} from {names_list(first)}."
+    title = f"{long_date(event.day)}: {_plural(answers, 'new answer')}{asked}, {wrong:,} wrong"
+    return title, sentence
+
+
+def _finished_words(event: Event, report: Report, subjects: Mapping[str, str]) -> tuple[str, str]:
+    """Return the title and the sentence of the subjects that a model finished in a day."""
+    minimum = int(report.rules["minimum_questions"])
+
+    def share_of(found: SubjectResult) -> str:
+        """Return the share of right answers, or the counts when there are few questions."""
+        if found.scored < minimum:
+            return f"{found.correct.count:,} of {found.scored:,}"
+        return shown_share(found.correct.count, found.scored)
+
+    name = shown_name(report, event.model)
+    asked = "harder questions" if event.harder else "questions"
+    these = "the harder questions of " if event.harder else ""
+    done = [(subjects.get(key, key), found) for key, found in event.finished]
+    unread = [where for where, found in done if not found.measured]
+    if len(done) == 1:
+        [(where, found)] = done
+        share = f" ({share_of(found)})" if found.scored >= minimum else ""
         sentence = (
-            f"{name} has answered all {total:,} questions of {_plural(len(done), 'subject')}. "
-            f"Right: {names_list(shares)}."
+            f"{name} has answered all {found.scored:,} {asked} of {where}: "
+            f"{found.correct.count:,} right{share}."
         )
         if unread:
-            sentence += (
-                f" In {names_list(unread)}, too many of its answers could not be read for the "
-                "share to be compared."
-            )
-        return f"{name} finished {_plural(len(done), 'subject')}", sentence
+            sentence += " Too many of its answers could not be read for this share to be compared."
+        return f"{name} finished {these}{where}: {share_of(found)} right", sentence
+    total = sum(found.scored for _, found in done)
+    sentence = (
+        f"{name} has answered all {total:,} {asked} of {_plural(len(done), 'subject')}. "
+        f"Right: {names_list([f'{share_of(found)} in {where}' for where, found in done])}."
+    )
+    if unread:
+        sentence += (
+            f" In {names_list(unread)}, too many of its answers could not be read for the "
+            "share to be compared."
+        )
+    return f"{name} finished {these}{_plural(len(done), 'subject')}", sentence
+
+
+def event_words(event: Event, report: Report) -> tuple[str, str]:
+    """Return the title and the sentence of a change of the results."""
+    if event.kind == "answers":
+        return _answers_words(event, report)
+    subjects = _subject_names(report)
+    if event.kind == "finished" and event.finished:
+        return _finished_words(event, report, subjects)
+    subject = subjects.get(event.subject, event.subject)
+    if event.harder:
+        subject = f"the harder questions of {subject}"
+    name = shown_name(report, event.model) if event.model else ""
+    result = event.result
     if event.kind == "warning" and result is not None:
         sentence = (
             f"Warning: {name} in {subject}. {result.incorrect.count:,} of {result.scored:,} "
@@ -2577,7 +2823,7 @@ def _feed_text(event: Event, report: Report) -> str:
     sentence = event_words(event, report)[1]
     if event.kind != "answers":
         return sentence
-    subjects = {subject["key"]: subject["name"] for subject in report.subjects}
+    subjects = _subject_names(report)
     lines = [sentence, ""]
     for item in event.answered:
         where = ", ".join(f"{subjects.get(key, key)} {count:,}" for key, count in item.subjects)
@@ -2590,7 +2836,7 @@ def _feed_text(event: Event, report: Report) -> str:
 
 def render_feed(report: Report, daily: Daily, *, author: str | None = None) -> str:
     """Return the changes of the results as an Atom feed, which lives beside the page."""
-    subjects = {subject["key"]: subject["name"] for subject in report.subjects}
+    subjects = _subject_names(report)
     entries = []
     for event in daily.events:
         keys = [event.subject] if event.subject else [key for key, _ in event.finished]
@@ -2689,6 +2935,7 @@ def render_page(
         report.rules,
         report.tested_pairs,
         question_file=imported,
+        harder=report.harder,
         suggestion=report.suggestion,
         pictures=report.pictures,
         plan=with_plan(report.labels.values()),
@@ -2719,11 +2966,17 @@ def render_page(
             "with BibTeX</a></span>"
         )
     report_link = site.report_link if site is not None else None
+    harder = _harder(
+        report,
+        daily,
+        subject_link=(lambda key: f"{_subject_page_link(key)}#harder") if site else None,
+    )
     body = (
         f"{_banner(report)}{band(hero, menu=links)}<main>"
         f"{_card(report, subject_link=_subject_page_link if site is not None else None)}"
-        f"{warnings if report.warnings else ''}"
+        f"{warnings if report.warnings else ''}{harder}"
         f"{_today(report, daily, linked=site is not None, report_link=report_link)}"
+        f"{_harder_today(report, daily, report_link)}"
         f"{_news(report, daily, feed_link)}"
         f"{_guidance(report, imported=imported, code_link=code_link)}"
         f"{_facts(report, imported=imported, log_links=log_links, author=author, cite=cite)}"
@@ -2737,6 +2990,7 @@ def render_page(
         "<p>Each plot shows the share of wrong answers with its interval, on the same scale "
         "for every subject. The table below it holds the same numbers and the other "
         f"outcomes.</p>{subjects}{'' if report.warnings else warnings}"
+        f"{_harder_subjects(report.harder)}"
         f"{_classification(report)}{_progress(progress)}"
         f"{runs_section(report, log_links)}"
         f"{method}"

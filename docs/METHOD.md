@@ -63,10 +63,17 @@ the question types.
 The types were chosen from the topics of the six subjects. Some are longer
 forms of types that had wrong answers in the `pilot` edition, or of problems
 on which the smallest of three Claude models made mistakes while the set was
-being made. The set was tried on these three models before anything else; the
-questions of the trials are in no published edition. An edition is drawn from
-one set only, and results of the two sets are never added up. No edition of
-the harder set has been published yet.
+being made. The set was tried on these three models, and then on the five
+models that cost nothing to call, before any edition of it was published. No
+answer of a trial is counted in the guide. An edition is drawn from one set
+only, and results of the two sets are never added up: section 5 says how the
+harder questions get a table of their own.
+
+The first published edition of the harder set is `harder-2026-12` (see
+"Editions" below). Some types have a limited number of different questions,
+so a new draw can repeat a question that was asked before: 14 of its 600
+questions had also been asked in a trial. For the edition, the models are
+asked them again like every other question.
 
 ### Two computations of every answer
 
@@ -96,12 +103,13 @@ An edition is stored as a file with a SHA-256 digest of its questions. Every
 log records the digest, and `knownanswer verify-edition` generates the
 edition again and compares.
 
-Two editions ship with the package:
+Three editions ship with the package:
 
 | Edition | Questions | Use |
 |---|---|---|
 | `pilot` | 1,200 (50 per template, 200 per subject) | the first full edition; empty salt |
 | `demo` | 120 (5 per template, 20 per subject) | trying the tools; too small for any decision |
+| `harder-2026-12` | 600 of the harder set (20 per template, 100 per subject) | the first edition of the harder set; its salt comes from a public randomness beacon |
 
 The questions of a published edition can end up in the training data of later
 models. New editions therefore use new numbers. The salt of an edition is
@@ -109,6 +117,14 @@ meant to be a public random value that did not exist before the edition date,
 such as the output of a public randomness beacon, named in the release notes,
 so that nobody, the maintainer included, could have generated the questions
 earlier. The `pilot` edition has no salt and makes no such claim.
+
+The salt of `harder-2026-12` is the output value of pulse 2077223 of chain 2
+of the NIST Randomness Beacon (version 2.0), which carries the time
+24 December 2026, 07:01 UTC: <https://beacon.nist.gov/beacon/2.0/chain/2/pulse/2077223>.
+The question types of the harder set had not changed since 22 December 2026
+(generator `harder-0.2`), so nobody could know or choose the 600 questions
+before that minute. The digest of the edition is
+`85dc2baf4656a0f8991a1bd790eb884bef29890878a0750d0390547477af5fa2`.
 
 ### Editions made from a question file
 
@@ -367,7 +383,29 @@ No warning and no leading group is decided:
 - on fewer than 100 questions in a subject;
 - on a run that does not cover every question of the subject in the edition.
 
-Such results are shown with their counts and marked as incomplete.
+Such results are shown with their counts and marked as incomplete. The table
+on the page gives no percentage for them: it says how many questions are
+answered, and, when a subject has fewer than 100 questions in all, how many
+of them the model answered correctly.
+
+### The harder questions
+
+The file of models can name an edition of the harder set, or one made from a
+question file, beside the edition of the guide (`harder_edition`). A model is
+asked its questions after all those of the guide, by the same task and with
+the same prompt, settings and checker. A log made with another prompt, another
+method version or another option to decline is not used.
+
+The results are a report of their own inside the report. They have their own
+table, warnings and leading groups, by the rules of this section, with the
+number of pairs of model and subject tested in that set alone. The family
+level of 5% therefore holds for each of the two sets by itself, as it does for
+each of the two further tests of sections 10 and 11, and not for all of them
+together. No figure adds the two sets.
+
+Some types of the harder set were chosen because models had made mistakes on
+shorter ones (section 2). Its table therefore shows how models do on such
+questions, not how often a course asks them.
 
 ## 6. How a result is published
 
@@ -389,6 +427,10 @@ Such results are shown with their counts and marked as incomplete.
   lately: a question comes back only after all the others, or, when more
   than 31 take turns, after at least 30 others. Every reply to it is shown as
   it was given, with provider account identifiers removed.
+- The harder question of the day is chosen in the same way among the harder
+  questions. While no model has answered one of them wrongly, all those that a
+  model has answered take turns, and the page says that none was answered
+  wrongly.
 - A note on where a reply went wrong names that reply by the SHA-256 digest
   of its text, and is never shown with another reply. Every number in a note
   is computed again by the tests of the guide.

@@ -21,6 +21,7 @@ from .edition import (
     Edition,
     build_edition,
     load_edition,
+    load_harder_edition,
     made_from_question_file,
     write_edition,
 )
@@ -225,6 +226,7 @@ def write_report(
     author: str | None = None,
     code_link: str | None = None,
     questions: Edition | None = None,
+    harder: Edition | None = None,
     today: str | None = None,
     every_day: bool = False,
     site: Site | None = None,
@@ -238,6 +240,8 @@ def write_report(
     page shows the question of the day (by default, of today in UTC), with
     the question as the edition gives it when its file is given or packaged;
     the changes of the results go into a feed, `feed.xml`, beside the page.
+    With harder, the edition of the harder questions, the logs of that edition
+    make a table of their own (see `report.Report.harder`).
     With site, the pages around the main page are written too (see `site`):
     a page for every question shown so far, the past questions, and how to
     use, check and cite the guide; and the icon of the guide as two files
@@ -259,7 +263,12 @@ def write_report(
     parts = read_parts(log_dir)
     try:
         report = collect(
-            log_dir, edition=edition, decline_option=decline, labels=labels, parts=parts
+            log_dir,
+            edition=edition,
+            decline_option=decline,
+            labels=labels,
+            parts=parts,
+            harder=harder.sha256 if harder is not None else None,
         )
     except ReportError as problem:
         print(f"No report: {problem}", file=sys.stderr)
@@ -277,6 +286,7 @@ def write_report(
             today=today or datetime.now(UTC).date().isoformat(),
             edition=questions,
             picture_parts=read_parts(log_dir, PICTURE_TASK_NAME)[0] if report.pictures else None,
+            harder_edition=harder,
         )
     except Exception as problem:  # the page is written without these parts
         print(
@@ -286,10 +296,10 @@ def write_report(
         )
     out.mkdir(parents=True, exist_ok=True)
     if publish_logs:
-        tested = [test.models for test in (report.suggestion, report.pictures) if test is not None]
+        further = (report.harder, report.suggestion, report.pictures)
         names = {
             name
-            for results in (report.models, *tested)
+            for results in (report.models, *(part.models for part in further if part is not None))
             for result in results
             for name in result.log_files
         }
@@ -324,6 +334,7 @@ def write_report(
     tests = "".join(
         f", {len(test.warnings)} warning{'s' * (len(test.warnings) != 1)} of the {name}"
         for name, test in (
+            ("harder questions", report.harder),
             ("wrong-suggestion test", report.suggestion),
             ("picture test", report.pictures),
         )
@@ -353,6 +364,11 @@ def _report(args: argparse.Namespace) -> int:
     except RegistryError as problem:
         print(f"The file of models cannot be used: {problem}", file=sys.stderr)
         return 2
+    try:
+        harder = load_harder_edition(args.harder) if args.harder else None
+    except (OSError, ValueError) as problem:
+        print(f"The harder questions cannot be read: {problem}", file=sys.stderr)
+        return 2
     return write_report(
         args.logs,
         args.out,
@@ -362,6 +378,7 @@ def _report(args: argparse.Namespace) -> int:
         publish_logs=args.publish_logs,
         author=args.author,
         code_link=args.code_link,
+        harder=harder,
         today=args.today,
         every_day=args.every_day,
         site=_site(args),
@@ -375,7 +392,6 @@ def _run(args: argparse.Namespace) -> int:
     they are, as a session that asks nothing would write it, for example after
     an update of the program.
     """
-    from .edition import load_edition
     from .page import render_waiting_page
     from .registry import RegistryError, load_registry
     from .report import rules_record
@@ -427,6 +443,9 @@ def _run(args: argparse.Namespace) -> int:
             author=args.author,
             code_link=args.code_link,
             questions=edition,
+            harder=load_harder_edition(registry.harder_edition)
+            if registry.harder_edition
+            else None,
             today=args.today,
             every_day=args.every_day,
             site=_site(args),
@@ -464,6 +483,7 @@ def _simulate(args: argparse.Namespace) -> int:
     from .tasks import knownanswer, knownanswer_pictures, knownanswer_suggestion
 
     edition = load_edition(args.edition)
+    harder = load_harder_edition(args.harder) if args.harder else None
     names = args.profiles.split(",") if args.profiles else list(PROFILES)
     unknown = [name for name in names if name not in PROFILES]
     if unknown:
@@ -486,6 +506,16 @@ def _simulate(args: argparse.Namespace) -> int:
         planned = planned_counts(profile, edition)
         wrong = sum(row["incorrect"] for row in planned.values())
         print(f"{profile.model}: {status['knownanswer']}, planned wrong answers {wrong}")
+        if harder is not None:
+            log = run_eval(
+                knownanswer(edition=args.harder),
+                model=profile.model,
+                model_args={"custom_outputs": responder(profile, harder)},
+                log_dir=str(logs),
+                display="none",
+            )[0]
+            wrong = sum(row["incorrect"] for row in planned_counts(profile, harder).values())
+            print(f"{profile.model}: harder questions {log.status}, planned wrong answers {wrong}")
         if args.suggestion_test:
             counts = planned_suggestion_counts(profile, edition).values()
             took, known = sum(row["took"] for row in counts), sum(row["known"] for row in counts)
@@ -501,7 +531,7 @@ def _simulate(args: argparse.Namespace) -> int:
                 f"answers {ways['picture']['incorrect']} with the picture and "
                 f"{ways['words']['incorrect']} in words"
             )
-    return write_report(logs, args.out / "report", edition.name, None)
+    return write_report(logs, args.out / "report", edition.name, None, harder=harder)
 
 
 def _check(args: argparse.Namespace) -> int:
@@ -611,6 +641,12 @@ def _parser() -> argparse.ArgumentParser:
     report.add_argument("--out", type=Path, required=True)
     report.add_argument("--edition", help="edition name, when the folder holds several")
     report.add_argument("--decline-option", choices=("yes", "no"))
+    report.add_argument(
+        "--harder",
+        metavar="EDITION",
+        help="the edition of the harder questions (a name or a file): its logs in the folder "
+        "make a table of their own",
+    )
     report.add_argument("--models", type=Path, help="a file of models, for their names")
     report.add_argument(
         "--publish-logs", action="store_true", help="copy the logs beside the page and link them"
@@ -654,6 +690,11 @@ def _parser() -> argparse.ArgumentParser:
     simulate.add_argument("--out", type=Path, required=True)
     simulate.add_argument("--edition", default="pilot")
     simulate.add_argument("--profiles", help="comma-separated names; all when left out")
+    simulate.add_argument(
+        "--harder",
+        metavar="EDITION",
+        help="also ask the questions of this edition, as the harder questions",
+    )
     simulate.add_argument(
         "--suggestion-test",
         action="store_true",

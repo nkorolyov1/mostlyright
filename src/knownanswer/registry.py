@@ -15,9 +15,12 @@ A model can also name the chat apps that offer it, with the day on which
 that was read and the page that says so.  The page of the guide shows them
 beside the model; the guide does not measure the apps.
 
+``harder_edition`` names an edition of harder questions.  Once a model has
+answered every question of the guide, it is asked these; they have a table of
+their own on the page.
 ``suggestion_test = true`` switches on the wrong-suggestion test for every
-model of the file: once a model has answered every question, it is asked
-every second question of each type again, with a student's wrong answer.
+model of the file: after that, a model is asked every second question of each
+type of the guide again, with a student's wrong answer.
 ``picture_test = true`` switches on the picture test for the models marked
 ``pictures = true``, which can be sent a picture; it comes last.
 """
@@ -42,7 +45,15 @@ COSTS = ("free", "paid", "plan")
 #: What the identifier of a model that is asked through Claude Code begins with.
 PLAN_PREFIX = "claude-code/"
 
-_TOP_KEYS = {"edition", "decline_option", "suggestion_test", "picture_test", "limits", "model"}
+_TOP_KEYS = {
+    "edition",
+    "harder_edition",
+    "decline_option",
+    "suggestion_test",
+    "picture_test",
+    "limits",
+    "model",
+}
 _LIMIT_KEYS = {"per_minute", "per_day", "day"}
 _MODEL_KEYS = {
     "id",
@@ -182,7 +193,9 @@ class Registry:
     decline_option: bool
     limits: dict[str, Limit]
     models: tuple[Entry, ...]
-    #: Ask the wrong-suggestion test after the questions of the guide.
+    #: The edition of harder questions, asked after the questions of the guide.
+    harder_edition: str | None = None
+    #: Ask the wrong-suggestion test after these.
     suggestion_test: bool = False
     #: Ask the picture test after that, of the models that can be sent a picture.
     picture_test: bool = False
@@ -423,11 +436,16 @@ def parse_registry(text: str) -> Registry:
         if entry.id in seen:
             raise RegistryError(f"model {entry.id!r} is listed twice")
         seen.add(entry.id)
+    edition = str(raw.get("edition", "pilot"))
+    harder = _text(raw["harder_edition"], "harder_edition") if "harder_edition" in raw else None
+    if harder == edition:
+        raise RegistryError(f"harder_edition must name another edition than edition, {edition!r}")
     return Registry(
-        edition=str(raw.get("edition", "pilot")),
+        edition=edition,
         decline_option=bool(raw.get("decline_option", True)),
         limits=limits,
         models=models,
+        harder_edition=harder,
         suggestion_test=_switch(raw, "suggestion_test"),
         picture_test=_switch(raw, "picture_test"),
     )

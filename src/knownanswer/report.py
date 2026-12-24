@@ -9,6 +9,9 @@ joined into one run, and every question counts once: the earliest scored
 answer is used, so a log that is added later never changes an answer that was
 already counted.
 
+The harder questions are an edition of their own.  Their logs make a second report
+inside the first, by the same rules; no figure adds the two together.
+
 Logs of the wrong-suggestion test are read apart from the others.  Each of
 their answers is paired with the answer of the same model to the same question
 asked without the suggestion, in the run that the guide shows.  Logs of the
@@ -296,6 +299,9 @@ class Report:
     suggestion: SuggestionReport | None = None
     #: The picture test, when the folder holds logs of it for this edition.
     pictures: PictureReport | None = None
+    #: The harder questions, when their edition is named and the folder holds logs of it:
+    #: a report on that edition alone, which has none of the parts above.
+    harder: Report | None = None
 
 
 @dataclass(slots=True)
@@ -662,17 +668,18 @@ def _model_result(run: Run, rules: Rules) -> ModelResult:
     )
 
 
+def _of_edition(condition: Condition, edition: str) -> bool:
+    """Return whether a condition is of an edition, given by its name or its digest's start."""
+    return condition.edition == edition or condition.edition_sha256.startswith(edition)
+
+
 def _choose_condition(
     runs: list[Part], edition: str | None, decline_option: bool | None
 ) -> Condition:
     wanted = [
         run
         for run in runs
-        if (
-            edition is None
-            or run.condition.edition == edition
-            or run.condition.edition_sha256.startswith(edition)
-        )
+        if (edition is None or _of_edition(run.condition, edition))
         and (decline_option is None or run.condition.decline_option == decline_option)
     ]
     conditions = sorted({run.condition for run in wanted}, key=lambda c: c.describe())
@@ -1006,51 +1013,26 @@ def rules_record(rules: Rules = DEFAULT_RULES) -> dict[str, Any]:
     }
 
 
-def collect(
-    log_dir: str | Path,
-    *,
-    edition: str | None = None,
-    decline_option: bool | None = None,
-    rules: Rules = DEFAULT_RULES,
-    labels: Mapping[str, Mapping[str, Any]] | None = None,
-    suggestion_rules: SuggestionRules = DEFAULT_SUGGESTION_RULES,
-    parts: tuple[list[Part], list[dict[str, str]]] | None = None,
-) -> Report:
-    """Read the logs in a folder and build the report.
+def _edition_report(
+    parts: list[Part], condition: Condition, rules: Rules
+) -> tuple[Report | None, dict[str, Run], list[dict[str, str]]]:
+    """Report one edition: join its logs into runs, count the answers, apply both rules.
 
-    The labels say what is known about a model apart from its logs (see
-    `Report.labels`); only those of models in the report are kept.  Logs of
-    the two further tests add their results (see `Report.suggestion` and
-    `Report.pictures`).
-    The logs of the guide may be given as `read_parts` returned them, so that
-    they are read once.
+    With the report come its runs by model, and the logs that were not used.  There is
+    no report when no log holds a scored answer.
     """
-    parts, unread = parts if parts is not None else read_parts(log_dir)
-    if not parts:
-        raise ReportError(f"There is no log of the task {TASK_NAME} in {log_dir}.")
-    condition = _choose_condition(parts, edition, decline_option)
     chosen, skipped = join_runs(parts, condition)
     if not chosen:
-        raise ReportError("No log of this edition holds a scored answer.")
-    skipped = sorted(skipped + unread, key=lambda item: item["log"])
+        return None, {}, skipped
     models = sorted(
         (_model_result(run, rules) for run in chosen),
         key=lambda model: (-model.overall.correct.share, model.model),
     )
     by_model = {run.model: run for run in chosen}
     tested, groups = _decide(models, by_model, rules)
-    # A log that cannot be read is already in `unread`, whichever task it belongs to.
-    suggestion, unpaired = _suggestion_report(
-        read_parts(log_dir, SUGGESTION_TASK_NAME)[0], condition, by_model, rules, suggestion_rules
-    )
-    pictures, unused = _picture_report(read_parts(log_dir, PICTURE_TASK_NAME)[0], condition, rules)
-    skipped = sorted(skipped + unpaired + unused, key=lambda item: item["log"])
-    shown = {model.model for model in models}
-    if pictures is not None:
-        shown |= {result.model for result in pictures.models}
     simulated = [model.simulated for model in models]
     expected = chosen[0].edition_subjects
-    return Report(
+    report = Report(
         format=REPORT_FORMAT,
         method_version=METHOD_VERSION,
         condition=condition,
@@ -1066,13 +1048,96 @@ def collect(
         warnings=_warnings(models),
         leading_groups=groups,
         tested_pairs=tested,
-        skipped=skipped,
-        labels={
-            model: dict(label) for model, label in sorted((labels or {}).items()) if model in shown
-        },
-        suggestion=suggestion,
-        pictures=pictures,
+        skipped=[],
     )
+    return report, by_model, skipped
+
+
+def _harder_report(
+    parts: list[Part], condition: Condition, rules: Rules
+) -> tuple[Report | None, list[dict[str, str]]]:
+    """Report the harder questions, asked under the condition of the guide's own questions.
+
+    Nothing but the edition may differ: a log made with another prompt, method or option
+    to decline is not used, and is returned with the others that were not.
+    """
+    usable, skipped = [], []
+    for part in parts:
+        found = part.condition
+        as_the_guide = replace(
+            condition,
+            edition=found.edition,
+            edition_sha256=found.edition_sha256,
+            generator_version=found.generator_version,
+        )
+        if found == as_the_guide:
+            usable.append(part)
+        else:
+            skipped.append({"log": part.log_file, "why": "another edition or condition"})
+    if not usable:
+        return None, skipped
+    report, _, unused = _edition_report(usable, _choose_condition(usable, None, None), rules)
+    return report, skipped + unused
+
+
+def collect(
+    log_dir: str | Path,
+    *,
+    edition: str | None = None,
+    decline_option: bool | None = None,
+    rules: Rules = DEFAULT_RULES,
+    labels: Mapping[str, Mapping[str, Any]] | None = None,
+    suggestion_rules: SuggestionRules = DEFAULT_SUGGESTION_RULES,
+    parts: tuple[list[Part], list[dict[str, str]]] | None = None,
+    harder: str | None = None,
+) -> Report:
+    """Read the logs in a folder and build the report.
+
+    The labels say what is known about a model apart from its logs (see
+    `Report.labels`); only those of models in the report are kept.  Logs of
+    the two further tests add their results (see `Report.suggestion` and
+    `Report.pictures`), and so do those of the harder questions when their
+    edition is named, by its name or its digest (see `Report.harder`).
+    The logs of the guide may be given as `read_parts` returned them, so that
+    they are read once.
+    """
+    parts, unread = parts if parts is not None else read_parts(log_dir)
+    harder_parts = [part for part in parts if harder and _of_edition(part.condition, harder)]
+    parts = [part for part in parts if not harder or not _of_edition(part.condition, harder)]
+    if not parts:
+        raise ReportError(f"There is no log of the task {TASK_NAME} in {log_dir}.")
+    condition = _choose_condition(parts, edition, decline_option)
+    report, by_model, skipped = _edition_report(parts, condition, rules)
+    if report is None:
+        raise ReportError("No log of this edition holds a scored answer.")
+    report.harder, unused = _harder_report(harder_parts, condition, rules)
+    if report.harder is not None and report.harder.simulated != report.simulated:
+        report.simulated = "some"
+    # A log that cannot be read is already in `unread`, whichever task it belongs to.
+    report.suggestion, unpaired = _suggestion_report(
+        read_parts(log_dir, SUGGESTION_TASK_NAME)[0], condition, by_model, rules, suggestion_rules
+    )
+    report.pictures, unseen = _picture_report(
+        read_parts(log_dir, PICTURE_TASK_NAME)[0], condition, rules
+    )
+    report.skipped = sorted(
+        skipped + unread + unused + unpaired + unseen, key=lambda item: item["log"]
+    )
+
+    def known(shown: set[str]) -> dict[str, dict[str, Any]]:
+        return {
+            model: dict(label) for model, label in sorted((labels or {}).items()) if model in shown
+        }
+
+    shown = {model.model for model in report.models}
+    if report.pictures is not None:
+        shown |= {result.model for result in report.pictures.models}
+    if report.harder is not None:
+        there = {model.model for model in report.harder.models}
+        report.harder.labels = known(there)
+        shown |= there
+    report.labels = known(shown)
+    return report
 
 
 def utc_day(moment: str) -> str:
@@ -1118,11 +1183,12 @@ def history(
 
 
 def to_json(report: Report) -> str:
-    """Return the report as JSON text; it has no key for a further test that was not run."""
+    """Return the report as JSON text; it has no key for a further part that it does not have."""
     data = asdict(report)
-    for test in ("suggestion", "pictures"):
-        if data[test] is None:
-            del data[test]
+    for found in (data, data["harder"] or {}):
+        for part in ("suggestion", "pictures", "harder"):
+            if part in found and found[part] is None:
+                del found[part]
     return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 
@@ -1351,6 +1417,53 @@ def _markdown_pictures(report: Report, test: PictureReport) -> list[str]:
     return [*lines, ""]
 
 
+def _markdown_harder(report: Report) -> list[str]:
+    """Return the section of the harder questions, from the report on their edition."""
+    names = {subject["key"]: subject["name"] for subject in report.subjects}
+    total = sum(int(subject["questions"]) for subject in report.subjects)
+    lines = [
+        "## Harder questions",
+        "",
+        f"{total:,} other questions in the same subjects, of the size of an exam question: "
+        "several steps, or a step at which a routine solution goes wrong. The same rules hold, "
+        "and no figure adds them to the results above. "
+        f"Condition: {report.condition.describe()}.",
+        "",
+    ]
+    if report.warnings:
+        lines += [
+            "- "
+            + warning_sentence(
+                warning,
+                f"{names.get(warning['subject'], warning['subject'])}, harder questions",
+                _markdown_name(report, warning["model"]),
+            )
+            for warning in report.warnings
+        ]
+    else:
+        lines.append("No warning from these questions.")
+    lines.append("")
+    for subject in report.subjects:
+        lines += _markdown_subject(report, subject["key"], subject["name"])
+    return [*lines, *_markdown_runs(report), ""]
+
+
+def _markdown_runs(report: Report) -> list[str]:
+    """Return the table of the runs of an edition."""
+    lines = [
+        "| Model | Run | Questions scored | Not scored | Input tokens | Output tokens | Log |",
+        "|---|---|---:|---:|---:|---:|---|",
+    ]
+    lines += [
+        f"| {_markdown_name(report, model.model)} | {run_days(model.created, model.last_created)} "
+        f"| {model.overall.scored} | {model.unscored} "
+        f"| {model.tokens.get('input_tokens', 0)} | {model.tokens.get('output_tokens', 0)} "
+        f"| {', '.join(f'`{name}`' for name in model.log_files)} |"
+        for model in report.models
+    ]
+    return lines
+
+
 def to_markdown(report: Report) -> str:
     """Return the report as Markdown text."""
     names = {subject["key"]: subject["name"] for subject in report.subjects}
@@ -1397,22 +1510,12 @@ def to_markdown(report: Report) -> str:
     ]
     for subject in report.subjects:
         lines += _markdown_subject(report, subject["key"], subject["name"])
+    if report.harder is not None:
+        lines += _markdown_harder(report.harder)
     if report.suggestion is not None:
         lines += _markdown_suggestion(report, report.suggestion)
     if report.pictures is not None:
         lines += _markdown_pictures(report, report.pictures)
-    lines += [
-        "## Runs",
-        "",
-        "| Model | Run | Questions scored | Not scored | Input tokens | Output tokens | Log |",
-        "|---|---|---:|---:|---:|---:|---|",
-    ]
-    lines += [
-        f"| {_markdown_name(report, model.model)} | {run_days(model.created, model.last_created)} "
-        f"| {model.overall.scored} | {model.unscored} "
-        f"| {model.tokens.get('input_tokens', 0)} | {model.tokens.get('output_tokens', 0)} "
-        f"| {', '.join(f'`{name}`' for name in model.log_files)} |"
-        for model in report.models
-    ]
+    lines += ["## Runs", "", *_markdown_runs(report)]
     lines += ["", REPLIES_NOTE, "", "## Independence", "", INDEPENDENCE_NOTE]
     return "\n".join(lines) + "\n"

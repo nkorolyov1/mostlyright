@@ -1,9 +1,10 @@
 """What changes on the page from day to day: the question of the day and what is new.
 
-With the picture test, every day has a picture of its own too.  All of this comes
-from the logs and the date alone, like the rest of the page: the page written
-again on the same day shows the same question, and anyone with the logs can write
-the same page.  This module finds the facts; the page puts them into words.
+With the picture test, every day has a picture of its own too, and with the harder
+questions, one of these.  All of this comes from the logs and the date alone, like
+the rest of the page: the page written again on the same day shows the same question,
+and anyone with the logs can write the same page.  This module finds the facts; the
+page puts them into words.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import json
 import tomllib
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from importlib import resources
 from typing import Any
@@ -65,6 +66,37 @@ TOPICS = {
     "sequence_limit": "limits of sequences",
     "taylor_coefficient": "Maclaurin series",
     "telescoping_series": "telescoping series",
+    # The harder questions.
+    "complex_power": "powers of complex numbers",
+    "equation_with_false_roots": "equations with false roots",
+    "inverse_trig_value": "exact values with inverse functions",
+    "number_of_solutions": "the number of solutions of an equation",
+    "trig_equation": "trigonometric equations",
+    "eigenvalues_with_roots": "eigenvalues with square roots",
+    "least_squares_fit": "least squares",
+    "matrix_power_entry": "powers of a matrix",
+    "power_sum_of_roots": "sums over the roots of a polynomial",
+    "singular_matrix_parameter": "matrices with a parameter",
+    "absolute_extremum": "the greatest or least value on an interval",
+    "higher_derivative_value": "higher derivatives",
+    "implicit_second_derivative": "higher derivatives of implicit functions",
+    "limit_by_expansion": "limits that need several steps",
+    "tangents_through_point": "tangent lines through a given point",
+    "rational_integral": "integrals of rational functions",
+    "repeated_parts": "repeated integration by parts",
+    "total_area": "areas made of several regions",
+    "trig_integral": "trigonometric integrals",
+    "volume_of_revolution": "volumes of revolution",
+    "closed_line_integral": "line integrals around closed curves",
+    "constrained_extremum": "extreme values under a constraint",
+    "extremum_on_region": "the greatest or least value on a region",
+    "surface_flux": "flux through closed surfaces",
+    "triple_integral": "triple integrals",
+    "composed_coefficient": "Maclaurin series of composed functions",
+    "convergence_tests": "tests of convergence",
+    "limit_of_sum": "limits of sums",
+    "partial_fraction_series": "sums by partial fractions",
+    "polynomial_series_sum": "sums of power series",
 }
 
 #: The templates of each subject, in the order of `TOPICS`.  The page of a subject
@@ -100,6 +132,52 @@ SUBJECT_TEMPLATES: dict[str, tuple[str, ...]] = {
         "sequence_limit",
         "taylor_coefficient",
         "telescoping_series",
+    ),
+}
+
+#: The same for the harder question types.
+HARDER_SUBJECT_TEMPLATES: dict[str, tuple[str, ...]] = {
+    "precalculus_review": (
+        "complex_power",
+        "equation_with_false_roots",
+        "inverse_trig_value",
+        "number_of_solutions",
+        "trig_equation",
+    ),
+    "algebra": (
+        "eigenvalues_with_roots",
+        "least_squares_fit",
+        "matrix_power_entry",
+        "power_sum_of_roots",
+        "singular_matrix_parameter",
+    ),
+    "differential_calc": (
+        "absolute_extremum",
+        "higher_derivative_value",
+        "implicit_second_derivative",
+        "limit_by_expansion",
+        "tangents_through_point",
+    ),
+    "integral_calc": (
+        "rational_integral",
+        "repeated_parts",
+        "total_area",
+        "trig_integral",
+        "volume_of_revolution",
+    ),
+    "multivariable_calculus": (
+        "closed_line_integral",
+        "constrained_extremum",
+        "extremum_on_region",
+        "surface_flux",
+        "triple_integral",
+    ),
+    "sequences_series": (
+        "composed_coefficient",
+        "convergence_tests",
+        "limit_of_sum",
+        "partial_fraction_series",
+        "polynomial_series_sum",
     ),
 }
 
@@ -140,7 +218,8 @@ class DailyQuestion:
     #: The right answer in LaTeX, or an empty text when only the plain form is known.
     answer_latex: str
     replies: tuple[Reply, ...]
-    #: How many questions take turns: those that at least one model answered wrongly.
+    #: How many questions take turns: those that at least one model answered wrongly; 0 for
+    #: a harder question shown while no model has answered one of them wrongly.
     turns: int
     #: Whether the questions and answers come from a question file.
     from_file: bool
@@ -231,11 +310,14 @@ class Event:
     pairs: int = 0
     #: For finished: each subject finished that day, with its result.
     finished: tuple[tuple[str, SubjectResult], ...] = ()
+    #: Whether the change is one of the results of the harder questions.
+    harder: bool = False
 
     @property
     def key(self) -> str:
         """Return a text that names the event and stays the same in every new page."""
-        return f"{self.day}/{self.kind}/{self.model}/{self.subject}"
+        text = f"{self.day}/{self.kind}/{self.model}/{self.subject}"
+        return f"harder/{text}" if self.harder else text
 
 
 @dataclass(frozen=True, slots=True)
@@ -259,6 +341,8 @@ class Daily:
     #: and the one shown today.
     pictures: tuple[PictureQuestion, ...] = ()
     picture: PictureQuestion | None = None
+    #: The harder question of the day, when the report has harder questions.
+    harder: DailyQuestion | None = None
 
 
 def _allowed(report: Report) -> Callable[[str], bool]:
@@ -389,6 +473,31 @@ def daily_question(
         return None
     return _question(
         report, runs, key, day=today, turns=turns, edition=edition, notes=_notes(report.condition)
+    )
+
+
+def harder_question(
+    report: Report,
+    runs: list[Run],
+    today: str,
+    edition: Edition | None = None,
+) -> DailyQuestion | None:
+    """Return the harder question of a day, from the report on the harder questions.
+
+    It is chosen as the question of the day is.  While no model has answered a harder
+    question wrongly, any question that a model has answered can be shown, so that a reader
+    always sees what a harder question looks like.
+    """
+    found = daily_question(report, runs, today, edition)
+    if found is not None:
+        return found
+    allowed = _allowed(report)
+    answered = {key for run in runs if allowed(run.model) for key in run.answers}
+    key = min(answered, key=lambda item: _order(today, item), default=None)
+    if key is None:
+        return None
+    return _question(
+        report, runs, key, day=today, turns=0, edition=edition, notes=_notes(report.condition)
     )
 
 
@@ -568,8 +677,11 @@ def _warned(snapshot: Snapshot | None) -> set[tuple[str, str]]:
     }
 
 
-def events(snapshots: list[Snapshot], subjects: list[str]) -> list[Event]:
-    """Return the changes between the results of consecutive days, the newest first."""
+def events(snapshots: list[Snapshot], subjects: list[str], *, harder: bool = False) -> list[Event]:
+    """Return the changes between the results of consecutive days, the newest first.
+
+    With harder, they are the changes of the results of the harder questions.
+    """
     found: list[Event] = []
     before: Snapshot | None = None
     for snapshot in snapshots:
@@ -626,7 +738,7 @@ def events(snapshots: list[Snapshot], subjects: list[str]) -> list[Event]:
         today.extend(finished)
         found.extend(reversed(today))
         before = snapshot
-    return list(reversed(found))
+    return [replace(event, harder=harder) for event in reversed(found)]
 
 
 def build_daily(
@@ -637,17 +749,29 @@ def build_daily(
     edition: Edition | None = None,
     rules: Rules = DEFAULT_RULES,
     picture_parts: list[Part] | None = None,
+    harder_edition: Edition | None = None,
 ) -> Daily:
     """Return the question of the day and the changes of the results, from the logs of a report.
 
     Every question shown so far comes with it, for the pages that keep them.  With the
-    logs of the picture test, its questions and the picture of the day do too.
+    logs of the picture test, its questions and the picture of the day do too; and with
+    those of the harder questions, one of them and the changes of their results.
     """
     allowed = _allowed(report)
     counted = [part for part in parts if allowed(part.model)]
     runs, _ = join_runs(counted, report.condition)
-    snapshots = history(counted, report.condition, rules)
+    subjects = [subject["key"] for subject in report.subjects]
+    changes = events(history(counted, report.condition, rules), subjects)
     used = [part for run in runs for part in run.used]
+    harder = None
+    if report.harder is not None:
+        theirs, _ = join_runs(counted, report.harder.condition)
+        used += [part for run in theirs for part in run.used]
+        harder = harder_question(report.harder, theirs, today, harder_edition)
+        there = [subject["key"] for subject in report.harder.subjects]
+        changes += events(history(counted, report.harder.condition, rules), there, harder=True)
+        # The newest day first; within a day, the changes of the first table come first.
+        changes.sort(key=lambda event: event.day, reverse=True)
     latest = max((part.completed or part.created for part in used), default=report.latest_run)
     days = schedule(first_wrong(runs, allowed), today)
     last_shown = {key: (day, turns) for day, key, turns in days}
@@ -661,10 +785,11 @@ def build_daily(
         today=today,
         latest=latest,
         question=questions[days[-1][1]] if days else None,
-        events=tuple(events(snapshots, [subject["key"] for subject in report.subjects])),
+        events=tuple(changes),
         shown=tuple((day, key) for day, key, _ in reversed(days)),
         questions=questions,
         practice=practice_questions(report, runs, edition),
         pictures=pictures,
         picture=picture_of(today, pictures),
+        harder=harder,
     )

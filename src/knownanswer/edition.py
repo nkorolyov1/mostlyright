@@ -177,3 +177,19 @@ def load_edition(name_or_path: str) -> Edition:
         f"There is no edition '{name_or_path}'. Packaged editions: {available}. "
         "Build one with: knownanswer build-edition NAME --out FILE.jsonl"
     )
+
+
+def load_harder_edition(name_or_path: str) -> Edition:
+    """Load an edition for the table of harder questions.
+
+    It is one of the harder question types or comes from a question file.  An edition of
+    the first set is refused: the page says how the harder questions were made, and that
+    would be untrue of it.
+    """
+    edition = load_edition(name_or_path)
+    if edition.generator_version == GENERATOR_VERSION:
+        raise ValueError(
+            f"edition '{edition.name}' holds no harder questions. "
+            "Build one that does with: knownanswer build-edition NAME --harder --out FILE.jsonl"
+        )
+    return edition

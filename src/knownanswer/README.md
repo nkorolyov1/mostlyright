@@ -30,7 +30,7 @@ eval(knownanswer(edition="demo"), model="<provider>/<model>")
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-T edition=NAME` | `pilot` | a packaged edition (`pilot`: 1,200 questions; `demo`: 120) or the path of an edition file |
+| `-T edition=NAME` | `pilot` | a packaged edition (`pilot`: 1,200 questions; `demo`: 120; `harder-2026-12`: 600 harder questions) or the path of an edition file |
 | `-T subjects=a,b` | all six | subject keys to keep: `precalculus_review`, `algebra`, `differential_calc`, `integral_calc`, `multivariable_calculus`, `sequences_series` |
 | `-T decline_option=false` | `true` | do not tell the model that it may answer `ANSWER: UNKNOWN` |
 

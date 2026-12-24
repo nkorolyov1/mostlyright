@@ -7,6 +7,19 @@
 # the method names the version that the program uses.
 
 [[change]]
+date = 2026-12-24
+part = "pages"
+text = """The guide has a second table, for harder questions: 600 questions in the same six \
+subjects, of the size of an exam question, 100 in each subject. A model is asked them once it \
+has answered every question of the first table, under the same rules, and the results of the \
+two tables are never added up. The main page shows a harder question of the day as well, and \
+the page of each subject says how the models did on its harder questions. The questions are \
+edition harder-2026-12. They were drawn from a number that nobody could know or choose \
+before: the output value of pulse 2077223 of the NIST Randomness Beacon, of 24 December 2026, \
+07:01 UTC. Fourteen of the 600 had also been asked while the set was being tried; no answer \
+of a trial is counted."""
+
+[[change]]
 date = 2026-12-22
 part = "pages"
 text = """On a phone, the charts of wrong answers have room for their scale, and the pages are no \

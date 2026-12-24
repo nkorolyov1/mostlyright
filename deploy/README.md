@@ -340,6 +340,22 @@ not this server: its sign-in stays where it is, and only the logs travel.
    `/var/lib/knownanswer/logs`, with the owner and the mode of the files there.
 4. `systemctl start knownanswer-page` writes the page with them.
 
+## The harder questions
+
+The guide can have a second table, with harder questions. Name their edition
+in the file of models, before the first table. `harder-2026-12` ships with the
+program. For another one, make it ("Harder questions" in the README of the
+project), copy the file to `/etc/knownanswer` and give its path instead:
+
+```toml
+harder_edition = "harder-2026-12"
+```
+
+A model gets these questions in the sessions after its run is finished, and
+before the tests below: 600 more questions with 20 of each type, inside the
+same daily limits and spending limits. The table is on the page once the first
+answers are in. To take it off the page, remove the line; the logs stay.
+
 ## The wrong-suggestion test
 
 The guide can also count how often a model takes a student's wrong answer.

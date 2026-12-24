@@ -119,6 +119,14 @@ def test_sixty_harder_questions_per_type(subject: str, name: str) -> None:
     _solve_questions(name, questions)
 
 
+def test_the_published_harder_edition_is_solved_again_from_its_text() -> None:
+    questions = list(load_edition("harder-2026-12").questions)
+    assert len(questions) == 600
+    _check_questions(questions)
+    for question in questions:
+        _solve_questions(question.template, [question])
+
+
 def test_a_harder_edition_is_built_written_and_verified(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

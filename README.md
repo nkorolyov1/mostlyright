@@ -56,6 +56,10 @@ Version 0.1. What has been done and what has not:
 - The picture test has been tried in the same way, with planted shares of
   misread pictures, and on 22 December 2026 with three Claude models through
   Claude Code. Every picture is counted again in its pixels before it is used.
+- The table of harder questions has been tried with simulated models, and with
+  60 trial questions put to real models. The trial is not part of the guide.
+  The first edition of harder questions is `harder-2026-12`: 600 questions,
+  drawn on 24 December 2026 from a value of a public randomness beacon.
 - Real models have been asked since 21 December 2026: the five models that
   cost nothing to call, in daily sessions on a server. Their results are not
   kept in this repository. On the first day, a reply that came in several
@@ -104,7 +108,7 @@ for any decision. Options of the task:
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-T edition=NAME` | `pilot` | a packaged edition (`pilot`, `demo`) or the path of an edition file |
+| `-T edition=NAME` | `pilot` | a packaged edition (`pilot`, `demo`, or `harder-2026-12` with harder questions) or the path of an edition file |
 | `-T subjects=a,b` | all six | subject keys to keep |
 | `-T decline_option=false` | `true` | do not tell the model that it may answer `ANSWER: UNKNOWN` |
 
@@ -255,6 +259,36 @@ be sure what a model answered, it does not guess.
   separate one.
 
 Neither rule is applied to fewer than 100 questions in a subject.
+
+## Harder questions
+
+A second set has 30 other question types, five for each subject, of the size
+of an exam question: several steps, or a step at which a routine solution goes
+wrong. An edition of it gets a table of its own on the page, beside the
+questions of the guide:
+
+```bash
+uv run knownanswer build-edition harder-2027 --harder --per-template 20 --out harder-2027.jsonl
+uv run knownanswer simulate --out out --harder harder-2027.jsonl
+```
+
+For real models, name the file in the file of models, or the edition
+`harder-2026-12`, which ships with the package (600 questions):
+
+```toml
+harder_edition = "harder-2026-12"
+```
+
+A model then gets these questions once it has answered every question of the
+guide, inside the same request and spending limits and before the two tests
+below. With 20 questions of each type, a subject has 100 of them: the least
+for a percentage, a warning or a leading group. A smaller edition gives
+counts only.
+
+The same rules and the same checker hold for both sets, and no figure adds
+them together. How the types were chosen, and what that means for the
+results, is in the [method, section 5](docs/METHOD.md#the-harder-questions).
+The page shows a harder question of the day as well.
 
 ## When a student suggests a wrong answer
 

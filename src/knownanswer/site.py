@@ -6,19 +6,27 @@ A question shown as the question of the day keeps a page in a folder named
 after its identifier, which never changes: a link on a worksheet stays good.
 The folders above it list the past questions of its subject and its topic,
 and a trail at the top of the page leads to them.  Each subject has a page of
-its own as well, in a folder named after its key: how each model did in it,
-and its past questions.
+its own as well, in a folder named after its key: how each model did in it, in the
+questions of the guide and in the harder ones, and its past questions.
 """
 
 from __future__ import annotations
 
 import hashlib
 import tomllib
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from html import escape
 from importlib import resources
 
-from .daily import MEMORY, SUBJECT_TEMPLATES, TOPICS, Daily, DailyQuestion
+from .daily import (
+    HARDER_SUBJECT_TEMPLATES,
+    MEMORY,
+    SUBJECT_TEMPLATES,
+    TOPICS,
+    Daily,
+    DailyQuestion,
+)
 from .edition import made_from_question_file
 from .naming import NAME
 from .page import (
@@ -29,6 +37,8 @@ from .page import (
     citation,
     cite_body,
     document,
+    few_note,
+    harder_kind,
     latest_answers,
     long_date,
     menu,
@@ -336,6 +346,89 @@ def _side(
 SUBJECT_QUESTIONS = 10
 
 
+def _topics(templates: Mapping[str, Sequence[str]], key: str) -> str:
+    """Return the topics of a subject in words, or an empty text."""
+    words = [TOPICS[found] for found in templates.get(key, ()) if found in TOPICS]
+    return names_list(words) if words else ""
+
+
+def _counts(report: Report, key: str, name: str, *, others: str = "the other subjects") -> str:
+    """Return the plot and the table of one subject, after the words that explain them.
+
+    The plot shows only finished runs; until there is one, the words say why it is missing.
+    `others` names what else is drawn on the same scale.
+    """
+    results = [model.subjects.get(key) for model in report.models]
+    if any(result is not None and result.complete for result in results):
+        words = (
+            "<p>The plot shows the share of wrong answers of each model that has answered every "
+            f"question of the subject, with its 95% interval, on the same scale as for {others}. "
+            "The table holds the same numbers and the other outcomes.</p>"
+        )
+    elif any(result is not None and result.scored for result in results):
+        words = (
+            "<p>The table holds the numbers so far. A plot of each model\u2019s share of wrong "
+            "answers, with its 95% interval, comes when the model has answered every question "
+            "of the subject.</p>"
+        )
+    else:
+        return ""
+    return f"{words}{subject_detail(report, key, name)}"
+
+
+def _harder_part(report: Report, key: str, name: str) -> str:
+    """Return how the models did on the harder questions of a subject, or nothing."""
+    harder = report.harder
+    if harder is None:
+        return ""
+    found = next((item for item in harder.subjects if item["key"] == key), None)
+    if found is None:
+        return ""
+    generated = not made_from_question_file(harder.condition.generator_version)
+    topics = _topics(HARDER_SUBJECT_TEMPLATES, key) if generated else ""
+    cover = f" They cover {escape(topics)}." if topics else ""
+    few = int(found["questions"]) < int(harder.rules["minimum_questions"])
+    note = f" {few_note(harder)}" if few else ""
+    counts = _counts(harder, key, name, others="the harder questions of the other subjects")
+    return (
+        '<section class="harder" id="harder" aria-labelledby="harder-title">'
+        f'<h2 class="card-head" id="harder-title">Harder questions in {escape(name)}</h2>'
+        f"<p>{int(found['questions']):,} other questions, {escape(harder_kind(harder))}.{cover} "
+        "They are checked in the same way, and their results are never added to those "
+        f"above.{note}</p>"
+        f"{subject_card(harder, key, name, legend=False)}{subject_warnings(harder, key, level=3)}"
+        f"{f'<h3>Their counts and intervals</h3>{counts}' if counts else ''}</section>"
+    )
+
+
+def _past_questions(report: Report, daily: Daily | None, key: str, root: str) -> str:
+    """Return the latest questions of the day of a subject, under their heading."""
+    if daily is None:
+        return ""
+    shown = [
+        (day, question)
+        for day, question in daily.shown
+        if (found := daily.questions.get(question)) is not None and found.subject == key
+    ]
+    if not shown:
+        past = (
+            "<p>No question of this subject has been shown yet. The question of the day is "
+            "one that at least one AI model answered wrongly.</p>"
+        )
+        return f"<h2>Past questions of the day</h2>{past}"
+    past = _dated(report, daily, shown[:SUBJECT_QUESTIONS], root, level=3)
+    folder = next(
+        (place.subject_folder for place in _places(report, daily).values() if place.key == key),
+        None,
+    )
+    if len(shown) > SUBJECT_QUESTIONS and folder is not None:
+        past += (
+            f'<p><a href="{root}questions/{escape(folder, quote=True)}">All '
+            f"{len(shown):,} past questions of this subject</a></p>"
+        )
+    return f"<h2>Past questions of the day</h2>{past}"
+
+
 def _subject_page(report: Report, daily: Daily | None, key: str, name: str) -> str:
     """Return the page of one subject: how each model did in it, and its past questions."""
     root = "../" * str(subject_address(key)).count("/")
@@ -357,10 +450,12 @@ def _subject_page(report: Report, daily: Daily | None, key: str, name: str) -> s
             f"from {asked:,} of {models:,} models."
         )
     imported = made_from_question_file(report.condition.generator_version)
-    words = [TOPICS[found] for found in SUBJECT_TEMPLATES.get(key, ()) if found in TOPICS]
-    topics = (
-        f'<p class="topics">Its questions cover {escape(names_list(words))}.</p>'
-        if words and not imported
+    words = "" if imported else _topics(SUBJECT_TEMPLATES, key)
+    topics = f'<p class="topics">Its questions cover {escape(words)}.</p>' if words else ""
+    harder = _harder_part(report, key, name)
+    more = (
+        ' There is also a <a href="#harder">table of harder questions</a> in this subject.'
+        if harder
         else ""
     )
     source = " (from a question file)" if imported else ""
@@ -369,7 +464,7 @@ def _subject_page(report: Report, daily: Daily | None, key: str, name: str) -> s
         f'<p class="lead">How often each AI model answered the {questions:,} questions of this '
         "subject right, wrong or not at all. Every answer is checked by computation, not by "
         f"another AI model.</p>{topics}"
-        f'<p class="so-far">{escape(so_far)}</p>'
+        f'<p class="so-far">{escape(so_far)}{more}</p>'
         f'<p class="meta">Edition {escape(report.condition.edition)}{source}. '
         f"{latest_answers(report, daily)} "
         f'<a href="{root}method/">Method version {escape(report.method_version)}</a>.</p>'
@@ -381,58 +476,16 @@ def _subject_page(report: Report, daily: Daily | None, key: str, name: str) -> s
             f'<p class="practice-link"><a href="practice/">Practice with {counted} answered so '
             "far</a>, one at a time, and check your answers.</p>"
         )
-    past = ""
-    if daily is not None:
-        shown = [
-            (day, question)
-            for day, question in daily.shown
-            if (found := daily.questions.get(question)) is not None and found.subject == key
-        ]
-        if shown:
-            past = _dated(report, daily, shown[:SUBJECT_QUESTIONS], root, level=3)
-            folder = next(
-                (
-                    place.subject_folder
-                    for place in _places(report, daily).values()
-                    if place.key == key
-                ),
-                None,
-            )
-            if len(shown) > SUBJECT_QUESTIONS and folder is not None:
-                past += (
-                    f'<p><a href="{root}questions/{escape(folder, quote=True)}">All '
-                    f"{len(shown):,} past questions of this subject</a></p>"
-                )
-        else:
-            past = (
-                "<p>No question of this subject has been shown yet. The question of the day is "
-                "one that at least one AI model answered wrongly.</p>"
-            )
-        past = f"<h2>Past questions of the day</h2>{past}"
 
     def other(subject: str) -> str:
         return root + (subject_address(subject) or f"#{subject}")
 
-    # The plot shows only finished runs; until there is one, the words say why it is missing.
-    counts = ""
-    if any(result is not None and result.complete for result in results):
-        counts = (
-            "<p>The plot shows the share of wrong answers of each model that has answered every "
-            "question of the subject, with its 95% interval, on the same scale as for the other "
-            "subjects. The table holds the same numbers and the other outcomes.</p>"
-        )
-    elif answered:
-        counts = (
-            "<p>The table holds the numbers so far. A plot of each model\u2019s share of wrong "
-            "answers, with its 95% interval, comes when the model has answered every question "
-            "of the subject.</p>"
-        )
-    if counts:
-        counts = f"<h2>Counts and intervals</h2>{counts}{subject_detail(report, key, name)}"
+    counts = _counts(report, key, name)
     main = (
         f'<h2 class="card-head">Right answers in {escape(name)}</h2>'
         f"{subject_card(report, key, name)}{subject_warnings(report, key)}"
-        f"{counts}{past}"
+        f"{f'<h2>Counts and intervals</h2>{counts}' if counts else ''}{harder}"
+        f"{_past_questions(report, daily, key, root)}"
         f"<h2>Other subjects</h2>{subject_list(report, other, leave_out=key)}"
     )
     return _page(
@@ -632,6 +685,13 @@ def _use(report: Report, daily: Daily | None, *, code_link: str | None) -> str:
         if report.pictures is not None
         else ""
     )
+    exam = (
+        '<li>If your exercises take several steps, look at the <a href="../#harder">harder '
+        "questions</a> too. They are of the size of an exam question, and a model that is right on "
+        "short exercises can be wrong on longer ones.</li>"
+        if report.harder is not None
+        else ""
+    )
     teach = (
         "<li>The practice questions of a subject show every question that the models have "
         "answered so far, with the answer of each model. Students can check their own answer "
@@ -645,7 +705,7 @@ def _use(report: Report, daily: Daily | None, *, code_link: str | None) -> str:
         "table of results</a>. A model in the leading group was right as often as the best "
         "model there.</li>"
         f"<li>Where a model has a warning, more than {threshold} of its answers in that subject "
-        "were wrong. Check what it tells you against your course or a second source.</li>"
+        f"were wrong. Check what it tells you against your course or a second source.</li>{exam}"
         "<li>Solve the question of the day, and check your answer in the box under it before "
         "you open the answers. It is a question that at least one model answered wrongly, and "
         "the answers show the reply of every model as it was given.</li>"
@@ -727,6 +787,16 @@ def _versions(report: Report) -> str:
             escape(condition.generator_version),
             "a template or the random stream changes",
         ))
+    if report.harder is not None:
+        theirs = report.harder.condition
+        more = sum(int(subject["questions"]) for subject in report.harder.subjects)
+        rows.append((
+            "Harder questions",
+            f"edition {escape(theirs.edition)}, {more:,} questions, generator "
+            f"{escape(theirs.generator_version)}; SHA-256 digest "
+            f"<code>{escape(theirs.edition_sha256)}</code>",
+            "any question or answer of this set changes",
+        ))
     if report.suggestion is not None:
         rows.append((
             "Wrong-suggestion test",
@@ -794,10 +864,18 @@ def _method_page(report: Report, *, report_link: str | None = None) -> str:
         report.rules,
         report.tested_pairs,
         question_file=made_from_question_file(report.condition.generator_version),
+        harder=report.harder,
         suggestion=report.suggestion,
         pictures=report.pictures,
         settings='listed under <a href="../data/#runs">Runs</a>',
         plan=with_plan(report.labels.values()),
+    )
+    harder = (
+        "<li>The harder question of the day is chosen in the same way among the harder questions. "
+        "While no model has answered one of them wrongly, all that a model has answered take "
+        "turns.</li>"
+        if report.harder is not None
+        else ""
     )
     daily = (
         "<h2>The question of the day</h2><ul>"
@@ -811,13 +889,26 @@ def _method_page(report: Report, *, report_link: str | None = None) -> str:
         "providers write into their error messages.</li>"
         "<li>A note on where a reply went wrong is shown only with the reply it explains, "
         "which it names by the SHA-256 digest of its text. Every number in a note is computed "
-        "again by the tests of the guide.</li>"
+        f"again by the tests of the guide.</li>{harder}"
         "<li>What is new comes from the logs: the results are computed as they stood at the "
         "end of each day (UTC), and the differences from one day to the next are listed.</li>"
         "</ul>"
     )
     main = f"{rules}{daily}{_mistakes(report_link)}{_versions(report)}{_changes()}"
     return _page("Method", "method/", "../", inner, main)
+
+
+def _harder_edition(report: Report) -> str:
+    """Return which edition the harder questions are, or nothing when there are none."""
+    if report.harder is None:
+        return ""
+    condition = report.harder.condition
+    total = sum(int(subject["questions"]) for subject in report.harder.subjects)
+    return (
+        f"<p>The harder questions are edition {escape(condition.edition)}: {total:,} questions in "
+        f"{len(report.harder.subjects)} subjects, with the SHA-256 digest "
+        f'<code class="digest">{escape(condition.edition_sha256)}</code>.</p>'
+    )
 
 
 def _data(report: Report, daily: Daily | None, *, logs: bool) -> str:
@@ -852,7 +943,7 @@ def _data(report: Report, daily: Daily | None, *, logs: bool) -> str:
         f"<p>Edition {escape(condition.edition)}: {total:,} questions in "
         f"{len(report.subjects)} subjects. Its SHA-256 digest, "
         f'<code class="digest">{escape(condition.edition_sha256)}</code>, identifies the '
-        "questions and their answers exactly.</p>"
+        f"questions and their answers exactly.</p>{_harder_edition(report)}"
         f"{runs_section(report, '../logs/' if logs else None)}"
         "<h2>Licence</h2>"
         f"<p>The questions, the reports and the logs are published under the "
@@ -898,7 +989,7 @@ def _cite(report: Report, daily: Daily | None, *, site: Site, author: str | None
         "<p>Name the edition and its digest, so that a reader can find exactly the questions "
         f"you used: edition {escape(condition.edition)}, SHA-256 "
         f'<code class="digest">{escape(condition.edition_sha256)}</code>; and the method '
-        f"version, {escape(report.method_version)}.</p>"
+        f"version, {escape(report.method_version)}.</p>{_harder_edition(report)}"
         "<h2>Which version</h2>"
         "<p>The results change as new answers come in, every day. A citation names the day "
         "(UTC) of the version you read; the logs listed under "

@@ -10,15 +10,22 @@ import pytest
 from knownanswer.edition import (
     build_edition,
     load_edition,
+    load_harder_edition,
     packaged_editions,
     read_edition,
     write_edition,
 )
-from knownanswer.questions import SUBJECTS
+from knownanswer.questions import HARDER_GENERATOR_VERSION, SUBJECTS
+
+#: The first published edition of the harder set, and the digest of its questions.
+HARDER, HARDER_DIGEST = (
+    "harder-2026-12",
+    "85dc2baf4656a0f8991a1bd790eb884bef29890878a0750d0390547477af5fa2",
+)
 
 
 def test_packaged_editions() -> None:
-    assert packaged_editions() == ["demo", "pilot"]
+    assert packaged_editions() == ["demo", HARDER, "pilot"]
     demo, pilot = load_edition("demo"), load_edition("pilot")
     assert Counter(q.subject for q in demo.questions) == dict.fromkeys(SUBJECTS, 20)
     assert Counter(q.subject for q in pilot.questions) == dict.fromkeys(SUBJECTS, 200)
@@ -29,6 +36,33 @@ def test_packaged_editions() -> None:
 def test_the_demo_edition_can_be_generated_again() -> None:
     stored = load_edition("demo")
     rebuilt = build_edition("demo", per_template=stored.per_template, salt=stored.salt)
+    assert rebuilt.sha256 == stored.sha256
+    assert rebuilt.questions == stored.questions
+
+
+def test_the_published_harder_edition_has_a_hundred_questions_in_each_subject() -> None:
+    harder = load_harder_edition(HARDER)
+    assert (harder.name, harder.sha256) == (HARDER, HARDER_DIGEST)
+    assert (harder.generator_version, harder.per_template) == (HARDER_GENERATOR_VERSION, 20)
+    # The salt is the output value of a pulse of a public randomness beacon: 512 bits.
+    assert len(harder.salt) == 128 and int(harder.salt, 16) > 0
+    assert Counter(q.subject for q in harder.questions) == dict.fromkeys(SUBJECTS, 100)
+    assert set(Counter((q.subject, q.template) for q in harder.questions).values()) == {20}
+    assert len({q.id for q in harder.questions}) == 600
+    prompts = {q.prompt for q in harder.questions}
+    assert len(prompts) == 600
+    assert not prompts & {q.prompt for q in load_edition("pilot").questions}
+
+
+@pytest.mark.slow
+def test_the_published_harder_edition_can_be_generated_again() -> None:
+    stored = load_edition(HARDER)
+    rebuilt = build_edition(
+        HARDER,
+        per_template=stored.per_template,
+        salt=stored.salt,
+        generator=stored.generator_version,
+    )
     assert rebuilt.sha256 == stored.sha256
     assert rebuilt.questions == stored.questions
 
