@@ -545,7 +545,9 @@ anything in the browser, loads anything from another site or sends anything.
 `--counts-visits` adds what the web server notes of a visit and for how long,
 and implies `--pages`: give it only while the server is set up as
 [deploy/README.md](deploy/README.md#counting-visits) describes, so that the
-page says what the server does.
+page says what the server does. With it, `--country-table "NAME=ADDRESS"`
+adds that visits are counted by country and names the source of the table of
+countries with a link: give it only while that table is installed.
 
 Every page says in its head what it is about, for search engines and link
 previews: the pages around the main page with their lead. With `--address`,

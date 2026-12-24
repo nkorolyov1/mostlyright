@@ -1282,14 +1282,40 @@ PRIVACY = (
 
 #: What the page About says of a site whose visits are counted (`visits.py`).  Every
 #: clause states a setting of the web server or a step of the count: change them together.
+#: `{how}` is what the notes of a day are counted by: `BY_PAGE` or `BY_COUNTRY`.
 VISITS = (
     "To learn whether the guide is read and from where, the web server notes each request "
     "for one day: the time, the page that was asked for and whether it was found, the site "
     "that linked to it, the name that the browser gives itself, and the network of the "
     "address, which is the address without its last part. After midnight (UTC) the notes of "
-    "the day are counted by page, by country and by linking site, and deleted. Only the "
-    "counts are kept."
+    "the day are counted {how}, and deleted. Only the counts are kept."
 )
+
+#: What the notes of a day are counted by when the count has no table of countries.
+BY_PAGE = "by page and by linking site"
+
+#: What they are counted by when it has one.
+BY_COUNTRY = "by page, by country and by linking site"
+
+
+def visits_note(table: tuple[str, str] | None = None) -> str:
+    """Return the paragraph of the page About on a site whose visits are counted.
+
+    Args:
+        table: the name and the address of the source of the table in which the count
+            looks up the country of a network, or None when it has no such table.
+            With it the paragraph says that visits are counted by country and names
+            the source with a link, as a source such as DB-IP asks.
+    """
+    if table is None:
+        return f"<p>{escape(VISITS.format(how=BY_PAGE))}</p>"
+    name, address = table
+    return (
+        f"<p>{escape(VISITS.format(how=BY_COUNTRY))} The country of a network is looked up "
+        "on the server itself, in a table "
+        f'(<a href="{escape(address, quote=True)}">{escape(name)}</a>); its maker has no part '
+        "in the guide and learns nothing of a visit.</p>"
+    )
 
 
 def _next() -> str:
@@ -1313,10 +1339,12 @@ def _about(
     contact: str | None = None,
     *,
     counted: bool = False,
+    table: tuple[str, str] | None = None,
 ) -> str:
     """Return why the guide exists, who makes it, what comes next and what it stands by.
 
-    With `counted`, the part on privacy says what the web server notes of a visit.
+    With `counted`, the part on privacy says what the web server notes of a visit, and
+    with `table` also in whose table the country of a network is looked up.
     """
     inner = (
         "<h1>About</h1>"
@@ -1348,7 +1376,7 @@ def _about(
         '<a href="../data/">data and logs</a> the files.</p>'
         f"<h2>Independence</h2><p>{escape(INDEPENDENCE_NOTE)}</p>"
         f'<h2 id="privacy">Privacy</h2><p>{escape(PRIVACY)}</p>'
-        f"{f'<p>{escape(VISITS)}</p>' if counted else ''}"
+        f"{visits_note(table) if counted else ''}"
         f"<h2>The replies</h2><p>{escape(REPLIES_NOTE)}</p>"
         f"<h2>Typefaces</h2>{typeface_credit('../')}"
     )
@@ -1382,7 +1410,13 @@ def render_site(
         ),
         "data/index.html": _data(report, daily, logs=logs, site=site, author=author),
         "cite/index.html": _cite(report, daily, site=site, author=author),
-        "about/index.html": _about(author, code_link, site.contact, counted=site.counts_visits),
+        "about/index.html": _about(
+            author,
+            code_link,
+            site.contact,
+            counted=site.counts_visits,
+            table=site.country_table,
+        ),
     }
     for subject in report.subjects:
         folder = subject_address(subject["key"])

@@ -9,6 +9,13 @@
 [[change]]
 date = 2026-12-24
 part = "pages"
+text = """The page About now names the table in which the count of visits looks up the country \
+of a network: IP Geolocation by DB-IP. The lookup is done on the server itself. DB-IP has no \
+part in the guide and learns nothing of a visit."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
 text = """The pages have a new look. The main page opens with the question of the day on a \
 sheet, where an answer can be checked at once, and with a tile for each subject. Above the main \
 table a sentence counts the wrong answers so far, and below it tiles lead to the further tests. \

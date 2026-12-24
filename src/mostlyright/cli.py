@@ -172,6 +172,17 @@ def _web_address(text: str) -> str:
     return text
 
 
+def _table_source(text: str) -> tuple[str, str]:
+    """Accept the source of a table of countries as NAME=ADDRESS, for a link on the page."""
+    name, _, address = text.partition("=")
+    name, address = name.strip(), address.strip()
+    if not name or not address.startswith("https://") or any(s in address for s in ' "<>'):
+        raise argparse.ArgumentTypeError(
+            'give the name of the source and its address, such as "DB-IP=https://db-ip.com"'
+        )
+    return name, address
+
+
 def _site_address(text: str) -> str:
     """Accept the public address of the main page, for citations; it ends in a slash."""
     address = _web_address(text)
@@ -227,6 +238,7 @@ def _site(args: argparse.Namespace) -> Site | None:
         contact=args.contact,
         doi=args.doi,
         counts_visits=args.counts_visits,
+        country_table=args.country_table,
     )
 
 
@@ -717,6 +729,15 @@ def _daily_arguments(command: argparse.ArgumentParser) -> None:
         help="say on the page About that the web server notes each request for a day and "
         "that the notes are counted and deleted (deploy/README.md, Counting visits); only "
         "for a site whose web server is set up in that way (implies --pages)",
+    )
+    command.add_argument(
+        "--country-table",
+        type=_table_source,
+        metavar="NAME=ADDRESS",
+        help="with --counts-visits: the source of the table in which the count of visits "
+        "looks up the country of a network, as its name and its https address; the page "
+        "About then says that visits are counted by country and names the source with a "
+        "link, as a source such as DB-IP asks; leave it out when the count has no table",
     )
 
 

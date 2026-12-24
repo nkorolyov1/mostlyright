@@ -27,5 +27,6 @@ The first release.
   files come with them, so a page loads nothing from other sites.
 - An importer for a teacher's own file of questions.
 - A count of the visits of a published guide, by page, by country and by
-  linking site, that keeps no address of a reader.
+  linking site, that keeps no address of a reader. The page About names the
+  source of the table of countries when the count has one.
 - A port of the U-MATH benchmark to Inspect.

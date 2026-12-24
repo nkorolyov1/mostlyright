@@ -34,6 +34,7 @@ ExecStart=/opt/mostlyright/venv/bin/mostlyright run \
     --code-link https://github.com/nkorolyov1/mostlyright \
     --report-link https://github.com/nkorolyov1/mostlyright/issues/new?template=mistake.yml \
     --counts-visits \
+    --country-table "IP Geolocation by DB-IP=https://db-ip.com" \
     --page-only
 ExecStartPost=+/opt/mostlyright/publish.sh
 

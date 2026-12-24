@@ -53,6 +53,8 @@ from mostlyright.rules import METHOD_VERSION
 from mostlyright.simulate import PROFILES, responder
 from mostlyright.site import (
     BUILT_ON,
+    BY_COUNTRY,
+    BY_PAGE,
     INSPECT_LINK,
     LICENCE_LINK,
     PRIVACY,
@@ -63,6 +65,7 @@ from mostlyright.site import (
     neighbours,
     plan,
     render_site,
+    visits_note,
 )
 from mostlyright.tasks import closing_instructions
 
@@ -860,18 +863,19 @@ def test_the_page_about_says_what_the_web_server_notes_only_when_visits_are_coun
     _write_site(site_logs, counted, "--address", ADDRESS, "--counts-visits")
     about = (counted / "about" / "index.html").read_text(encoding="utf-8")
     assert (
-        f'<h2 id="privacy">Privacy</h2><p>{escape(PRIVACY)}</p><p>{escape(VISITS)}</p>'
-        "<h2>The replies</h2>"
+        f'<h2 id="privacy">Privacy</h2><p>{escape(PRIVACY)}</p>{visits_note()}<h2>The replies</h2>'
     ) in about
     # The paragraph names what a note holds, how long it is kept and what stays.
     for said in (
         "for one day",
         "the time, the page that was asked for and whether it was found, the site that linked to it",
         "the network of the address, which is the address without its last part",
-        "counted by page, by country and by linking site, and deleted",
+        "counted by page and by linking site, and deleted",
         "Only the counts are kept.",
     ):
-        assert said in VISITS
+        assert said in unescape(visits_note())
+    # Without a table of countries the page speaks of no country.
+    assert "countr" not in visits_note()
     # Only the page About differs between the two sites.
     differing = sorted(
         page.relative_to(counted).as_posix()
@@ -884,7 +888,73 @@ def test_the_page_about_says_what_the_web_server_notes_only_when_visits_are_coun
 def test_counting_visits_alone_asks_for_the_pages(site_logs: Path, tmp_path: Path) -> None:
     out = tmp_path / "site"
     _write_site(site_logs, out, "--counts-visits")
-    assert VISITS in unescape((out / "about" / "index.html").read_text(encoding="utf-8"))
+    assert VISITS.format(how=BY_PAGE) in unescape(
+        (out / "about" / "index.html").read_text(encoding="utf-8")
+    )
+
+
+TABLE = "IP Geolocation by DB-IP=https://db-ip.com"
+
+
+def test_the_page_about_names_the_source_of_the_table_of_countries(
+    site_logs: Path, tmp_path: Path
+) -> None:
+    counted = tmp_path / "counted"
+    _write_site(site_logs, counted, "--address", ADDRESS, "--counts-visits")
+    named = tmp_path / "named"
+    _write_site(site_logs, named, "--address", ADDRESS, "--counts-visits", "--country-table", TABLE)
+    about = (named / "about" / "index.html").read_text(encoding="utf-8")
+    assert (
+        f'<h2 id="privacy">Privacy</h2><p>{escape(PRIVACY)}</p>'
+        f"<p>{escape(VISITS.format(how=BY_COUNTRY))} The country of a network is looked up on "
+        'the server itself, in a table (<a href="https://db-ip.com">IP Geolocation by DB-IP</a>); '
+        "its maker has no part in the guide and learns nothing of a visit.</p>"
+        "<h2>The replies</h2>"
+    ) in about
+    assert "counted by page, by country and by linking site, and deleted" in about
+    # Only the page About differs from the site whose count has no table.
+    differing = sorted(
+        page.relative_to(named).as_posix()
+        for page in named.rglob("*")
+        if page.is_file() and page.read_bytes() != (counted / page.relative_to(named)).read_bytes()
+    )
+    assert differing == ["about/index.html"]
+
+    # Where no visit is counted, no table is used: the option alone says nothing.
+    alone = tmp_path / "alone"
+    _write_site(site_logs, alone, "--address", ADDRESS, "--country-table", TABLE)
+    plain = tmp_path / "plain"
+    _write_site(site_logs, plain, "--address", ADDRESS)
+    assert (alone / "about" / "index.html").read_bytes() == (
+        plain / "about" / "index.html"
+    ).read_bytes()
+
+
+def test_the_source_of_a_table_is_escaped_on_the_page() -> None:
+    note = visits_note(("A & B <i>", "https://example.org/?a=1&b=2"))
+    assert '(<a href="https://example.org/?a=1&amp;b=2">A &amp; B &lt;i&gt;</a>)' in note
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "DB-IP",
+        "=https://db-ip.com",
+        "DB-IP=",
+        "DB-IP=http://db-ip.com",
+        "DB-IP=db-ip.com",
+        'DB-IP=https://db-ip.com/"onclick',
+        "DB-IP=https://db-ip.com/ x",
+    ],
+)
+def test_a_source_of_a_table_needs_a_name_and_an_https_address(
+    value: str, site_logs: Path, tmp_path: Path
+) -> None:
+    arguments = ["report", str(site_logs), "--out", str(tmp_path / "site"), "--counts-visits"]
+    with pytest.raises(SystemExit) as stopped:
+        main([*arguments, "--country-table", value])
+    assert stopped.value.code == 2
+    assert not (tmp_path / "site").exists()
 
 
 def test_a_subject_page_names_the_us_courses_of_its_topics(site_logs: Path) -> None:

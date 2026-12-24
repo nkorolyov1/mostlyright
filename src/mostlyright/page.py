@@ -941,6 +941,10 @@ class Site:
     #: The web server of the site notes each request for a day and
     #: `mostlyright visits` counts and deletes the notes; the page About says so.
     counts_visits: bool = False
+    #: The name and the address of the source of the table in which that count looks
+    #: up the country of a network; the page About then says that visits are counted
+    #: by country, and names the source with a link.  Used only with `counts_visits`.
+    country_table: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)

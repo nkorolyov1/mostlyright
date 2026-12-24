@@ -35,10 +35,10 @@ module, and `rsync`.
 
 The two service files of this folder, `mostlyright-run.service` and
 `mostlyright-page.service`, carry the options of the guide at mostlyright.org:
-its maker's name, its address, its links, `--every-day` and `--counts-visits`.
-For a guide of your own, change them in both files before you make the bundle:
-"The pages around the main page" below says what each option does, and
-"Counting visits" when `--counts-visits` may stay.
+its maker's name, its address, its links, `--every-day`, `--counts-visits` and
+`--country-table`. For a guide of your own, change them in both files before
+you make the bundle: "The pages around the main page" below says what each
+option does, and "Counting visits" when the last two may stay.
 
 On the computer that has the repository:
 
@@ -290,10 +290,10 @@ first; a test checks that the newest change of the method names the version
 in use.
 
 The two service files of this folder carry the options of the guide at
-mostlyright.org: its maker's name, its address, its links, `--every-day` and
-`--counts-visits`. For a guide of your own, change them in both
-`deploy/mostlyright-run.service` and `deploy/mostlyright-page.service`, which
-`sh install.sh` then installs.
+mostlyright.org: its maker's name, its address, its links, `--every-day`,
+`--counts-visits` and `--country-table`. For a guide of your own, change
+them in both `deploy/mostlyright-run.service` and
+`deploy/mostlyright-page.service`, which `sh install.sh` then installs.
 `--code-link` is the address of the repository, and `--report-link` the
 address of its form for mistakes,
 `https://github.com/OWNER/REPO/issues/new?template=mistake.yml`. With them the
@@ -364,6 +364,12 @@ nothing until the steps below are taken.
    on each line, as in the free table "IP to Country Lite" of DB-IP (licence
    CC BY 4.0, which asks that DB-IP be named where the result is used).
    Without the file no country is counted, and nothing else changes.
+   The page About says "by country" only with `--country-table
+   "NAME=ADDRESS"` in both command lines, and then names the source of the
+   table with a link. The files of this folder carry the option with the
+   name that DB-IP asks for, because the guide at mostlyright.org uses its
+   table: take the option out if you install no table, and change it if
+   you install another.
 
 A day's file of counts holds how many pages browsers were shown and from how
 many networks, by page, by country and by linking site; which files were

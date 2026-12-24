@@ -32,6 +32,8 @@ EnvironmentFile=-/etc/mostlyright/site.env
 # repository, because a link to a private one leads nowhere.  --counts-visits
 # makes the page About say what the web server notes of a visit: keep it only
 # while the web server is set up as README, "Counting visits", describes.
+# --country-table names the source of the table of countries of that count on
+# the page About: keep it only while that table is installed (the same part).
 # --every-day says on the page that new answers come every day: leave it out
 # when the timer is not enabled.  mostlyright-page.service has the same
 # options: change both together.
@@ -46,7 +48,8 @@ ExecStart=/opt/mostlyright/venv/bin/mostlyright run \
     --address https://mostlyright.org/ \
     --code-link https://github.com/nkorolyov1/mostlyright \
     --report-link https://github.com/nkorolyov1/mostlyright/issues/new?template=mistake.yml \
-    --counts-visits
+    --counts-visits \
+    --country-table "IP Geolocation by DB-IP=https://db-ip.com"
 
 # Copy the page to the folder that the web server shows.  Only this step runs
 # as root; it copies files and reads none of them.
