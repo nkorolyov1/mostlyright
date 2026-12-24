@@ -41,7 +41,14 @@ from knownanswer.page import (
 from knownanswer.report import collect, read_parts, utc_day
 from knownanswer.rules import METHOD_VERSION
 from knownanswer.simulate import PROFILES, responder
-from knownanswer.site import LICENCE_LINK, changes, neighbours, render_site
+from knownanswer.site import (
+    BUILT_ON,
+    INSPECT_LINK,
+    LICENCE_LINK,
+    changes,
+    neighbours,
+    render_site,
+)
 from knownanswer.tasks import closing_instructions
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -204,7 +211,9 @@ def test_the_pages_link_to_each_other_and_to_nothing_missing(
             if parts.fragment and target.suffix == ".html":
                 assert parts.fragment in _links(target).ids, (page, link)
     keys = [str(path.parent.relative_to(out / "questions")) for path in questions]
-    assert outside == {ADDRESS, LICENCE_LINK} | {f"{ADDRESS}questions/{key}/" for key in keys}
+    # Outside the guide the pages link to its licence and to the program it is built on.
+    outside_links = {ADDRESS, LICENCE_LINK, INSPECT_LINK}
+    assert outside == outside_links | {f"{ADDRESS}questions/{key}/" for key in keys}
     main_page = (out / "index.html").read_text(encoding="utf-8")
     assert f"A. Person ({day[:4]}). {TITLE}." in main_page
     assert '<a href="cite/">Other forms of citation, with BibTeX</a>' in main_page
@@ -427,6 +436,16 @@ def test_the_pages_are_written_only_when_asked_for(site_logs: Path, tmp_path: Pa
         _write_site(site_logs, tmp_path / "bad", "--address", "example.org/guide/")
     with pytest.raises(SystemExit):
         _write_site(site_logs, tmp_path / "bad", "--address", 'https://example.org/"x"/')
+
+
+def test_the_method_names_the_program_that_asks_the_questions(site_logs: Path) -> None:
+    pages = render_site(collect(site_logs), None, site=Site(ADDRESS))
+    method = pages["method/index.html"]
+    assert f"<main><p>{BUILT_ON}</p><h2>Method in brief</h2>" in method
+    assert f'<a href="{INSPECT_LINK}" rel="noreferrer">Inspect</a>' in BUILT_ON
+    # The sentence credits the program and claims no tie with its makers.
+    assert BUILT_ON.endswith("Neither organisation has any part in this guide.")
+    assert [name for name, text in pages.items() if INSPECT_LINK in text] == ["method/index.html"]
 
 
 def test_the_method_says_how_a_model_is_asked_with_a_subscription(site_logs: Path) -> None:

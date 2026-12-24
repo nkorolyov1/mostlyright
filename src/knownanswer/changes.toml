@@ -9,6 +9,12 @@
 [[change]]
 date = 2026-12-24
 part = "pages"
+text = """The page Method now says what the guide is built on: Inspect, an open-source \
+program for evaluating AI models."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
 text = """The names of the models that are asked through the command-line program of their \
 maker now end in "(command line)", and the pages describe that program instead of naming it. \
 The table of models lists such a model under the name by which the program is asked for it. \

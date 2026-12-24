@@ -522,9 +522,23 @@ test and of the picture test of the versions above.
   rightly or wrongly.
 - **English only, mathematics only**, in this version.
 
-## 9. Relation to U-MATH
+## 9. Relation to earlier tests
 
-The repository also holds a port of U-MATH (Chernyshev et al.,
+**SimpleQA** (Wei et al., arXiv:2411.04368) asks 4,326 short questions about
+facts and grades every answer as correct, incorrect or not attempted. This
+guide counts in the same way and calls the third outcome declined: a wrong
+answer and no answer are different things, and only the wrong answer misleads
+a reader. It adds a fourth outcome, invalid, for a reply where the checker
+cannot be sure what the model answered (section 4). Three things differ.
+SimpleQA asks about facts of many fields; this guide asks course questions of
+university mathematics and gives a result for each subject. In SimpleQA a
+model grades the answers; here a program computes the reference answers of
+the guide's questions, and a program compares each reply with them (sections
+2 and 4). And SimpleQA is one published set of questions, while the numbers
+of the questions here are new with each edition. The question types stay
+public, a limit that section 8 names.
+
+**U-MATH.** The repository also holds a port of U-MATH (Chernyshev et al.,
 arXiv:2412.03205), 1,100 problems written by people for university courses,
 graded by a model judge. The two measurements complement each other: U-MATH
 has real course problems and needs a judge model; the questions here need no

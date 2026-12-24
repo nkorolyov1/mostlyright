@@ -860,6 +860,19 @@ def _mistakes(report_link: str | None) -> str:
     )
 
 
+#: Where the makers of Inspect describe it.
+INSPECT_LINK = "https://inspect.aisi.org.uk/"
+
+#: What the guide is built on, for the page Method.  The makers of Inspect have no part in
+#: the guide, and the text says so.
+BUILT_ON = (
+    f'The guide is built on <a href="{INSPECT_LINK}" rel="noreferrer">Inspect</a>, an '
+    "open-source program for evaluating AI models that the UK AI Security Institute and "
+    "Meridian Labs develop: every run is made with it, and it writes the logs. Neither "
+    "organisation has any part in this guide."
+)
+
+
 def _method_page(report: Report, *, report_link: str | None = None) -> str:
     """Return the method, the rule of the question of the day, and the versions."""
     inner = (
@@ -902,7 +915,8 @@ def _method_page(report: Report, *, report_link: str | None = None) -> str:
         "end of each day (UTC), and the differences from one day to the next are listed.</li>"
         "</ul>"
     )
-    main = f"{rules}{daily}{_mistakes(report_link)}{_versions(report)}{_changes()}"
+    built = f"<p>{BUILT_ON}</p>"
+    main = f"{built}{rules}{daily}{_mistakes(report_link)}{_versions(report)}{_changes()}"
     return _page("Method", "method/", "../", inner, main)
 
 
