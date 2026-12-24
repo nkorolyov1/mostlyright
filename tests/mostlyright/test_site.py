@@ -55,6 +55,7 @@ from mostlyright.site import (
     LICENCE_LINK,
     PRIVACY,
     US_COURSES,
+    VISITS,
     WHY,
     changes,
     neighbours,
@@ -769,6 +770,47 @@ def test_the_page_about_says_why_what_comes_next_and_what_the_pages_keep(
         assert text.count("<form") == text.count('<form class="try" data-check="'), page
         for field in re.findall(r"<input[^>]*>", text):
             assert " name=" not in field, (page, field)
+
+
+def test_the_page_about_says_what_the_web_server_notes_only_when_visits_are_counted(
+    site_logs: Path, tmp_path: Path
+) -> None:
+    # Without the option the pages say nothing of a count: nothing is noted.
+    plain = tmp_path / "plain"
+    _write_site(site_logs, plain, "--address", ADDRESS)
+    assert "the web server notes" not in (plain / "about" / "index.html").read_text(
+        encoding="utf-8"
+    )
+
+    counted = tmp_path / "counted"
+    _write_site(site_logs, counted, "--address", ADDRESS, "--counts-visits")
+    about = (counted / "about" / "index.html").read_text(encoding="utf-8")
+    assert (
+        f'<h2 id="privacy">Privacy</h2><p>{escape(PRIVACY)}</p><p>{escape(VISITS)}</p>'
+        "<h2>The replies</h2>"
+    ) in about
+    # The paragraph names what a note holds, how long it is kept and what stays.
+    for said in (
+        "for one day",
+        "the time, the page that was asked for and whether it was found, the site that linked to it",
+        "the network of the address, which is the address without its last part",
+        "counted by page, by country and by linking site, and deleted",
+        "Only the counts are kept.",
+    ):
+        assert said in VISITS
+    # Only the page About differs between the two sites.
+    differing = sorted(
+        page.relative_to(counted).as_posix()
+        for page in counted.rglob("*")
+        if page.is_file() and page.read_bytes() != (plain / page.relative_to(counted)).read_bytes()
+    )
+    assert differing == ["about/index.html"]
+
+
+def test_counting_visits_alone_asks_for_the_pages(site_logs: Path, tmp_path: Path) -> None:
+    out = tmp_path / "site"
+    _write_site(site_logs, out, "--counts-visits")
+    assert VISITS in unescape((out / "about" / "index.html").read_text(encoding="utf-8"))
 
 
 def test_a_subject_page_names_the_us_courses_of_its_topics(site_logs: Path) -> None:

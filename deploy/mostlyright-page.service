@@ -31,6 +31,9 @@ ExecStart=/opt/mostlyright/venv/bin/mostlyright run \
     --every-day \
     --author "Mykola Korolov" \
     --address https://mostlyright.org/ \
+    --code-link https://github.com/nkorolyov1/mostlyright \
+    --report-link https://github.com/nkorolyov1/mostlyright/issues/new?template=mistake.yml \
+    --counts-visits \
     --page-only
 ExecStartPost=+/opt/mostlyright/publish.sh
 

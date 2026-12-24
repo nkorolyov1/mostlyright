@@ -21,7 +21,8 @@ explains the file of models and what a session does.
 | `/var/lib/mostlyright/logs` | the logs. They are the only memory of a run: keep a copy. |
 | `/var/lib/mostlyright/state` | the count of today's requests and `status.json` |
 | `/var/lib/mostlyright/site` | the page, before it is copied |
-| `/etc/systemd/system/mostlyright-*` | two services and two timers |
+| `/var/lib/mostlyright-visits` | the counts of visits, if they are counted; only root can read them |
+| `/etc/systemd/system/mostlyright-*` | three services and three timers |
 
 The command runs as a user that exists only while it runs and can write only
 below `/var/lib/mostlyright`. It gets the keys from systemd and cannot read
@@ -31,6 +32,13 @@ the file that holds them.
 
 The server needs Linux with systemd, Python 3.11 or newer with the `venv`
 module, and `rsync`.
+
+The two service files of this folder, `mostlyright-run.service` and
+`mostlyright-page.service`, carry the options of the guide at mostlyright.org:
+its maker's name, its address, its links, `--every-day` and `--counts-visits`.
+For a guide of your own, change them in both files before you make the bundle:
+"The pages around the main page" below says what each option does, and
+"Counting visits" when `--counts-visits` may stay.
 
 On the computer that has the repository:
 
@@ -278,15 +286,18 @@ pages change, add the change to `src/mostlyright/changes.toml`, the newest
 first; a test checks that the newest change of the method names the version
 in use.
 
-Once the repository is public, two options are added to the command lines in
-both `deploy/mostlyright-run.service` and `deploy/mostlyright-page.service`,
-which `sh install.sh` then installs: `--code-link` with the address of the repository,
-and `--report-link` with the address of its form for mistakes,
-`https://github.com/OWNER/REPO/issues/new?template=mistake.yml`. Then the
+The two service files of this folder carry the options of the guide at
+mostlyright.org: its maker's name, its address, its links, `--every-day` and
+`--counts-visits`. For a guide of your own, change them in both
+`deploy/mostlyright-run.service` and `deploy/mostlyright-page.service`, which
+`sh install.sh` then installs.
+`--code-link` is the address of the repository, and `--report-link` the
+address of its form for mistakes,
+`https://github.com/OWNER/REPO/issues/new?template=mistake.yml`. With them the
 answers of every question end with a link that opens that form with the
 question named, and the method page says what becomes of a report. Create
 the label `mistake` in the repository first (`gh label create mistake`).
-While the repository is private, leave both out: the form opens for nobody
+While a repository is private, leave both out: the form opens for nobody
 else.
 
 Two more options are added in the same way when there is something to give:
@@ -301,6 +312,71 @@ folders of its own for `--logs`, `--state` and `--site`. Such a model calls
 nothing and declines every question, so limits and spending limits can be
 tried with it. Keep it out of `/etc/mostlyright/models.toml`: a page that
 holds a simulated model is marked as simulated data.
+
+## Counting visits
+
+The pages load nothing and send nothing, so nothing in them can count their
+readers. To learn whether a guide is read, from which countries and through
+which sites, the web server can note each request for one day, and the
+command `mostlyright visits` turns the notes into counts and deletes them.
+No address of a reader is kept, whole or shortened. The web server notes
+nothing until the steps below are taken.
+
+1. **The page says so first.** With `--counts-visits` in the command lines of
+   both `deploy/mostlyright-run.service` and `deploy/mostlyright-page.service`,
+   the page About says what is noted, for how long, and what stays. The files
+   of this folder carry the option already, because the guide at
+   mostlyright.org counts its visits. If you do not take the next steps, take
+   the option out of both files before you install them, and take it out
+   again if the notes are ever switched off. If you do take them, install
+   the page before the second step. The page must say what the server does,
+   no more and no less.
+2. **The web server writes the notes.** `Caddyfile.example` has the lines.
+   With them a note holds the time; the request, which is its method (such
+   as GET), the name of the site and the page that was asked for; whether
+   the page was found; the site of the page that linked to it; the name that
+   the browser gives itself; and the network of the address: its first 24
+   bits for IPv4, its first 48 bits for IPv6. The rest of what a browser
+   sends is left out, and so are the size of the answer and the time it
+   took. Of a linking address only the site is kept, and nothing at all when
+   the address does not begin like `https://site`. At midnight UTC the file
+   of the day is closed and a new one begins, whether a request comes or
+   not: `roll_at` follows the clock of the web server, which has to run in
+   UTC, as it does in a container unless a time zone was set. The lines were
+   tried with Caddy 2.11; an older version may not know `roll_at`, and then
+   refuses them. Give `output file` a folder that the web server can write
+   to and that it does not show.
+3. **The notes are counted.** Write that folder into
+   `/etc/mostlyright/site.env` as `VISIT_NOTES=DIR`, then
+   `systemctl enable --now mostlyright-visits.timer`. Twenty minutes after
+   midnight UTC the command reads every closed file, adds its notes to the
+   counts of their days in `/var/lib/mostlyright-visits` (one small JSON file
+   for each day), and deletes the file. A note is therefore deleted at most
+   a day and twenty minutes after it was written; should the command fail,
+   the web server deletes closed files after two days by itself.
+4. **Countries, if wanted.** The command counts by country when
+   `/etc/mostlyright/countries.csv.gz` exists: a table with the first
+   address of a range, its last address and the two letters of the country
+   on each line, as in the free table "IP to Country Lite" of DB-IP (licence
+   CC BY 4.0, which asks that DB-IP be named where the result is used).
+   Without the file no country is counted, and nothing else changes.
+
+A day's file of counts holds how many pages browsers were shown and from how
+many networks, by page, by country and by linking site; which files were
+fetched; and which robots came, the known ones by name. Requests from the
+addresses listed in `/etc/mostlyright/own-addresses.txt` (one on a line) are
+counted apart, so that the maker's own reading is not taken for a reader's.
+
+```bash
+/opt/mostlyright/venv/bin/mostlyright visits --counts /var/lib/mostlyright-visits --table   # month by month
+journalctl -u mostlyright-visits -n 20                             # what the last count did
+```
+
+The numbers say less than they seem to. A robot that calls itself a browser
+is counted as a browser, several readers behind one network are one network,
+and the networks of a month are added up day by day, so that a reader who
+comes on three days is counted three times. They show whether the guide is
+read at all, from where, and which sites send readers.
 
 ## Looking at what happened
 
@@ -434,12 +510,15 @@ Do not delete them: they are the evidence for the page that was shown before.
 ```bash
 systemctl disable --now mostlyright-run.timer    # no more sessions
 systemctl disable --now mostlyright-page.timer   # no more pages for a new day
+systemctl disable --now mostlyright-visits.timer # no more counts of visits
 systemctl stop mostlyright-run                   # end a session that is under way
 ```
 
 A session that is stopped loses nothing: the answers that were scored are in
 its log, and the next session asks only the rest.
 
-To remove everything: delete the four units in `/etc/systemd/system`, run
-`systemctl daemon-reload`, and delete `/opt/mostlyright`, `/etc/mostlyright`
-and, after copying the logs, `/var/lib/private/mostlyright`.
+To remove everything: delete the six units in `/etc/systemd/system`, run
+`systemctl daemon-reload`, and delete `/opt/mostlyright`, `/etc/mostlyright`,
+`/var/lib/mostlyright-visits` and, after copying the logs,
+`/var/lib/private/mostlyright`. If visits were counted, take the lines for
+the notes out of the web server's settings too, and delete its folder of notes.

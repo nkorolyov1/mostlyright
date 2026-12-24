@@ -19,4 +19,43 @@ guide.example.org {
     file_server {
         hide .mostlyright-site
     }
+
+    # Counting visits (README, "Counting visits"): leave these lines out to note
+    # nothing.  A note holds the time; the request, which is its method, the
+    # name of the site and the page that was asked for; whether the page was
+    # found; the site of the linking page; the name the browser gives itself;
+    # and the network of the address: its first 24 bits (IPv4) or 48 bits
+    # (IPv6).  Everything else that a browser sends is left out, and so are
+    # whatever follows a question mark in an address, the size of the answer and
+    # the time it took.  Of a linking address only the site is kept, and nothing
+    # at all when it does not begin like https://site.  The file of a day is
+    # closed at midnight UTC, by the clock of the web server; `mostlyright
+    # visits` counts closed files and deletes them, and the web server itself
+    # deletes any that is older than two days.
+    log_append agent {header.User-Agent}
+    log_append linked_from {header.Referer}
+    log {
+        output file /var/log/mostlyright-visits/access.log {
+            roll_at 00:00
+            roll_uncompressed
+            roll_keep 5
+            roll_keep_for 48h
+        }
+        format filter {
+            request>remote_ip ip_mask 24 48
+            request>client_ip ip_mask 24 48
+            request>remote_port delete
+            request>proto delete
+            request>headers delete
+            request>tls delete
+            request>uri regexp \?.*$ ""
+            resp_headers delete
+            user_id delete
+            bytes_read delete
+            duration delete
+            size delete
+            linked_from regexp ^(?:[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#]*@)?([^/?#@]+)(?:[/?#].*)?$)?.*$ ${1}
+            wrap json
+        }
+    }
 }

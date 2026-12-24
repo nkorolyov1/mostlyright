@@ -16,6 +16,7 @@ uv export --frozen --no-emit-project --extra providers --format requirements-txt
 cp deploy/install.sh deploy/publish.sh deploy/models.toml deploy/keys.env.example \
     deploy/mostlyright-run.service deploy/mostlyright-run.timer \
     deploy/mostlyright-page.service deploy/mostlyright-page.timer \
+    deploy/mostlyright-visits.service deploy/mostlyright-visits.timer \
     deploy/Caddyfile.example deploy/README.md "$out/"
 cp examples/question-file.toml "$out/"   # an example for a teacher's own questions
 echo "Bundle written to $out:"

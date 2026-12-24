@@ -1233,6 +1233,17 @@ PRIVACY = (
     "nowhere."
 )
 
+#: What the page About says of a site whose visits are counted (`visits.py`).  Every
+#: clause states a setting of the web server or a step of the count: change them together.
+VISITS = (
+    "To learn whether the guide is read and from where, the web server notes each request "
+    "for one day: the time, the page that was asked for and whether it was found, the site "
+    "that linked to it, the name that the browser gives itself, and the network of the "
+    "address, which is the address without its last part. After midnight (UTC) the notes of "
+    "the day are counted by page, by country and by linking site, and deleted. Only the "
+    "counts are kept."
+)
+
 
 def _next() -> str:
     """Return what comes next for the guide, as `plan.toml` lists it; empty without a step."""
@@ -1249,8 +1260,17 @@ def _next() -> str:
     )
 
 
-def _about(author: str | None, code_link: str | None, contact: str | None = None) -> str:
-    """Return why the guide exists, who makes it, what comes next and what it stands by."""
+def _about(
+    author: str | None,
+    code_link: str | None,
+    contact: str | None = None,
+    *,
+    counted: bool = False,
+) -> str:
+    """Return why the guide exists, who makes it, what comes next and what it stands by.
+
+    With `counted`, the part on privacy says what the web server notes of a visit.
+    """
     inner = (
         "<h1>About</h1>"
         f'<p class="lead">{NAME} measures how often AI models answer course questions right, '
@@ -1281,6 +1301,7 @@ def _about(author: str | None, code_link: str | None, contact: str | None = None
         '<a href="../data/">data and logs</a> the files.</p>'
         f"<h2>Independence</h2><p>{escape(INDEPENDENCE_NOTE)}</p>"
         f'<h2 id="privacy">Privacy</h2><p>{escape(PRIVACY)}</p>'
+        f"{f'<p>{escape(VISITS)}</p>' if counted else ''}"
         f"<h2>The replies</h2><p>{escape(REPLIES_NOTE)}</p>"
     )
     return _page("About", "about/", "../", inner, main)
@@ -1313,7 +1334,7 @@ def render_site(
         ),
         "data/index.html": _data(report, daily, logs=logs, site=site, author=author),
         "cite/index.html": _cite(report, daily, site=site, author=author),
-        "about/index.html": _about(author, code_link, site.contact),
+        "about/index.html": _about(author, code_link, site.contact, counted=site.counts_visits),
     }
     for subject in report.subjects:
         folder = subject_address(subject["key"])

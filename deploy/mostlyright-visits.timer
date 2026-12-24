@@ -1,0 +1,11 @@
+[Unit]
+Description=Mostly Right: count the visits of a day once it is over (UTC)
+
+# The web server closes its file of notes at midnight UTC; this is twenty
+# minutes later.
+[Timer]
+OnCalendar=*-*-* 00:20:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

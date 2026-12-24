@@ -1,0 +1,36 @@
+[Unit]
+Description=Mostly Right: count the visits of the day that is over, then delete the web server's notes of it
+Documentation=file:///opt/mostlyright/README.md
+
+[Service]
+Type=oneshot
+
+# The folder into which the web server writes its notes (README, "Counting
+# visits"): VISIT_NOTES=DIR in /etc/mostlyright/site.env.  Without it there is
+# nothing to count, and the command is not started.
+EnvironmentFile=-/etc/mostlyright/site.env
+ExecCondition=/bin/sh -c 'test -n "$VISIT_NOTES"'
+
+# The counts are kept in /var/lib/mostlyright-visits, a file for each day,
+# readable by root only.  The table of countries and the list of the maker's
+# own addresses are used when they are there.
+StateDirectory=mostlyright-visits
+StateDirectoryMode=0700
+ExecStart=/opt/mostlyright/venv/bin/mostlyright visits \
+    --notes ${VISIT_NOTES} \
+    --counts /var/lib/mostlyright-visits \
+    --countries /etc/mostlyright/countries.csv.gz \
+    --own /etc/mostlyright/own-addresses.txt
+
+# The command reads files and writes counts.  It needs no network and gets none.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+UMask=0077
+Environment=PYTHONUNBUFFERED=1
+Environment=NO_COLOR=1

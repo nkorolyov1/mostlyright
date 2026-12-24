@@ -1,4 +1,5 @@
-"""The command line: build, import and verify editions, simulate, run, report, check, power."""
+"""The command line: build, import and verify editions, simulate, run, report, check, power,
+visits."""
 
 from __future__ import annotations
 
@@ -211,10 +212,21 @@ def _site(args: argparse.Namespace) -> Site | None:
     """Return the pages around the main page that the options ask for, or None."""
     from .page import Site
 
-    if not (args.pages or args.address or args.report_link or args.contact or args.doi):
+    if not (
+        args.pages
+        or args.address
+        or args.report_link
+        or args.contact
+        or args.doi
+        or args.counts_visits
+    ):
         return None
     return Site(
-        address=args.address, report_link=args.report_link, contact=args.contact, doi=args.doi
+        address=args.address,
+        report_link=args.report_link,
+        contact=args.contact,
+        doi=args.doi,
+        counts_visits=args.counts_visits,
     )
 
 
@@ -604,6 +616,38 @@ def _power(args: argparse.Namespace) -> int:
     return 0
 
 
+def _visits(args: argparse.Namespace) -> int:
+    """Count the closed files of the web server's notes, or show the counts."""
+    from . import visits
+
+    if args.table:
+        print(
+            visits.table(visits.read_counts(args.counts, args.since or "", args.until or "")),
+            end="",
+        )
+        return 0
+    if args.notes is None:
+        print("give the folder of the web server's notes with --notes, or ask for --table")
+        return 2
+    countries = None
+    if args.countries is not None and args.countries.is_file():
+        countries = visits.Countries.load(args.countries)
+        print(f"countries: {len(countries)} ranges of {countries.source}")
+    else:
+        print("countries: no table, so no country is counted")
+    own = visits.own_networks(args.own) if args.own is not None else []
+    for line in visits.count_visits(
+        args.notes,
+        args.counts,
+        countries=countries,
+        own=own,
+        hosts=args.host or [],
+        keep=args.dry_run,
+    ):
+        print(line)
+    return 0
+
+
 def _daily_arguments(command: argparse.ArgumentParser) -> None:
     command.add_argument(
         "--today",
@@ -644,6 +688,13 @@ def _daily_arguments(command: argparse.ArgumentParser) -> None:
         help="the DOI under which the program is archived, shown on the page Cite "
         "(implies --pages)",
     )
+    command.add_argument(
+        "--counts-visits",
+        action="store_true",
+        help="say on the page About that the web server notes each request for a day and "
+        "that the notes are counted and deleted (deploy/README.md, Counting visits); only "
+        "for a site whose web server is set up in that way (implies --pages)",
+    )
 
 
 def _edition_commands(commands: Any) -> None:
@@ -668,6 +719,51 @@ def _edition_commands(commands: Any) -> None:
     verify = commands.add_parser("verify-edition", help="check an edition and regenerate it")
     verify.add_argument("edition", help="name of a packaged edition or path of a file")
     verify.set_defaults(run=_verify_edition)
+
+
+def _visits_command(commands: Any) -> None:
+    """Add the command that counts the visits of a published guide."""
+    counted = commands.add_parser(
+        "visits",
+        help="count the visits of a published guide from the web server's notes of the days "
+        "that are over, and delete the notes",
+    )
+    counted.add_argument(
+        "--notes", type=Path, help="the folder into which the web server writes its notes"
+    )
+    counted.add_argument(
+        "--counts", type=Path, required=True, help="the folder of the counts, a file for each day"
+    )
+    counted.add_argument(
+        "--countries",
+        type=Path,
+        help="a table of the countries of address ranges (first address, last address, "
+        "country; may be gzipped); without it, or when the file is not there, no country "
+        "is counted",
+    )
+    counted.add_argument(
+        "--own",
+        type=Path,
+        help="a file with the addresses of the maker of the guide, one on a line; requests "
+        "from their networks are counted apart",
+    )
+    counted.add_argument(
+        "--host",
+        action="append",
+        help="a further name of the guide's own site, so that a link from it is not counted "
+        "as a linking site (may be given more than once)",
+    )
+    counted.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="say what would be counted; write nothing and delete nothing",
+    )
+    counted.add_argument(
+        "--table", action="store_true", help="show the counts month by month and count nothing"
+    )
+    counted.add_argument("--since", type=_day, help="with --table: the first day, as YYYY-MM-DD")
+    counted.add_argument("--until", type=_day, help="with --table: the last day, as YYYY-MM-DD")
+    counted.set_defaults(run=_visits)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -763,6 +859,8 @@ def _parser() -> argparse.ArgumentParser:
     power.add_argument("--pairs", type=int, default=60)
     power.add_argument("--threshold", default=str(DEFAULT_RULES.warning_threshold))
     power.set_defaults(run=_power)
+
+    _visits_command(commands)
     return parser
 
 

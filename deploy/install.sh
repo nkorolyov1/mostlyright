@@ -35,7 +35,8 @@ chmod 600 /etc/mostlyright/keys.env
 
 echo "3/4 Units for systemd"
 install -m 644 "$here/mostlyright-run.service" "$here/mostlyright-run.timer" \
-    "$here/mostlyright-page.service" "$here/mostlyright-page.timer" /etc/systemd/system/
+    "$here/mostlyright-page.service" "$here/mostlyright-page.timer" \
+    "$here/mostlyright-visits.service" "$here/mostlyright-visits.timer" /etc/systemd/system/
 systemctl daemon-reload
 
 echo "4/4 Check: the program starts and reads the file of models"

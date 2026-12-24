@@ -805,6 +805,9 @@ class Site:
     #: The DOI under which the program, with its questions and its method, is
     #: archived, such as 10.5281/zenodo.1234567; the page Cite shows it.
     doi: str | None = None
+    #: The web server of the site notes each request for a day and
+    #: `mostlyright visits` counts and deletes the notes; the page About says so.
+    counts_visits: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -36,6 +36,7 @@ framework of the UK AI Security Institute.
 | `mostlyright report` | Reads the logs, applies two rules fixed in advance, and writes the guide as a web page, as Markdown and as JSON. |
 | `mostlyright simulate` | Runs the whole pipeline on simulated models with planted error rates, without calling any model. |
 | `mostlyright import-edition` | Makes an edition from a question file: your own questions with your own answers, checked by the same checker ([below](#your-own-questions)). |
+| `mostlyright visits` | Counts the visits of a published guide by page, by country and by linking site from one day of the web server's notes, and deletes the notes: no address of a reader is kept ([deploy/README.md](deploy/README.md#counting-visits)). |
 
 The method is described in [docs/METHOD.md](docs/METHOD.md).
 
@@ -485,6 +486,10 @@ The page About also says why the guide exists and what comes next, from
 `src/mostlyright/plan.toml`: a step that is done moves to `changes.toml`. Its
 part on privacy states what the tests of the pages check: no page stores
 anything in the browser, loads anything from another site or sends anything.
+`--counts-visits` adds what the web server notes of a visit and for how long,
+and implies `--pages`: give it only while the server is set up as
+[deploy/README.md](deploy/README.md#counting-visits) describes, so that the
+page says what the server does.
 
 Every page says in its head what it is about, for search engines and link
 previews: the pages around the main page with their lead. With `--address`,

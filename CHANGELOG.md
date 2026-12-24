@@ -24,4 +24,6 @@ The first release.
   question of the day, practice questions with a box that checks an answer in
   the browser, the method, the data and the logs, and how to cite the guide.
 - An importer for a teacher's own file of questions.
+- A count of the visits of a published guide, by page, by country and by
+  linking site, that keeps no address of a reader.
 - A port of the U-MATH benchmark to Inspect.

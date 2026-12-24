@@ -9,6 +9,16 @@
 [[change]]
 date = 2026-12-24
 part = "pages"
+text = """The guide now counts its visits. For one day the web server notes the time of a \
+request, the page that was asked for and whether it was found, the site that linked to it, the \
+name that the browser gives itself and the network of the address, which is the address without \
+its last part. After midnight (UTC) the notes of the day are counted by page, by country and by \
+linking site, and deleted. No address is kept. The page About says so under Privacy. Until now \
+nothing was noted at all."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
 text = """The program of the guide has the guide's name now: its package, its command and its \
 tasks are called mostlyright. Until now they had the project's working name, knownanswer. The \
 logs made before keep that name in their file names and in the names of their tasks, because \
