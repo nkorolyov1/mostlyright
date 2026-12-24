@@ -9,6 +9,15 @@
 [[change]]
 date = 2026-12-24
 part = "pages"
+text = """The names of the models that are asked through the command-line program of their \
+maker now end in "(command line)", and the pages describe that program instead of naming it. \
+The table of models lists such a model under the name by which the program is asked for it. \
+The notes below were reworded in the same way. How these models are asked has not changed, \
+and neither have their answers or the logs."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
 text = """The tables can show a model at more than one effort side by side. The effort is the \
 setting that says how much a model may reason before it answers. From this day the guide asks \
 a model at the highest effort that its maker or its host offers, where there is such a \
@@ -16,15 +25,15 @@ setting. The runs made before stay in the tables: each run has a row of its own 
 effort, and an unfinished run that gets no more answers is marked as stopped. The rules treat \
 each run as a model of its own, and the guide does not test whether the efforts of a model \
 differ. A correction: the note below called High the default of Claude Fable 5.2. It is \
-the default in its maker's programming interface, but Claude Code, through which the guide \
-asks the model, starts it at Medium. The note now says so, and the tables call that run by \
-its effort, High."""
+the default in its maker's programming interface, but the command-line program through \
+which the guide asks the model starts it at Medium. The note now says so, and the tables \
+call that run by its effort, High."""
 
 [[change]]
 date = 2026-12-24
 part = "pages"
-text = """Claude Fable 5.2, by Anthropic, joins the guide. It is asked through Claude Code, in \
-the same way as Claude Opus 5.6 and Claude Sonnet 5.6. Its effort is High, the default of this \
+text = """Claude Fable 5.2, by Anthropic, joins the guide. It is asked through the command-line \
+program of its maker, in the same way as Claude Opus 5.6 and Claude Sonnet 5.6. Its effort is High, the default of this \
 model in its maker's programming interface; the other two are asked at Medium, their default. \
 All three have been asked the harder questions as well."""
 
@@ -53,20 +62,20 @@ part = "pages"
 text = """The picture test joins the guide. It asks 120 questions about number lines twice, \
 once with a picture and once in words, and counts how often a model is wrong when it has to \
 read the picture. The main page shows the results and a picture of the day, and a page of its \
-own has all the pictures for practice. Three models have taken it so far, all through Claude \
-Code: Claude Opus 5.6, Claude Sonnet 5.6 and Claude Haiku 5.5."""
+own has all the pictures for practice. Three models have taken it so far, all through the \
+command-line program of their maker: Claude Opus 5.6, Claude Sonnet 5.6 and Claude Haiku 5.5."""
 
 [[change]]
 date = 2026-12-22
 part = "pages"
-text = """Claude Sonnet 5.6, by Anthropic, joins the guide. It is asked through Claude Code, in \
-the same way as Claude Opus 5.6. The note above a practice question gives the number of models \
+text = """Claude Sonnet 5.6, by Anthropic, joins the guide. It is asked through the command-line \
+program of its maker, in the same way as Claude Opus 5.6. The note above a practice question gives the number of models \
 in words."""
 
 [[change]]
 date = 2026-12-22
 part = "pages"
-text = """Claude Opus 5.6, by Anthropic, joins the guide. It is asked through Claude Code, \
+text = """Claude Opus 5.6, by Anthropic, joins the guide. It is asked through \
 the command-line program of its maker, and not through the programming interface: a new session \
 for every question, with no tools. The program adds two short texts of its own to each \
 question, so its name carries the way it was asked, and the table of models and the method say \

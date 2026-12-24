@@ -45,12 +45,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from inspect_ai.model import GenerateConfig
 
-from .report import SIMULATED_PREFIX, shown_settings
+from .report import PLAN_PREFIX, SIMULATED_PREFIX, shown_settings
 
 COSTS = ("free", "paid", "plan")
-
-#: What the identifier of a model that is asked through Claude Code begins with.
-PLAN_PREFIX = "claude-code/"
 
 _TOP_KEYS = {
     "edition",

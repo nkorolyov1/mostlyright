@@ -161,7 +161,7 @@ budget_usd = 20.00                         # the most that the run may spend on 
 
 [[model]]
 id = "claude-code/claude-opus-5-6"         # asked through Claude Code, with your subscription
-name = "Claude Opus 5.6 (Claude Code)"
+name = "Claude Opus 5.6 (command line)"
 cost = "plan"
 plan_share = 0.80                          # a session stops when 80% of a limit of it is used
 pictures = true                            # it can be given a picture, for the picture test

@@ -67,6 +67,7 @@ from .report import (
     finished_runs,
     grouped,
     interval,
+    listed_identifier,
     percent,
     shown_name,
     stopped,
@@ -2015,10 +2016,30 @@ def _reasons(report: Report, caption: str) -> str:
     )
 
 
+#: What the pages call an argument of the way a model is asked, where the name that
+#: the logs give it would say less to a reader.
+ARGUMENT_NAMES = {"claude_code_version": "version of the command-line program"}
+
+
 def _settings(model: ModelResult | PictureResult) -> str:
+    """Return the settings of a run in one line."""
     if not model.settings:
         return "Provider defaults"
-    return escape(", ".join(f"{key} = {value}" for key, value in sorted(model.settings.items())))
+    shown: list[str] = []
+    for key, value in sorted(model.settings.items()):
+        if key == "model_args" and isinstance(value, Mapping):
+            # An argument that the pages have a name for stands by itself, under that name.
+            shown += [
+                f"{ARGUMENT_NAMES[name]} = {given}"
+                for name, given in sorted(value.items())
+                if name in ARGUMENT_NAMES
+            ]
+            rest = {name: given for name, given in value.items() if name not in ARGUMENT_NAMES}
+            if rest:
+                shown.append(f"{key} = {rest}")
+        else:
+            shown.append(f"{key} = {value}")
+    return escape(", ".join(shown))
 
 
 def _log_files(model: ModelResult | SuggestionResult | PictureResult, log_links: str | None) -> str:
@@ -2257,14 +2278,20 @@ EFFORT_METHOD = (
 )
 
 #: How a model is asked with a subscription (``cost = "plan"`` in the file of models).
+#: The pages describe the program that asks such a model and do not name it.
 PLAN_NOTE = (
-    "A model marked Subscription is asked through Claude Code, the command-line program of its "
-    "maker, with a subscription that the person who runs the guide pays for. Every question "
-    "starts a new session, which has no tools and knows nothing of the other questions. Claude "
-    "Code adds two short texts of its own that the other models do not get: a sentence that the "
-    "model is a Claude agent, and a note with the folder, the operating system, the name of the "
+    "A model marked Subscription is asked through the command-line program of its maker, with "
+    "a subscription that the person who runs the guide pays for. Every question starts a new "
+    "session, which has no tools and knows nothing of the other questions. The program adds "
+    "two short texts of its own that the other models do not get: a sentence that the model "
+    "is a Claude agent, and a note with the folder, the operating system, the name of the "
     "model, the date and rules for handling files. Through its programming interface the same "
     "model may answer a little differently."
+)
+
+#: Which identifier the table of models lists for such a model (see `listed_identifier`).
+PLAN_IDENTIFIER = (
+    "The identifier listed for such a model is the name by which that program is asked for it."
 )
 
 
@@ -2292,7 +2319,7 @@ def method_section(
     effort each run was made.
     """
     asked = (
-        f"<li>{escape(PLAN_NOTE)}</li><li>When a reply of such a model is cut off, Claude Code "
+        f"<li>{escape(PLAN_NOTE)}</li><li>When a reply of such a model is cut off, the program "
         "asks it to go on. Only the first reply is used, as for every other model.</li>"
         if plan
         else ""
@@ -2462,7 +2489,7 @@ def _models(rows: Sequence[_Row]) -> str:
     with_chat = any(label.get("chat") for _, _, label in rows)
     body = "".join(
         f'<tr><th scope="row">{name}</th>'
-        f'<td data-label="Identifier"><code>{escape(model)}</code></td>'
+        f'<td data-label="Identifier"><code>{escape(listed_identifier(model))}</code></td>'
         f'<td class="text" data-label="How the guide asks it">'
         f"{escape(str(label.get('where', '')))}</td>"
         f'<td data-label="Interface">{interface.get(str(label.get("cost", "")), "")}</td>'
@@ -2479,11 +2506,12 @@ def _models(rows: Sequence[_Row]) -> str:
     )
     chat_head = '<th scope="col">Chat apps and plans</th>' if with_chat else ""
     plan = with_plan(label for _, _, label in rows)
+    plan_note = f"<p>{escape(PLAN_NOTE)} {escape(PLAN_IDENTIFIER)}</p>" if plan else ""
     return (
         "<h2>Models in this guide</h2>"
         "<p>Each model is asked through a programming interface, under the identifier listed "
         f"here, free of charge or paid as shown{', unless marked Subscription' if plan else ''}."
-        f"{chat_note}</p>{f'<p>{escape(PLAN_NOTE)}</p>' if plan else ''}"
+        f"{chat_note}</p>{plan_note}"
         '<div class="scroll"><table class="models"><thead><tr><th scope="col">Model</th>'
         '<th scope="col">Identifier</th><th scope="col">How the guide asks it</th>'
         f'<th scope="col">Interface</th>{chat_head}</tr></thead><tbody>{body}</tbody>'

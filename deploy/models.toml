@@ -529,8 +529,8 @@ source = "https://claude.com/pricing"
 # configuration, read 24 December 2026).
 [[model]]
 id = "claude-code/claude-opus-5-6"
-name = "Claude Opus 5.6 (Claude Code)"
-where = "Model by Anthropic, asked through Claude Code, its command-line program, in a new session for each question, with no tools."
+name = "Claude Opus 5.6 (command line)"
+where = "Model by Anthropic, asked through its command-line program, in a new session for each question, with no tools."
 cost = "plan"
 default_effort = "medium"
 plan_share = 0.80
@@ -558,8 +558,8 @@ source = "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6"
 
 [[model]]
 id = "claude-code/claude-sonnet-5-6"
-name = "Claude Sonnet 5.6 (Claude Code)"
-where = "Model by Anthropic, asked through Claude Code, its command-line program, in a new session for each question, with no tools."
+name = "Claude Sonnet 5.6 (command line)"
+where = "Model by Anthropic, asked through its command-line program, in a new session for each question, with no tools."
 cost = "plan"
 default_effort = "medium"
 plan_share = 0.80
@@ -592,8 +592,8 @@ source = "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6"
 # the run at Max; its logs stay in the folder of logs.
 [[model]]
 id = "claude-code/claude-fable-5-2"
-name = "Claude Fable 5.2 (Claude Code)"
-where = "Model by Anthropic, asked through Claude Code, its command-line program, in a new session for each question, with no tools."
+name = "Claude Fable 5.2 (command line)"
+where = "Model by Anthropic, asked through its command-line program, in a new session for each question, with no tools."
 cost = "plan"
 default_effort = "medium"
 plan_share = 0.80
@@ -623,8 +623,8 @@ source = "https://claude.com/pricing"
 # through Anthropic's paid interface.
 [[model]]
 id = "claude-code/claude-haiku-5-5"
-name = "Claude Haiku 5.5 (Claude Code)"
-where = "Model by Anthropic, asked through Claude Code, its command-line program, in a new session for each question, with no tools. It was asked the picture questions only."
+name = "Claude Haiku 5.5 (command line)"
+where = "Model by Anthropic, asked through its command-line program, in a new session for each question, with no tools. It was asked the picture questions only."
 cost = "plan"
 default_effort = "medium"
 plan_share = 0.80

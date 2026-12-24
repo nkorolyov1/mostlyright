@@ -224,6 +224,11 @@ with the text above as the only message. Each start is a new session: it has
 no tools, reads no settings, instruction files or memory, and knows nothing of
 any other question.
 
+The pages of the guide describe this program and do not name it. There the name
+of such a model ends in "(command line)", and the table of models lists the
+model under the name by which the program is asked for it, without the
+`claude-code/` in front. The logs and `report.json` keep the whole identifier.
+
 Three things differ from the other models, and the guide says so beside the
 model:
 

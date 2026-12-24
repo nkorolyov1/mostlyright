@@ -352,8 +352,8 @@ edition = "demo"
 
 [[model]]
 id = "claude-code/{MODEL}"
-name = "Claude Opus 5.6 (Claude Code)"
-where = "Asked through Claude Code."
+name = "Claude Opus 5.6 (command line)"
+where = "Asked through its command-line program."
 cost = "plan"
 plan_share = 0.2
 connections = 4
