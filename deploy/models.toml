@@ -418,13 +418,12 @@ provider = { only = ["deepinfra/fp8"], allow_fallbacks = false }
 
 # Models called at their maker directly: Anthropic's three current models,
 # the ones that the Claude apps offer.  They are asked at Max, the highest
-# effort, as every Claude model of this file since 24 December 2026; the apps
-# answer at Medium by default (Anthropic's page on Sonnet 5.5, read 21
-# December 2026).  The effort is written out, so that the report shows it; a
-# run at another effort is a new run.  max_tokens stays at 16,000 for these
-# three: it bounds what one paid reply can cost.  default_effort is the
-# default of each model in this interface: High for Sonnet 5.5, Medium for
-# Opus 5.5 and Haiku 5.5 (Anthropic's page on effort, read 24 December 2026).
+# effort, as every Claude model of this file since 24 December 2026.  The
+# effort is written out, so that the report shows it; a run at another effort
+# is a new run.  max_tokens stays at 16,000 for these three: it bounds what
+# one paid reply can cost.  default_effort is the default of each model in
+# this interface: High for Sonnet 5.5, Medium for Opus 5.5 and Haiku 5.5
+# (Anthropic's page on effort, read 24 December 2026).
 
 [[model]]
 id = "anthropic/claude-sonnet-5-5"
