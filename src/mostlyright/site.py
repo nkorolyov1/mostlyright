@@ -30,6 +30,7 @@ from .daily import (
     DailyQuestion,
 )
 from .edition import made_from_question_file
+from .fonts import credit as typeface_credit
 from .naming import NAME, TITLE
 from .page import (
     GRAPHS_ADDRESS,
@@ -44,6 +45,7 @@ from .page import (
     cite_body,
     document,
     few_note,
+    framed,
     harder_kind,
     latest_answers,
     long_date,
@@ -1348,6 +1350,7 @@ def _about(
         f'<h2 id="privacy">Privacy</h2><p>{escape(PRIVACY)}</p>'
         f"{f'<p>{escape(VISITS)}</p>' if counted else ''}"
         f"<h2>The replies</h2><p>{escape(REPLIES_NOTE)}</p>"
+        f"<h2>Typefaces</h2>{typeface_credit('../')}"
     )
     return _page("About", "about/", "../", inner, main)
 
@@ -1415,4 +1418,9 @@ def render_site(
                 pages[f"questions/{place.topic_folder}index.html"] = _listing(
                     report, daily, place, of_topic=True
                 )
-    return {path: addressed(page, site.address, path) for path, page in pages.items()}
+    return {
+        path: addressed(
+            framed(page, "../" * path.count("/"), code_link=code_link), site.address, path
+        )
+        for path, page in pages.items()
+    }

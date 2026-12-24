@@ -9,6 +9,17 @@
 [[change]]
 date = 2026-12-24
 part = "pages"
+text = """The pages have a new look. The main page opens with the question of the day on a \
+sheet, where an answer can be checked at once, and with a tile for each subject. Above the main \
+table a sentence counts the wrong answers so far, and below it tiles lead to the further tests. \
+Every page ends with a foot that says what the guide stands by. Headings are set in Besley and \
+everything else in Libre Franklin, two typefaces under the SIL Open Font License; the site \
+serves their files itself, so the pages still load nothing from other sites. No figure, rule or \
+verdict changes."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
 text = """The graph test joins the guide. It asks 120 questions about functions that are given \
 by their graph: a value, a slope, an integral or the number of solutions of an equation. Each \
 question is asked twice, once with the picture of the graph and once in words, and the guide \

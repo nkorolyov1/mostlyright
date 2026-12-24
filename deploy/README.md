@@ -273,7 +273,10 @@ around the main page, each in a folder of its own:
 Beside the main page come two image files of the sign of the guide,
 `favicon.ico` and `apple-touch-icon.png`, for the programs that look for an
 icon there; the pages carry the icon written into them, as their policy
-allows only images held in the page.
+allows only images held in the page. In the folder `fonts` come the two
+typefaces of the pages with their licence texts. The policy has to allow
+fonts from the site itself (`font-src 'self'`, as in `Caddyfile.example`);
+without that the pages are shown in the typefaces of the reader's device.
 
 `--address` is the public address of the main page; the citations carry it.
 With it, every page names its own address in its head, and two files for
@@ -315,7 +318,8 @@ holds a simulated model is marked as simulated data.
 
 ## Counting visits
 
-The pages load nothing and send nothing, so nothing in them can count their
+The pages load nothing from other sites and send nothing, so nothing in them
+can count their
 readers. To learn whether a guide is read, from which countries and through
 which sites, the web server can note each request for one day, and the
 command `mostlyright visits` turns the notes into counts and deletes them.

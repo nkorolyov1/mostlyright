@@ -278,10 +278,13 @@ def write_report(
     make a table of their own (see `report.Report.harder`).
     With site, the pages around the main page are written too (see `site`):
     a page for every question shown so far, the past questions, and how to
-    use, check and cite the guide; and the icon of the guide as two files
-    beside the page, `favicon.ico` and `apple-touch-icon.png` (see `icon`).
+    use, check and cite the guide; the icon of the guide as two files
+    beside the page, `favicon.ico` and `apple-touch-icon.png` (see `icon`);
+    and the two typefaces of the pages with their licence texts, in the
+    folder `fonts` (see `fonts`).
     """
     from .daily import build_daily
+    from .fonts import files as font_files
     from .icon import files as icon_files
     from .page import render_feed, render_page, sitemap
     from .report import (
@@ -361,6 +364,9 @@ def write_report(
             _write(out / path, text)
         for name, image in icon_files().items():
             _write(out / name, image)
+        for name, font in font_files().items():
+            (out / name).parent.mkdir(parents=True, exist_ok=True)
+            _write(out / name, font)
         if site.address:
             # For search engines: every page, and where the list of them is.  A file
             # robots.txt counts only at the top of a site.

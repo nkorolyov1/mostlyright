@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import zipfile
 from dataclasses import replace
+from html import escape
 from pathlib import Path
+from typing import Any
 
 import pytest
 from inspect_ai import eval as run_eval
@@ -14,10 +16,27 @@ from inspect_ai.model import get_model
 
 from mostlyright import mostlyright
 from mostlyright.cli import write_report
+from mostlyright.daily import SUBJECT_TEMPLATES
 from mostlyright.edition import load_edition
 from mostlyright.icon import icon_links
-from mostlyright.page import HEADLINE, Site, long_date, render_page, shown_share
-from mostlyright.report import Report, ReportError, collect, to_json, to_markdown
+from mostlyright.page import (
+    HEADLINE,
+    SUBJECT_ART,
+    Site,
+    card_summary,
+    long_date,
+    render_page,
+    shown_share,
+    subject_tiles,
+)
+from mostlyright.report import (
+    ModelResult,
+    Report,
+    ReportError,
+    collect,
+    to_json,
+    to_markdown,
+)
 from mostlyright.simulate import PROFILES, Behaviour, Profile, responder
 from mostlyright.site import render_site
 
@@ -228,19 +247,117 @@ def test_the_top_says_what_is_asked_and_how_many_answers_are_in(report: Report) 
     done = render_page(replace(report, subjects=asked), every_day=True)
     assert '<p class="so-far">All 800 answers are in.</p>' in done
     assert "the same 400 university mathematics questions, in two subjects." in done
-    # The subjects follow as the contents of a book, each with how far the models have got;
-    # alone, the page leads to the part of the page that holds the results of each.
-    assert '<nav class="pick" aria-labelledby="pick-title">' in page
-    assert (
+    # A button leads to the subjects, which follow as tiles: each with a drawing, what its
+    # questions cover and how far the models have got; alone, the page leads to the part of
+    # the page that holds the results of each.
+    assert '<a class="button button-main" href="#subjects">Pick your subject</a>' in page
+    assert '<nav class="pick" id="subjects" aria-labelledby="pick-title">' in page
+    assert "see how often it was right in your subject. Each subject has 200 questions.</p>" in page
+    tile = page[page.index('<li><a href="#algebra">') :]
+    tile = tile[: tile.index("</li>")]
+    assert tile.startswith(
         '<li><a href="#algebra"><span class="pick-name">Algebra</span>'
-        '<span class="pick-dots" aria-hidden="true"></span><span class="vh">: </span>'
-        '<span class="pick-state">All 2 models finished</span></a></li>'
-    ) in page
+        '<svg class="art" viewBox="0 0 120 64" aria-hidden="true" focusable="false">'
+    )
+    assert tile.endswith(
+        '</svg><span class="pick-topics">Determinants, eigenvalues, systems of linear equations '
+        'and roots of polynomials</span><span class="vh">: </span>'
+        '<span class="pick-state">All 2 models finished</span></a>'
+    )
     assert page.count('<span class="pick-state">Not asked yet</span>') == 4
+    # Alone, the page has no button to a page on how to use it, no typeface of a site and
+    # no foot; with the pages around it, it has all three.
+    assert "How to use it</a>" not in page and "@font-face" not in page
+    assert '<footer class="foot">' not in page
+    assert '<a class="button" href="use/">How to use it</a>' in daily
+    assert daily.count("@font-face") == 3 and daily.count('<footer class="foot">') == 1
     assert '<th scope="col">Integral calculus</th>' in page
     # With the pages around it, a subject leads to its own page, from the list and the table.
     assert '<li><a href="subjects/algebra/"><span class="pick-name">Algebra</span>' in daily
     assert '<th scope="col"><a href="subjects/integral_calc/">Integral calculus</a></th>' in daily
+
+
+def test_every_subject_has_a_drawing_that_says_nothing_in_words(report: Report) -> None:
+    assert set(SUBJECT_ART) == set(SUBJECT_TEMPLATES)
+    for key, drawing in SUBJECT_ART.items():
+        for absent in ("<text", "<a", "href", "url(", "<script", "style="):
+            assert absent not in drawing, (key, absent)
+    # A subject that the program has no drawing and no topics for still gets a tile.
+    other = {**report.subjects[0], "key": "geography", "name": "Geography", "questions": 40}
+    tiles = subject_tiles(
+        replace(report, subjects=[report.subjects[0], other]), lambda key: f"#{key}"
+    )
+    assert "A subject has 40 to 200 questions.</p>" in tiles
+    tile = tiles[tiles.index('<li><a href="#geography">') :]
+    assert tile.startswith(
+        '<li><a href="#geography"><span class="pick-name">Geography</span><svg class="art" '
+    )
+    assert '<span class="pick-topics">' not in tile
+    assert '<span class="pick-state">Not asked yet</span></a></li>' in tile
+    # The questions of a file can be about anything: its tiles name no topics.
+    file = replace(report.condition, generator_version="question-file-1")
+    assert '<span class="pick-topics">' not in subject_tiles(
+        replace(report, condition=file), lambda key: f"#{key}"
+    )
+
+
+def _with_wrong(model: ModelResult, name: str, wrong: int) -> ModelResult:
+    """Return a run under a name with so many wrong answers, all of them in its first subject."""
+    subjects = {
+        key: replace(result, incorrect=replace(result.incorrect, count=wrong if place == 0 else 0))
+        for place, (key, result) in enumerate(model.subjects.items())
+    }
+    return replace(model, model=name, subjects=subjects)
+
+
+def test_a_sentence_above_the_table_counts_the_wrong_answers(report: Report) -> None:
+    first, second = report.models
+    wrong = [
+        sum(result.incorrect.count for result in model.subjects.values()) for model in report.models
+    ]
+    assert all(count > 1 for count in wrong)
+    said = card_summary(report)
+    assert said == (
+        f"Of the 800 answers so far, {sum(wrong)} are wrong; "
+        f"they come from {first.model} and {second.model}."
+    )
+    page = render_page(report)
+    assert (
+        '<h2 class="card-head">Right answers by subject</h2>'
+        f'<p class="card-lead">{escape(said)}</p>'
+    ) in page
+    assert page.index('<p class="card-lead">') < page.index('<table class="card"')
+
+    def summary(*models: ModelResult, **more: Any) -> str:
+        return card_summary(replace(report, models=list(models), **more))
+
+    none = summary(_with_wrong(first, "x/a", 0), _with_wrong(second, "x/b", 0))
+    assert none == "None of the 800 answers so far is wrong."
+    assert summary(_with_wrong(first, "x/a", 0), _with_wrong(second, "x/b", 1)) == (
+        "Of the 800 answers so far, 1 is wrong; it comes from x/b."
+    )
+    assert summary(_with_wrong(first, "x/a", 0), _with_wrong(second, "x/b", 7)) == (
+        "Of the 800 answers so far, 7 are wrong; all of them come from x/b."
+    )
+    # One run alone: there is nobody else the wrong answers could come from.
+    assert summary(_with_wrong(first, "x/a", 7)) == "Of the 400 answers so far, 7 are wrong."
+    assert summary(_with_wrong(first, "x/a", 1)) == "Of the 400 answers so far, 1 is wrong."
+    # Up to three runs are named; beyond that the sentence says how many they are.
+    three = [_with_wrong(first, f"x/{letter}", 2) for letter in "abc"]
+    assert summary(*three) == (
+        "Of the 1,200 answers so far, 6 are wrong; they come from x/a, x/b and x/c."
+    )
+    many = [*three, _with_wrong(first, "x/d", 2), _with_wrong(first, "x/e", 0)]
+    assert summary(*many) == "Of the 2,000 answers so far, 8 are wrong, in 4 of the 5 models."
+    assert summary(*many, efforts={"x/a": ["high"]}) == (
+        "Of the 2,000 answers so far, 8 are wrong, in 4 of the 5 runs."
+    )
+    # When the table waits for nothing more, "so far" goes; before the first answer the
+    # sentence is left out.
+    asked = [subject for subject in report.subjects if subject["key"] in SUBJECTS.split(",")]
+    assert card_summary(replace(report, subjects=asked)).startswith("Of the 800 answers, ")
+    nobody = replace(report, models=[])
+    assert not card_summary(nobody)
 
 
 def test_the_page_of_a_subject_ranks_the_finished_runs_and_gives_its_warnings(

@@ -561,6 +561,12 @@ tab, written into the page. With the pages come two image files of it beside
 the main page, `favicon.ico` and `apple-touch-icon.png`, for feed readers and
 phones.
 
+The pages are set in two typefaces, Besley for headings and Libre Franklin
+for everything else. Their files come with the pages, in the folder `fonts`
+beside the main page, with the licence text of each, so a browser asks no
+other site for them. A page that is shown without the pages around it uses
+the typefaces of the reader's device.
+
 ```bash
 uv run mostlyright report logs --out report --address https://example.org/guide/
 ```
@@ -612,6 +618,7 @@ uv run --isolated --python 3.11 --extra dev pytest
 | What | Licence | Text |
 |---|---|---|
 | The question editions in `src/mostlyright/editions/`, the documents in `docs/`, and the reports and logs that this project publishes | Creative Commons Attribution 4.0 International (CC BY 4.0) | [LICENSE-DATA](LICENSE-DATA) |
+| The typefaces of the pages in `src/mostlyright/fonts/`: Besley and Libre Franklin | SIL Open Font License 1.1 | [OFL-Besley.txt](src/mostlyright/fonts/OFL-Besley.txt), [OFL-LibreFranklin.txt](src/mostlyright/fonts/OFL-LibreFranklin.txt) |
 | Everything else in this repository | MIT | [LICENSE](LICENSE) |
 
 CC BY 4.0 allows anyone to copy, change and republish the material, also
@@ -632,3 +639,10 @@ repository is kept in
 [`toloka/u-math`](https://huggingface.co/datasets/toloka/u-math) is
 downloaded from the Hugging Face Hub when the task runs and is not part of
 this repository.
+
+The two typefaces are the work of others: Besley (copyright 2020 The Besley
+Project Authors, <https://github.com/indestructible-type/Besley>) and Libre
+Franklin (copyright 2020 The Libre Franklin Project Authors,
+<https://github.com/googlefonts/Libre-Franklin>). The files in
+`src/mostlyright/fonts/` hold their Latin letters, figures and marks, as
+Google Fonts serves them, and are not changed.

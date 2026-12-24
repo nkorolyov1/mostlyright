@@ -265,6 +265,11 @@ def test_a_day_counts_pages_networks_sites_files_and_robots(tmp_path: Path) -> N
         note("/report.json", address="198.51.100.0"),
         note("/logs/2026-12-24T10-00-00_task_abc.eval", address="198.51.100.0", status=206),
         note("/favicon.ico", address="198.51.100.0"),
+        # A browser fetches the typefaces with a page: they are no file that a reader asked
+        # for, also when the guide lies in a folder of its site.  A licence text is one.
+        note("/fonts/besley.woff2", address="198.51.100.0"),
+        note("/guide/fonts/libre-franklin.woff2", address="198.51.100.0"),
+        note("/fonts/OFL-Besley.txt", address="198.51.100.0"),
         note("/wp-login.php", address="233.252.0.0", status=404),
         note("/", address="198.51.100.0", method="HEAD"),
         note("/old/", address="198.51.100.0", status=301),
@@ -290,7 +295,7 @@ def test_a_day_counts_pages_networks_sites_files_and_robots(tmp_path: Path) -> N
         "format": 1,
         "day": DAY,
         "parts": 1,
-        "requests": 17,
+        "requests": 20,
         "browsers": {
             "pages_shown": 7,
             "networks": 4,
@@ -299,7 +304,7 @@ def test_a_day_counts_pages_networks_sites_files_and_robots(tmp_path: Path) -> N
             "countries": {"US": 3, UNKNOWN: 2, "DE": 1, "FR": 1},
             "networks_by_country": {UNKNOWN: 1, "DE": 1, "FR": 1, "US": 1},
             "linked_from": {"www.google.com": 1},
-            "files": {"logs": 1, "report.json": 1},
+            "files": {"OFL-Besley.txt": 1, "logs": 1, "report.json": 1},
             "not_found": 1,
         },
         "robots": {"Google": 2, OTHER_ROBOTS: 1},

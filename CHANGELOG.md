@@ -23,6 +23,8 @@ The first release.
   as JSON, as text and as a site of static pages: results by subject, a
   question of the day, practice questions with a box that checks an answer in
   the browser, the method, the data and the logs, and how to cite the guide.
+  The pages are set in two open typefaces, Besley and Libre Franklin, whose
+  files come with them, so a page loads nothing from other sites.
 - An importer for a teacher's own file of questions.
 - A count of the visits of a published guide, by page, by country and by
   linking site, that keeps no address of a reader.

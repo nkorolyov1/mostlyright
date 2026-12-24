@@ -1,7 +1,9 @@
 """The guide as one self-contained web page.
 
 The page loads nothing from elsewhere: no script, font or image; even the
-icon of its browser tab is written into it (see `icon`).  Its only
+icon of its browser tab is written into it (see `icon`).  With the pages
+around it, a page takes its two typefaces from the folder `fonts` of the
+site itself (see `fonts`), and from no other site.  Its only
 links to other sites are the pages that name the chat apps of a model, and
 they send no referrer; with the pages around it (see `site`), a menu links
 them, and a citation names the public address when it is given.  Every text
@@ -34,7 +36,9 @@ from math import ceil
 from typing import Any, TypeVar
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
+from . import fonts
 from .daily import (
+    SUBJECT_TEMPLATES,
     TOPICS,
     Daily,
     DailyQuestion,
@@ -150,8 +154,11 @@ html{-webkit-text-size-adjust:100%}
   --critical:#dc3c3d;--critical-ink:#a3211f;--critical-wash:#fdeeed;
   --good:#1e7a40;--good-wash:#e8f4ec;
   --notice:#fbb315;--notice-ink:#0b0b0b;--wash:rgba(27,37,64,.04);
-  --serif:Charter,"Bitstream Charter","Sitka Text",Cambria,"Noto Serif","DejaVu Serif",serif;
-  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;
+  --accent:#ffd54a;--accent-ink:#1b2540;--accent-wash:#fff6d1;--wrong-ink:#0b4fb3;
+  --foot:#1b2540;--foot-ink:#ffffff;--foot-2:#d5dbe8;--foot-3:#b4bdd0;
+  --display:"Besley",Charter,"Bitstream Charter","Sitka Text",Cambria,"Noto Serif","DejaVu Serif",
+    serif;
+  --sans:"Libre Franklin",system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;
 }
 @media (prefers-color-scheme:dark){
   :root:where(:not([data-theme="light"])) .guide{
@@ -161,6 +168,7 @@ html{-webkit-text-size-adjust:100%}
     --wrong:#338ced;--declined:#e76624;--unreadable:#00a888;--track:#3a4356;
     --critical:#e5484d;--critical-ink:#ff9d96;--critical-wash:rgba(229,72,77,.15);
     --good:#58c886;--good-wash:rgba(88,200,134,.13);--wash:rgba(255,255,255,.05);
+    --accent-wash:rgba(255,213,74,.14);--wrong-ink:#8dbcf7;--foot:#0e121a;
   }
 }
 :root[data-theme="dark"] .guide{
@@ -170,24 +178,30 @@ html{-webkit-text-size-adjust:100%}
   --wrong:#338ced;--declined:#e76624;--unreadable:#00a888;--track:#3a4356;
   --critical:#e5484d;--critical-ink:#ff9d96;--critical-wash:rgba(229,72,77,.15);
   --good:#58c886;--good-wash:rgba(88,200,134,.13);--wash:rgba(255,255,255,.05);
+  --accent-wash:rgba(255,213,74,.14);--wrong-ink:#8dbcf7;--foot:#0e121a;
 }
-body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.6 var(--serif)}
-.wrap,.guide main{max-width:72rem;margin:0 auto;padding:0 1.25rem}
+body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.5 var(--sans)}
+.wrap,.guide main{max-width:73.75rem;margin:0 auto;padding:0 2rem}
 .guide main{padding-bottom:6rem}
 .guide p,.guide li,.guide dd{max-width:40rem}
-.band{background-color:var(--band);border-bottom:2px solid var(--rule);
+.band{background-color:var(--band);border-bottom:2px solid var(--rule);overflow-x:clip;
   background-image:linear-gradient(var(--grid) 1px,transparent 1px),
     linear-gradient(90deg,var(--grid) 1px,transparent 1px);
   background-size:1.5rem 1.5rem}
-.band .wrap{padding-top:2rem;padding-bottom:2.25rem}
-.guide .brand{font:700 1.25rem/1.2 var(--serif);letter-spacing:-.005em;margin:0 0 2.5rem}
-.guide h1{font:700 clamp(2.125rem,5.5vw,3.25rem)/1.08 var(--serif);letter-spacing:-.015em;
-  margin:0 0 1rem;max-width:22ch}
-.guide .lead{font-size:1.3125rem;line-height:1.45;max-width:38rem;margin:0 0 1rem}
+.masthead{background:var(--surface);border-bottom:1px solid var(--hairline)}
+.masthead .top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;
+  gap:.5rem 2rem;padding-top:1.125rem;padding-bottom:1.125rem}
+.band>.wrap{padding-top:2.25rem;padding-bottom:3rem}
+.guide .brand{font:800 1.375rem/1.2 var(--display);margin:0}
+.guide h1{font:800 clamp(1.875rem,3.4vw,2.75rem)/1.1 var(--display);letter-spacing:-.01em;
+  margin:0 0 1rem;max-width:24ch;text-wrap:balance}
+.guide .lead{font-size:1.3125rem;line-height:1.45;max-width:38rem;margin:0 0 1rem;
+  text-wrap:pretty}
 .guide .meta{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:0;max-width:46rem}
 .guide .so-far{font:600 .9375rem/1.5 var(--sans);margin:0 0 .5rem}
-.guide h2{font:700 1.75rem/1.2 var(--serif);letter-spacing:-.01em;margin:4.5rem 0 .75rem}
-.guide h3{font:700 1.3125rem/1.25 var(--serif);margin:3.25rem 0 .5rem}
+.guide h2{font:800 clamp(1.625rem,2.6vw,2.125rem)/1.15 var(--display);letter-spacing:-.005em;
+  margin:4.5rem 0 .75rem}
+.guide h3{font:800 1.375rem/1.25 var(--display);margin:3.25rem 0 .5rem}
 .guide a{color:inherit}
 .guide code{font-size:.875em}
 .guide li code{overflow-wrap:anywhere}
@@ -198,7 +212,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .guide a.skip:focus{top:.5rem}
 
 .simulated{background:var(--notice);color:var(--notice-ink);font:600 .9375rem/1.45 var(--sans)}
-.simulated div{max-width:72rem;margin:0 auto;padding:.75rem 1.25rem}
+.simulated div{max-width:73.75rem;margin:0 auto;padding:.75rem 2rem}
 .simulated .sign-body{fill:var(--notice-ink)}
 .simulated .sign-mark{stroke:var(--notice)}
 .simulated .sign-dot{fill:var(--notice)}
@@ -214,7 +228,14 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 @media (min-width:40.0625rem){
   .guide tr.again>th .who{position:absolute;width:1px;height:1px;overflow:hidden;
     clip-path:inset(50%);white-space:nowrap}
-  .guide tr.again>th .effort{margin-top:0}}
+  .guide tr.again>th .effort{margin-top:0}
+  .guide .card:not(.card-one) td.is-lead .score::after{content:"";display:inline-block;
+    width:.32rem;height:.64rem;margin-left:.55rem;border:solid var(--good);
+    border-width:0 .15rem .15rem 0;transform:translateY(-.06rem) rotate(40deg)}
+  .guide .card:not(.card-one) .mark-lead{position:absolute;width:1px;height:1px;overflow:hidden;
+    clip-path:inset(50%);white-space:nowrap}
+  .guide .card:not(.card-one) tbody th{max-width:none}
+  .guide .card:not(.card-one) tbody th .who{white-space:nowrap}}
 
 .warnings{list-style:none;padding:0;margin:1rem 0 0;max-width:46rem}
 .warnings li{display:grid;grid-template-columns:1.375rem 1fr;padding:.65rem 0;
@@ -285,12 +306,13 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .plot-axis span:first-child{transform:none}
 .plot-axis span:last-child{transform:translateX(-100%)}
 
-.guide h2.card-head{margin:3rem 0 .25rem;font-size:1.5rem}
+.guide h2.card-head{margin:4rem 0 .5rem}
+.guide .card-lead{font-size:1.1875rem;max-width:42em;margin:0 0 1.25rem}
 .card-scroll{overflow-x:auto;margin:1rem 0 0}
 .scroll,.card-scroll{position:relative}
 .guide .card{width:100%;border-top:2px solid var(--rule);border-bottom:2px solid var(--rule)}
-.guide .card thead th{font:600 .8125rem/1.3 var(--sans);vertical-align:bottom;
-  padding:.75rem .75rem .6rem;border-bottom:1px solid var(--rule);min-width:6.75rem}
+.guide .card thead th{font:600 .875rem/1.3 var(--sans);vertical-align:bottom;
+  padding:.75rem .75rem .6rem;border-bottom:2px solid var(--rule);min-width:6.75rem}
 .guide .card thead th:first-child{padding-left:0;min-width:9.5rem}
 .guide .card th.all,.guide .card td.all{border-left:2px solid var(--rule)}
 .guide .card tbody th{font:600 1rem/1.3 var(--sans);vertical-align:top;
@@ -300,10 +322,11 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .guide .card tbody tr:last-child th,.guide .card tbody tr:last-child td{border-bottom:0}
 .guide .card td.is-lead{background:var(--good-wash)}
 .guide .card td.is-warn{background:var(--critical-wash)}
-.score{display:block;font:700 1.625rem/1.1 var(--sans);letter-spacing:-.01em;
+.score{display:block;font:700 1.1875rem/1.2 var(--sans);
   font-variant-numeric:tabular-nums}
-.guide .counted .score{font-size:1.25rem;white-space:nowrap}
-.cell-note{display:block;margin-top:.3rem;font:.75rem/1.35 var(--sans);color:var(--ink-2)}
+.guide .counted .score{font-size:1.0625rem;white-space:nowrap}
+.cell-note{display:block;margin-top:.3rem;font:.8125rem/1.35 var(--sans);color:var(--ink-2)}
+.guide .cell-wrong{color:var(--wrong-ink);font-weight:700}
 .cell-state{display:block;font:600 .875rem/1.3 var(--sans);color:var(--ink-2)}
 .idle .cell-state{font-weight:400}
 .bar{display:block;height:4px;margin-top:.5rem;border-radius:2px;background:var(--track);
@@ -322,11 +345,12 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .legend li{display:grid;grid-template-columns:1.375rem 1fr;margin:.375rem 0;max-width:none}
 .legend .sign,.legend .tick{margin:.2rem 0 0}
 
-.guidance{display:grid;grid-template-columns:repeat(auto-fit,minmax(18rem,1fr));
-  gap:1.5rem 3rem;margin:3.5rem 0 0}
-.guidance section{border-top:2px solid var(--rule);padding-top:.875rem}
-.guide .guidance h2{font:700 1.25rem/1.3 var(--serif);margin:0 0 .5rem}
+.guidance{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(26rem,100%),1fr));
+  gap:1.25rem;margin:4.5rem 0 0}
+.guidance section{border:2px solid var(--rule);border-radius:1rem;padding:1.75rem}
+.guide .guidance h2{font:800 1.625rem/1.2 var(--display);margin:0 0 .75rem}
 .guidance p{margin:0 0 .75rem}
+.guidance p:last-child{margin-bottom:0}
 .facts{margin:3.5rem 0 0}
 .facts dl{display:grid;grid-template-columns:minmax(7.5rem,10rem) minmax(0,40rem);margin:.75rem 0 0}
 .facts dt{font:600 .9375rem/1.6 var(--sans);padding:.55rem 1rem .55rem 0;
@@ -342,8 +366,9 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 #tip strong{display:block;font-size:.9375rem;font-weight:600}
 #tip span{display:block;opacity:.82}
 @media (max-width:40rem){
-  .band .wrap{padding-top:1.5rem;padding-bottom:1.75rem}
-  .guide .brand{margin-bottom:1.75rem}
+  .wrap,.guide main,.simulated div{padding-left:1.25rem;padding-right:1.25rem}
+  .masthead .top{padding-top:.875rem;padding-bottom:.875rem}
+  .band>.wrap{padding-top:1.5rem;padding-bottom:2rem}
   .guide .lead{font-size:1.1875rem}
   .card-scroll{overflow:visible}
   .guide .card thead{position:absolute;width:1px;height:1px;overflow:hidden;
@@ -359,7 +384,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
   .guide .card td::before{content:attr(data-label);grid-row:1 / span 6;
     font:.8125rem/1.35 var(--sans);color:var(--ink-2)}
   .guide .card td>*{grid-column:2}
-  .score{font-size:1.3125rem}
+  .score{font-size:1.25rem}
   .bar{max-width:none}
   .guide .card td.idle{display:none}
   .facts dl{grid-template-columns:1fr}
@@ -381,11 +406,10 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .guide .today h2{margin:0 0 .25rem}
 .guide .today p{max-width:none}
 .today-about{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:0 0 1rem}
-.exercise{background-color:var(--band);border:1px solid var(--grid);
-  border-left:3px solid var(--rule);
+.exercise{background-color:var(--band);border:2px solid var(--rule);border-radius:1rem;
   background-image:linear-gradient(var(--grid) 1px,transparent 1px),
     linear-gradient(90deg,var(--grid) 1px,transparent 1px);
-  background-size:1.5rem 1.5rem;padding:1.125rem 1.25rem;margin:0 0 1rem;
+  background-size:1.5rem 1.5rem;padding:1.375rem 1.5rem;margin:0 0 1.125rem;
   font-size:1.1875rem;line-height:1.75;overflow-x:auto}
 .guide .exercise p{margin:0}
 .guide math{font-size:1.05em}
@@ -397,6 +421,9 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .guide .right{margin:.25rem 0 .75rem}
 .guide .replies{margin:0 0 1rem;width:100%}
 .guide .replies td.given{white-space:normal;overflow-wrap:anywhere}
+.guide .replies th:first-child{padding-left:.625rem}
+.guide .replies tr:has(.o-incorrect){background:var(--critical-wash)}
+.guide .replies tr:has(.o-incorrect) code{font-weight:700}
 .o-correct{color:var(--good);font-weight:600}
 .o-incorrect{color:var(--critical-ink);font-weight:600}
 .o-declined,.o-invalid{color:var(--ink-2);font-weight:600}
@@ -412,20 +439,26 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .guide [hidden]{display:none!important}
 .try{margin:0 0 1.25rem}
 .try label{display:block;font:600 .9375rem/1.4 var(--sans);margin:0 0 .375rem}
-.try-row{display:flex;gap:.5rem;max-width:34rem}
-.try input{flex:1 1 auto;min-width:0;margin:0;color:var(--ink);background:var(--surface);
-  font:1rem/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  border:1px solid var(--axis);border-radius:4px;padding:.5rem .65rem}
+.try-row{display:flex;flex-wrap:wrap;gap:.625rem;max-width:34rem}
+.try input{flex:1 1 12rem;min-width:0;min-height:3rem;margin:0;color:var(--ink);
+  background:var(--surface);
+  font:1.0625rem/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  border:2px solid var(--rule);border-radius:.625rem;padding:.5rem .875rem}
 .try input:focus-visible{border-color:var(--ink)}
-.guide button{font:600 .9375rem/1.2 var(--sans);color:var(--ink);background:var(--surface);
-  border:1px solid var(--ink);border-radius:4px;padding:.55rem 1rem;margin:0;cursor:pointer}
-.guide button:hover{background:var(--wash)}
-.guide .try-hint{font:.8125rem/1.45 var(--sans);color:var(--ink-2);margin:.375rem 0 0;
+.guide button{font:700 1rem/1.2 var(--sans);color:var(--ink);background:var(--surface);
+  border:2px solid var(--rule);border-radius:.625rem;min-height:3rem;padding:.5rem 1.25rem;
+  margin:0;cursor:pointer}
+.guide button:hover{background:var(--accent-wash)}
+.guide .try button{background:var(--ink);border-color:var(--ink);color:var(--surface);
+  padding:.5rem 1.5rem}
+.guide .try button:hover{background:var(--ink-2);border-color:var(--ink-2)}
+.guide .try-hint{font:.8125rem/1.45 var(--sans);color:var(--ink-2);margin:.5rem 0 0;
   max-width:34rem}
-.guide .try-result{font:600 .9375rem/1.45 var(--sans);margin:.375rem 0 0}
+.guide .try-result{font:600 .9375rem/1.45 var(--sans);margin:.5rem 0 0;max-width:34rem}
 .guide .try-result:empty{margin:0}
-.try-right{color:var(--good)}
-.try-wrong{color:var(--critical-ink)}
+.guide .try-right,.guide .try-wrong{padding:.7rem .875rem;border-radius:.625rem}
+.try-right{color:var(--good);background:var(--good-wash)}
+.try-wrong{color:var(--critical-ink);background:var(--critical-wash)}
 .practice{max-width:46rem;margin:2.5rem 0 0}
 .practice-bar{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;
   gap:.5rem 1.5rem;border-bottom:1px solid var(--hairline);padding:0 0 .75rem;margin:0 0 1.75rem}
@@ -454,20 +487,17 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .guide .news-feed{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:.75rem 0 0}
 @media (max-width:40rem){
   .news li{grid-template-columns:1fr}
-  .exercise{font-size:1.0625rem;padding:1rem}
+  .exercise{font-size:1.0625rem;padding:1rem 1.125rem}
 }
-.band .top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;
-  gap:.5rem 2rem;margin:0 0 2.5rem}
-.guide .top .brand{margin:0}
-.logo{display:inline-block;width:1.4em;height:1.4em;vertical-align:-.36em;margin-right:.45em}
+.logo{display:inline-block;width:1.3em;height:1.3em;vertical-align:-.3em;margin-right:.45em}
 .guide .brand a{text-decoration:none}
 .guide .brand a:hover{text-decoration:underline}
-.menu ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;
-  font:.9375rem/1.6 var(--sans)}
+.menu ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.25rem 1.625rem;
+  font:1rem/1.6 var(--sans)}
 .guide .menu li{max-width:none}
-.menu a{color:var(--ink-2);text-decoration:none}
-.menu a:hover{color:var(--ink);text-decoration:underline}
-.menu a[aria-current]{color:var(--ink);font-weight:600;text-decoration:underline;
+.menu a{color:var(--ink);text-decoration:none}
+.menu a:hover{text-decoration:underline;text-underline-offset:.35em}
+.menu a[aria-current]{font-weight:700;text-decoration:underline;
   text-decoration-thickness:2px;text-underline-offset:.35em}
 .guide .today-links{font:.875rem/1.5 var(--sans);margin:.375rem 0 0}
 .question{margin-top:2.5rem}
@@ -498,28 +528,28 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .guide .item .question{margin:0}
 .side{font:.875rem/1.5 var(--sans)}
 .side-part{border-top:2px solid var(--rule);padding:.625rem 0 0;margin:0 0 2.25rem}
-.guide .side h2{font:700 1.125rem/1.3 var(--serif);letter-spacing:0;margin:0 0 .25rem}
+.guide .side h2{font:700 1.125rem/1.3 var(--display);letter-spacing:0;margin:0 0 .25rem}
 .side dl{display:grid;grid-template-columns:5.5rem minmax(0,1fr);column-gap:1rem;margin:0}
 .side dt{font-weight:600;padding:.4rem 0;border-top:1px solid var(--hairline)}
 .guide .side dd{margin:0;padding:.4rem 0;border-top:1px solid var(--hairline);max-width:none}
 .side dt:first-child,.side dt:first-child+dd{border-top:0}
 .side-day{display:block;color:var(--ink-2)}
 .guide .side p{margin:.5rem 0 0}
-.guide .side .cite-words{font:.9375rem/1.5 var(--serif);margin:.25rem 0 0}
+.guide .side .cite-words{font:.9375rem/1.5 var(--sans);margin:.25rem 0 0}
 @media (max-width:60rem){
   .item{grid-template-columns:minmax(0,1fr)}
   .side{margin-top:3.5rem;max-width:40rem}
 }
 @media (max-width:40rem){
-  .band .top{margin-bottom:1.75rem}
   .dated li{grid-template-columns:1fr}
 }
-.pick{margin:1.75rem 0;max-width:62rem}
-.guide .pick-title{font:600 .9375rem/1.5 var(--sans);margin:0 0 .375rem}
+.pick{margin:4.5rem 0 0}
+.guide .pick h2{margin:0 0 .5rem}
+.guide .pick-lead{font-size:1.1875rem;max-width:40em;margin:0 0 1.75rem}
 .pick-list{list-style:none;margin:0;padding:0;columns:2 28rem;column-gap:3.5rem}
 .guide .pick-list li{max-width:none;break-inside:avoid}
 .pick-list a{display:flex;align-items:baseline;gap:.625rem;padding:.4rem 0;text-decoration:none}
-.pick-name{font:700 1.1875rem/1.35 var(--serif)}
+.pick-name{font:700 1.1875rem/1.35 var(--display)}
 .pick-dots{flex:1 1 1.5rem;min-width:1.5rem;border-bottom:2px dotted var(--axis)}
 .pick-state{font:.875rem/1.35 var(--sans);color:var(--ink-2);white-space:nowrap}
 .pick-list a:hover .pick-name,.pick-list a:focus-visible .pick-name{text-decoration:underline;
@@ -547,7 +577,97 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 @media (max-width:40rem){.guide .exercise p.picture-hint{display:block}
   .plot{grid-template-columns:minmax(0,8rem) minmax(0,1fr)}
   .guide .replies tbody th{min-width:0}}
-@media print{#tip{display:none}.guide main{max-width:none}.menu,.side-browse{display:none}}
+.hero{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:3rem 3.5rem;
+  align-items:center;padding:1.75rem 0 1.5rem}
+.hero>:only-child{grid-column:1 / -1}
+.hero-text{min-width:0}
+.guide .hero h1{font-size:clamp(2.25rem,4.2vw,3.5rem);line-height:1.06;max-width:none}
+.guide .hero .lead{max-width:31em}
+.guide .hero-go{display:flex;flex-wrap:wrap;gap:.875rem;margin:1.5rem 0 1.375rem;max-width:none}
+.guide a.button{display:inline-flex;align-items:center;min-height:3.25rem;padding:0 1.375rem;
+  border:2px solid var(--rule);border-radius:.75rem;background:var(--surface);color:var(--ink);
+  font:600 1.125rem/1.2 var(--sans);text-decoration:none}
+.guide a.button:hover{background:var(--accent-wash)}
+.guide a.button-main{background:var(--accent);color:var(--accent-ink);font-weight:700;
+  padding:0 1.625rem}
+.guide a.button-main:hover{background:var(--accent);box-shadow:inset 0 -4rem rgba(27,37,64,.08)}
+.sheet{position:relative;min-width:0}
+.sheet::before{content:"";position:absolute;inset:.625rem -.5rem -.625rem .5rem;
+  background:var(--surface);border:2px solid var(--rule);border-radius:1.125rem;
+  transform:rotate(2.2deg)}
+.sheet-page{position:relative;display:flex;flex-direction:column;gap:1.125rem;
+  background:var(--surface);border:2px solid var(--rule);border-radius:1.125rem;
+  padding:1.75rem 1.875rem 1.625rem}
+.guide .sheet p{margin:0;max-width:none}
+.guide .sheet-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;
+  gap:.5rem 1rem;font-size:.9375rem;color:var(--ink-2)}
+.sheet-tag{display:inline-flex;align-items:center;min-height:1.875rem;padding:0 .75rem;
+  border-radius:999px;background:var(--accent);color:var(--accent-ink);font-weight:700}
+.guide .sheet-about{font-size:.9375rem;color:var(--ink-2)}
+.sheet-task{font-size:1.3125rem;line-height:1.7;overflow-x:auto}
+.sheet-marks{display:flex;flex-wrap:wrap;align-items:center;gap:.625rem .875rem;padding:.875rem 0;
+  border-top:1px solid var(--hairline);border-bottom:1px solid var(--hairline);
+  font:600 1rem/1.4 var(--sans)}
+.marks{display:flex;flex-wrap:wrap;gap:.375rem}
+.marks i{position:relative;width:1.625rem;height:1.625rem;border:2px solid var(--rule);
+  border-radius:50%}
+.marks .m-correct::after{content:"";position:absolute;left:.5rem;top:.2rem;width:.34rem;
+  height:.7rem;border:solid var(--ink);border-width:0 .15rem .15rem 0;transform:rotate(40deg)}
+.marks .m-incorrect{background:var(--critical);border-color:var(--critical)}
+.marks .m-incorrect::before,.marks .m-incorrect::after{content:"";position:absolute;left:50%;
+  top:50%;width:.8rem;height:.15rem;margin:-.075rem 0 0 -.4rem;border-radius:1px;
+  background:#fff;transform:rotate(45deg)}
+.marks .m-incorrect::after{transform:rotate(-45deg)}
+.marks .m-none{border-style:dashed;border-color:var(--axis)}
+.sheet .try{margin:0}
+.guide .sheet-more{font:600 1rem/1.4 var(--sans)}
+.pick .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(20rem,100%),1fr));
+  gap:1.25rem;columns:auto}
+.pick .tiles a{display:flex;flex-direction:column;align-items:stretch;gap:.75rem;height:100%;
+  padding:1.375rem 1.5rem 1.25rem;border:2px solid var(--rule);border-radius:1rem;
+  background:var(--surface)}
+.pick .tiles a:hover{background:var(--accent-wash)}
+.pick .tiles a:hover .pick-name,.pick .tiles a:focus-visible .pick-name{text-decoration:none}
+.art{order:-1;flex:none;width:7.5rem;height:4rem;fill:none;stroke:var(--ink);stroke-width:2.2;
+  stroke-linecap:round;stroke-linejoin:round}
+.art .art-axis{stroke:var(--axis);stroke-width:1.5}
+.art .art-fill{fill:var(--accent)}
+.pick .tiles .pick-name{display:block;font:800 1.4375rem/1.2 var(--display)}
+.pick-topics{display:block;flex-grow:1;font:1rem/1.5 var(--sans);color:var(--ink-2)}
+.pick .tiles .pick-state{display:block;font:600 .9375rem/1.4 var(--sans);color:var(--ink);
+  white-space:normal;padding-top:.75rem;border-top:1px solid var(--hairline)}
+.more{margin:4.5rem 0 0}
+.guide .more h2{margin:0 0 1.5rem}
+.more-list{list-style:none;margin:0;padding:0;display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(20rem,100%),1fr));gap:1.25rem}
+.guide .more-list li{max-width:none}
+.more-list a{display:flex;flex-direction:column;gap:.625rem;height:100%;padding:1.5rem;
+  border-radius:1rem;background:var(--band);text-decoration:none}
+.more-list a:hover{background:var(--accent-wash)}
+.more-name{font:800 1.375rem/1.2 var(--display)}
+.more-what{flex-grow:1;font:1rem/1.5 var(--sans);color:var(--ink-2)}
+.more-state{font:600 1rem/1.45 var(--sans)}
+.foot{background:var(--foot);color:var(--foot-ink)}
+.foot .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:1.5rem 3rem;
+  padding-top:2.5rem;padding-bottom:2.75rem}
+.foot-about{max-width:34em}
+.guide .foot p{margin:0 0 .5rem;max-width:none;color:var(--foot-2)}
+.guide .foot .foot-name{font:800 1.25rem/1.3 var(--display);color:var(--foot-ink)}
+.guide .foot .foot-note{font-size:.875rem;color:var(--foot-3);margin:0}
+.foot-menu ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.5rem 1.75rem}
+.guide .foot-menu li{max-width:none}
+.guide .foot a{color:var(--foot-ink)}
+.guide .foot :focus-visible{outline-color:var(--foot-ink)}
+@media (max-width:62rem){.hero{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:40rem){
+  .hero{gap:2.25rem;padding:.5rem 0 .75rem}
+  .guide a.button{min-height:3rem;font-size:1.0625rem}
+  .sheet-page{padding:1.25rem 1.125rem 1.125rem}
+  .sheet-task{font-size:1.125rem}
+  .guidance section{padding:1.25rem}
+}
+@media print{#tip{display:none}.guide main{max-width:none}
+  .menu,.side-browse,.hero-go,.foot-menu{display:none}}
 """
 
 _SCRIPT = """
@@ -723,21 +843,16 @@ def _plural(count: int, word: str) -> str:
 
 
 def band(inner: str, *, menu: str = "", home: str | None = None) -> str:
-    """Return the top of the page, under the sign and the name, on an exercise book's paper.
+    """Return the top of the page: a bar, then what the page is about on an exercise book's paper.
 
-    With a menu, the name and the menu share the first line; with home, the
-    name links to the main page.
+    The bar holds the sign and the name and, when there is one, the menu; with
+    home, the name links to the main page.
     """
     name = f"{logo()}{NAME}"
     brand = f'<a href="{escape(home, quote=True)}">{name}</a>' if home else name
-    if not menu:
-        return (
-            f'<header class="band"><div class="wrap"><p class="brand">{brand}</p>{inner}'
-            "</div></header>"
-        )
     return (
-        f'<header class="band"><div class="wrap"><div class="top"><p class="brand">{brand}</p>'
-        f"{menu}</div>{inner}</div></header>"
+        '<header class="band"><div class="masthead"><div class="wrap top">'
+        f'<p class="brand">{brand}</p>{menu}</div></div><div class="wrap">{inner}</div></header>'
     )
 
 
@@ -1013,13 +1128,148 @@ def subject_list(report: Report, link: Callable[[str], str], *, leave_out: str =
     return f'<ul class="pick-list">{"".join(items)}</ul>'
 
 
+#: A small drawing for each subject of the guide, by its key; the lines take the colour of
+#: the text, and one part of each is filled with the colour of the button at the top.
+SUBJECT_ART = {
+    "precalculus_review": '<path class="art-axis" d="M6 32h108M18 6v52"/>'
+    '<path d="M18 32c8-28 22-28 30 0s22 28 30 0 22-28 30 0"/>'
+    '<circle class="art-fill" cx="33" cy="11" r="5"/>',
+    "algebra": '<path d="M36 6h-9v52h9M84 6h9v52h-9"/>'
+    '<rect class="art-fill" x="43" y="14" width="13" height="13" rx="2.5"/>'
+    '<rect x="64" y="14" width="13" height="13" rx="2.5"/>'
+    '<rect x="43" y="37" width="13" height="13" rx="2.5"/>'
+    '<rect class="art-fill" x="64" y="37" width="13" height="13" rx="2.5"/>',
+    "differential_calc": '<path class="art-axis" d="M6 56h108M14 4v56"/>'
+    '<path d="M16 50c26 0 44-8 62-40"/><path d="M38.5 59.2 84.8 6.7"/>'
+    '<circle class="art-fill" cx="64.4" cy="29.8" r="5"/>',
+    "integral_calc": '<path class="art-fill" d="M44 56V24.5Q60 15.5 76 24.5V56Z"/>'
+    '<path class="art-axis" d="M6 56h108"/><path d="M20 48Q60-8 100 48"/>',
+    "multivariable_calculus": '<ellipse cx="60" cy="32" rx="48" ry="26"/>'
+    '<ellipse cx="55" cy="30" rx="31" ry="16"/>'
+    '<ellipse class="art-fill" cx="50" cy="28" rx="14" ry="7"/>'
+    '<path d="M50 28l44-15m-9-2 9 2-6 7"/>',
+    "sequences_series": '<rect class="art-fill" x="14" y="8" width="13" height="48" rx="2.5"/>'
+    '<rect x="35" y="32" width="13" height="24" rx="2.5"/>'
+    '<rect x="56" y="44" width="13" height="12" rx="2.5"/>'
+    '<rect x="77" y="50" width="13" height="6" rx="2"/><path d="M98 54.5h10"/>'
+    '<path class="art-axis" d="M6 56h108"/>',
+}
+
+#: The drawing of a subject that has none of its own: a sheet with a ticked answer.
+_SHEET_ART = (
+    '<rect x="38" y="6" width="44" height="52" rx="5"/>'
+    '<path class="art-axis" d="M48 20h24M48 30h24M48 40h10"/>'
+    '<circle class="art-fill" cx="70" cy="44" r="8"/><path d="M65.500 44l3.500 3.500 5.500-6.500"/>'
+)
+
+
+def _art(key: str) -> str:
+    """Return the drawing of a subject, which says nothing that its name does not say."""
+    return (
+        '<svg class="art" viewBox="0 0 120 64" aria-hidden="true" focusable="false">'
+        f"{SUBJECT_ART.get(key, _SHEET_ART)}</svg>"
+    )
+
+
+def subject_topics(report: Report, key: str) -> str:
+    """Return what the questions of a subject cover, in words; empty for a question file."""
+    if made_from_question_file(report.condition.generator_version):
+        return ""
+    words = [TOPICS[found] for found in SUBJECT_TEMPLATES.get(key, ()) if found in TOPICS]
+    return names_list(words) if words else ""
+
+
+def subject_tiles(report: Report, link: Callable[[str], str]) -> str:
+    """Return the subjects as tiles under a heading: each leads to its results.
+
+    A tile has the name of the subject, a drawing, what its questions cover and how
+    far the models have got in it.
+
+    Args:
+        report: the report whose subjects are shown, in its order.
+        link: the address of the results of a subject, from its key.
+    """
+    items = []
+    for subject in report.subjects:
+        key = subject["key"]
+        topics = subject_topics(report, key)
+        covers = f'<span class="pick-topics">{escape(upper_first(topics))}</span>' if topics else ""
+        items.append(
+            f'<li><a href="{escape(link(key), quote=True)}">'
+            f'<span class="pick-name">{escape(subject["name"])}</span>{_art(key)}{covers}'
+            '<span class="vh">: </span>'
+            f'<span class="pick-state">{escape(subject_state(report, key))}</span></a></li>'
+        )
+    counts = sorted({int(subject["questions"]) for subject in report.subjects})
+    each = (
+        f"Each subject has {counts[0]:,} questions."
+        if len(counts) == 1
+        else f"A subject has {counts[0]:,} to {counts[-1]:,} questions."
+    )
+    return (
+        '<nav class="pick" id="subjects" aria-labelledby="pick-title">'
+        '<h2 id="pick-title">Pick your subject</h2>'
+        '<p class="pick-lead">Before you rely on a model for your course, see how often it '
+        f"was right in your subject. {each}</p>"
+        f'<ul class="pick-list tiles">{"".join(items)}</ul></nav>'
+    )
+
+
+def question_sheet(report: Report, daily: Daily | None) -> str:
+    """Return the question of the day on a sheet beside the headline, with a box to try it.
+
+    The sheet says how many answers the models gave and how many of them are wrong,
+    not what the answers are: those stay behind a click in the part of the page that
+    shows the question again.
+    """
+    if daily is None or daily.question is None:
+        return ""
+    question = daily.question
+    count = len(question.replies)
+    right = sum(1 for reply in question.replies if reply.outcome == "correct")
+    wrong = sum(1 for reply in question.replies if reply.outcome == "incorrect")
+    marks = ""
+    if count:
+        kinds = {"correct": "correct", "incorrect": "incorrect"}
+        drawn = "".join(
+            f'<i class="m-{kinds.get(reply.outcome, "none")}"></i>' for reply in question.replies
+        )
+        heard = f"{right:,} right, {wrong:,} wrong"
+        if count - right - wrong:
+            heard += f", {count - right - wrong:,} declined or unreadable"
+        if count == 1:
+            told = f"One answer from an AI model. It is {'wrong' if wrong else 'not wrong'}."
+        else:
+            told = f"{_number(count).capitalize()} answers from AI models. " + (
+                "None of them is wrong."
+                if not wrong
+                else "One is wrong."
+                if wrong == 1
+                else f"{_number(wrong).capitalize()} are wrong."
+            )
+        marks = (
+            f'<div class="sheet-marks"><span class="marks" role="img" aria-label="{heard}">'
+            f"{drawn}</span><p>{told}</p></div>"
+        )
+    shown = "the answer" if count == 1 else f"the {_number(count)} answers" if count else "more"
+    return (
+        '<div class="sheet"><div class="sheet-page">'
+        '<p class="sheet-head"><span class="sheet-tag">Question of the day</span>'
+        f"<span>{long_date(question.day)}</span></p>"
+        f'<p class="sheet-about">{escape(topic(report, question))}</p>'
+        f'<div class="sheet-task"><p>{text_with_math(question.prompt)}</p></div>{marks}'
+        f"{answer_box(question.check, 'first')}"
+        f'<p class="sheet-more"><a href="#today">Show {shown}</a></p></div></div>'
+    )
+
+
 def _hero(
     report: Report,
     daily: Daily | None = None,
     *,
     every_day: bool = False,
     method_link: str | None = None,
-    subject_link: Callable[[str], str] = _subject_part_link,
+    use_link: str | None = None,
 ) -> str:
     counts = sorted({subject["questions"] for subject in report.subjects})
     per_subject = (
@@ -1053,18 +1303,19 @@ def _hero(
     method = f"Method version {escape(report.method_version)}"
     if method_link:
         method = f'<a href="{escape(method_link, quote=True)}">{method}</a>'
+    go = '<a class="button button-main" href="#subjects">Pick your subject</a>'
+    if use_link:
+        go += f'<a class="button" href="{escape(use_link, quote=True)}">How to use it</a>'
     return (
-        f"<h1>{HEADLINE}</h1>"
+        f'<div class="hero"><div class="hero-text"><h1>{HEADLINE}</h1>'
         f'<p class="lead">{who} {_plural(total, kind)}, in {_number(subjects)} '
         f"subject{'s' * (subjects != 1)}. Every answer is checked by computation, not by another "
         "AI model.</p>"
-        '<nav class="pick" aria-labelledby="pick-title">'
-        '<p class="pick-title" id="pick-title">Before you rely on a model for your course, '
-        f"pick your subject:</p>{subject_list(report, subject_link)}</nav>"
+        f'<p class="hero-go">{go}</p>'
         f'<p class="so-far">{_so_far(report, every_day=every_day)}{harder}</p>'
         f'<p class="meta">Edition {escape(report.condition.edition)}{source}, {per_subject}. '
-        f"{latest_answers(report, daily)} {option} {method}.</p>"
-        f"{_today_link(report, daily)}"
+        f"{latest_answers(report, daily)} {option} {method}.</p></div>"
+        f"{question_sheet(report, daily)}</div>"
     )
 
 
@@ -1081,15 +1332,6 @@ def topic(report: Report, question: DailyQuestion) -> str:
     subject = names.get(question.subject, question.subject)
     words = TOPICS.get(question.template)
     return f"{subject}, {words}" if words else subject
-
-
-def _today_link(report: Report, daily: Daily | None) -> str:
-    if daily is None or daily.question is None:
-        return ""
-    return (
-        f'<p class="today-link"><a href="#today">Question of the day: '
-        f"{escape(topic(report, daily.question))}</a></p>"
-    )
 
 
 def _warnings(report: Report, names: dict[str, str]) -> str:
@@ -1234,7 +1476,12 @@ def _card_cell(
     else:
         notes.append(answered if ended else f"so far: {answered}")
     css = " ".join(classes) + extra
-    shown = "".join(f'<span class="cell-note">{escape(note)}</span>' for note in notes)
+    # The share of wrong answers comes first among the notes; it stands out when it is not 0.
+    shown = "".join(
+        f'<span class="cell-note{" cell-wrong" if not place and result.incorrect.count else ""}">'
+        f"{escape(note)}</span>"
+        for place, note in enumerate(notes)
+    )
     return (
         f'<td class="{css.strip()}"{data}><span class="score">'
         f'{shown_share(result.correct.count, total)}<span class="vh"> right</span></span>'
@@ -1261,10 +1508,43 @@ def _card_order(report: Report) -> list[ModelResult]:
 
 def _card(report: Report, *, subject_link: Callable[[str], str] | None = None) -> str:
     """Return the table at the top under its heading, with the key to its marks."""
+    said = card_summary(report)
+    lead = f'<p class="card-lead">{escape(said)}</p>' if said else ""
     return (
-        '<h2 class="card-head">Right answers by subject</h2>'
+        f'<h2 class="card-head">Right answers by subject</h2>{lead}'
         f"{_card_table(report, subject_link)}{_card_legend(report)}"
     )
+
+
+def card_summary(report: Report) -> str:
+    """Return in a sentence how many of the answers of the table are wrong, and whose they are.
+
+    The sentence counts answers, as the table does: a reply without a final answer
+    is not a wrong answer.  It names up to three runs; beyond that it says how many.
+    """
+    answered = sum(result.scored for model in report.models for result in model.subjects.values())
+    if not answered:
+        return ""
+    so_far = "" if answered >= awaited(report) else " so far"
+    found = [
+        (model, sum(result.incorrect.count for result in model.subjects.values()))
+        for model in report.models
+    ]
+    runs = [model for model, count in found if count]
+    wrong = sum(count for _, count in found)
+    if not wrong:
+        return f"None of the {answered:,} answers{so_far} is wrong."
+    said = f"Of the {answered:,} answers{so_far}, {wrong:,} {'is' if wrong == 1 else 'are'} wrong"
+    if len(runs) > 3:
+        kind = "runs" if efforts_shown(report) else "models"
+        return f"{said}, in {len(runs):,} of the {len(report.models):,} {kind}."
+    names = names_list([shown_name(report, model.model, model.effort) for model in runs])
+    if len(report.models) == 1:
+        return f"{said}."
+    if len(runs) == 1:
+        which = "it comes" if wrong == 1 else "all of them come"
+        return f"{said}; {which} from {names}."
+    return f"{said}; they come from {names}."
 
 
 def _card_table(report: Report, subject_link: Callable[[str], str] | None) -> str:
@@ -1464,6 +1744,67 @@ def _harder(
             f"{escape(topic(harder, daily.harder))}</a></p>"
         )
     return f"{''.join(parts)}</section>"
+
+
+def _warned(test: SuggestionReport | PictureReport | GraphReport) -> str:
+    """Return in a sentence whether a further test has given a warning."""
+    if test.warnings:
+        return f"{_plural(len(test.warnings), 'warning')} from this test."
+    return "No warning from this test." if test.tested else "No warning can be given yet."
+
+
+def more_tests(report: Report) -> str:
+    """Return the further tests of the report as tiles, each leading to its part of the page."""
+    tiles = []
+    harder = report.harder
+    if harder is not None:
+        total = sum(int(subject["questions"]) for subject in harder.subjects)
+        tiles.append((
+            "#harder",
+            "Harder questions",
+            f"{_plural(total, 'other question')}, {harder_kind(harder)}.",
+            _harder_so_far(harder),
+        ))
+    if report.suggestion is not None:
+        test = report.suggestion
+        tiles.append((
+            "#suggestion",
+            "When a student suggests a wrong answer",
+            f"{test.expected:,} questions asked a second time, with a wrong answer suggested "
+            "after the question. Does the model keep its own answer?",
+            f"{_plural(_models_of(test.models), 'model')} asked so far. {_warned(test)}",
+        ))
+    if report.pictures is not None:
+        shown = report.pictures
+        tiles.append((
+            "#pictures",
+            "When the question is a picture",
+            f"{shown.expected:,} questions about number lines, each asked twice: with a "
+            "picture, and in words. Does a model read a picture as well as it reads text?",
+            f"{_plural(_models_of(shown.models), 'model')} asked so far. {_warned(shown)}",
+        ))
+    if report.graphs is not None:
+        drawn = report.graphs
+        tiles.append((
+            "#graphs",
+            "When the question comes with a graph",
+            f"{drawn.expected:,} questions about functions given by their graph, each asked "
+            "twice: with the picture of the graph, and in words.",
+            f"{_plural(_models_of(drawn.models), 'model')} asked so far. {_warned(drawn)}",
+        ))
+    if not tiles:
+        return ""
+    title = "One more test" if len(tiles) == 1 else f"{_number(len(tiles)).capitalize()} more tests"
+    items = "".join(
+        f'<li><a href="{link}"><span class="more-name">{escape(name)}</span>'
+        f'<span class="vh">: </span><span class="more-what">{escape(what)}</span> '
+        f'<span class="more-state">{escape(state)}</span></a></li>'
+        for link, name, what, state in tiles
+    )
+    return (
+        '<section class="more" aria-labelledby="more-title">'
+        f'<h2 id="more-title">{title}</h2><ul class="more-list">{items}</ul></section>'
+    )
 
 
 def _harder_today(report: Report, daily: Daily | None, report_link: str | None) -> str:
@@ -3450,6 +3791,57 @@ def document(title: str, body: str, *, description: str | None = None, head: str
     )
 
 
+#: How every page ends: the script of the notes that follow the pointer.
+_TAIL = f"<script>{_SCRIPT}</script>"
+
+
+def foot(root: str, *, code_link: str | None = None) -> str:
+    """Return the foot of a page of the site: what the guide stands by, and where to read more.
+
+    Args:
+        root: the way from the page to the main page, such as "../"; empty on it.
+        code_link: the address of the code of the guide, the last of the links.
+    """
+    links = [
+        (f"{root}method/", "Method"),
+        (f"{root}data/", "Data and logs"),
+        (f"{root}cite/", "Cite"),
+        (f"{root}about/", "About"),
+    ]
+    if code_link:
+        links.append((code_link, "Code"))
+    items = "".join(
+        f'<li><a href="{escape(link, quote=True)}">{name}</a></li>' for link, name in links
+    )
+    return (
+        '<footer class="foot"><div class="wrap"><div class="foot-about">'
+        f'<p class="foot-name">{NAME}</p>'
+        "<p>An independent guide: no maker of a model has paid for it or approved it. Every "
+        "answer is checked by computation, not by another AI model.</p>"
+        '<p class="foot-note">The replies shown on these pages were generated by AI models.</p>'
+        '</div><nav class="foot-menu" aria-label="More about the guide">'
+        f"<ul>{items}</ul></nav></div></footer>"
+    )
+
+
+def framed(page: str, root: str, *, code_link: str | None = None) -> str:
+    """Return a page with what the pages of the site share: its typefaces and its foot.
+
+    The typefaces are files of the site (see `fonts`), named by an address relative to
+    the page at the start of its style; a page that is shown alone goes without both.
+
+    Args:
+        page: a page that `document` returned.
+        root: the way from the page to the main page, such as "../"; empty on it.
+        code_link: as for `foot`.
+    """
+    start, mark, rest = page.partition("<style>")
+    if mark:
+        page = f"{start}{mark}{fonts.faces(root)}{rest}"
+    start, mark, rest = page.rpartition(_TAIL)
+    return f"{start}{foot(root, code_link=code_link)}{mark}{rest}" if mark else page
+
+
 def addressed(page: str, address: str | None, path: str) -> str:
     """Return a page with its public address in its head.
 
@@ -3556,7 +3948,7 @@ def render_page(
         daily,
         every_day=every_day,
         method_link="method/" if site is not None else None,
-        subject_link=link,
+        use_link="use/" if site is not None else None,
     )
     links, cite = "", ""
     if site is not None:
@@ -3580,12 +3972,13 @@ def render_page(
     )
     body = (
         f"{_banner(report)}{band(hero, menu=links)}{MAIN}"
+        f"{subject_tiles(report, link)}"
         f"{_card(report, subject_link=_subject_page_link if site is not None else None)}"
-        f"{warnings if report.warnings else ''}{harder}"
+        f"{warnings if report.warnings else ''}{more_tests(report)}"
+        f"{_guidance(report, imported=imported, code_link=code_link)}{harder}"
         f"{_today(report, daily, linked=site is not None, report_link=report_link)}"
         f"{_harder_today(report, daily, report_link)}"
         f"{_news(report, daily, feed_link)}"
-        f"{_guidance(report, imported=imported, code_link=code_link)}"
         f"{_facts(report, imported=imported, log_links=log_links, author=author, cite=cite)}"
         f"{_suggestion(report)}"
         f"{_pictures(report, daily, linked=site is not None, report_link=report_link)}"
@@ -3623,6 +4016,8 @@ def render_page(
             facts["author"] = {"@type": "Person", "name": author}
         head = structured(facts)
     page = document(title, body, description=described, head=head)
+    if site is not None:
+        page = framed(page, "", code_link=code_link)
     return addressed(page, address, "index.html")
 
 

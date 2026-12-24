@@ -20,7 +20,7 @@ from inspect_ai import eval as run_eval
 from inspect_ai.log import read_eval_log_sample_summaries
 from inspect_ai.model import ChatMessageUser, ContentImage, ContentText, get_model
 
-from mostlyright import claude_code, mostlyright, mostlyright_graphs
+from mostlyright import claude_code, fonts, mostlyright, mostlyright_graphs
 from mostlyright import graphs as module
 from mostlyright.answers.check import Outcome, check_answer
 from mostlyright.cli import main
@@ -49,7 +49,7 @@ from mostlyright.graphs import (
     graph_words,
     solutions,
 )
-from mostlyright.page import method_section, render_page
+from mostlyright.page import method_section, more_tests, render_page
 from mostlyright.pictures import PICTURE, PICTURE_VERSION, RECORD, WORDS
 from mostlyright.questions.base import VerificationError
 from mostlyright.registry import RegistryError, parse_registry
@@ -911,6 +911,44 @@ def test_the_page_shows_the_test(report: Report, folder: Path) -> None:
     assert set(found["graphs"]["models"][0]["kinds"]) == set(KINDS)
 
 
+def test_tiles_lead_to_the_further_tests(report: Report) -> None:
+    drawn = report.graphs
+    assert drawn is not None
+    alone = replace(report, harder=None, suggestion=None, pictures=None)
+    tiles = more_tests(alone)
+    assert tiles.startswith(
+        '<section class="more" aria-labelledby="more-title"><h2 id="more-title">One more test</h2>'
+    )
+    assert tiles.count("<li>") == 1
+    assert (
+        '<li><a href="#graphs"><span class="more-name">When the question comes with a graph</span>'
+    ) in tiles
+    assert f"{drawn.expected:,} questions about functions given by their graph, each asked" in tiles
+    models = len({result.model for result in drawn.models})
+    asked = f"{models} model{'s' if models != 1 else ''} asked so far."
+
+    def state(**changes: object) -> str:
+        found = more_tests(replace(alone, graphs=replace(drawn, **changes)))
+        return found[found.index('<span class="more-state">') :]
+
+    start = f'<span class="more-state">{asked} '
+    assert state(warnings=[], tested=0).startswith(f"{start}No warning can be given yet.</span>")
+    assert state(warnings=[], tested=2).startswith(f"{start}No warning from this test.</span>")
+    assert state(warnings=[{}], tested=2).startswith(f"{start}1 warning from this test.</span>")
+    assert state(warnings=[{}, {}], tested=2).startswith(
+        f"{start}2 warnings from this test.</span>"
+    )
+    # The tile leads to the part of the page that shows the test.
+    page = render_page(alone)
+    assert tiles in page and ' id="graphs"' in page
+    # Each further part of the report adds a tile, in the order of the page; none, no heading.
+    assert not more_tests(replace(alone, graphs=None))
+    two = more_tests(replace(alone, harder=report))
+    assert '<h2 id="more-title">Two more tests</h2>' in two
+    assert two.index('<a href="#harder">') < two.index('<a href="#graphs">')
+    assert '<span class="more-name">Harder questions</span>' in two
+
+
 def test_the_graphs_have_a_page_for_practice(report: Report, folder: Path) -> None:
     parts = read_parts(folder)[0], read_parts(folder, GRAPH_TASK_NAME)[0]
     daily = build_daily(parts[0], report, today="2026-12-24", graph_parts=parts[1])
@@ -948,9 +986,12 @@ def test_the_graphs_have_a_page_for_practice(report: Report, folder: Path) -> No
     for name in ("A value of the function", "A slope of the graph", "An integral"):
         assert page.count(f'<h2 tabindex="-1">{name}</h2>') == 30
     assert page.count('<h2 tabindex="-1">The number of solutions</h2>') == 30
-    # The page loads nothing from elsewhere and leads only to pages of the guide.
+    # The page loads nothing from elsewhere and leads only to pages of the guide: its
+    # typefaces are files of the guide itself.
+    rest = page.replace(fonts.faces("../"), "")
+    assert rest != page
     for absent in (" src=", "url(", "http://", "<img", "Claude Code"):
-        assert absent not in page, absent
+        assert absent not in rest, absent
     assert '<a href="../#graphs">Questions with a graph</a>' in page
     assert '<a href="../method/">How the graph test works</a>' in page
     assert '"../#graphs"' in pages["use/index.html"]

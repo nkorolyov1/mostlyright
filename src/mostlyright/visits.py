@@ -33,6 +33,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .fonts import FACES, FOLDER
+
 #: The version of the files of counts.
 COUNTS_FORMAT = 1
 
@@ -52,6 +54,10 @@ LEDGER_SIZE = 200
 
 #: Files that browsers fetch by themselves; they say nothing about a reader.
 _ICONS = ("/favicon.ico", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png")
+
+#: The typefaces of the pages, which a browser fetches with a page and not because a
+#: reader asked for them; a guide can lie in a folder of its site, so the end counts.
+_FONTS = tuple(f"/{FOLDER}{name}" for name, *_ in FACES)
 
 #: What a robot calls itself, in small letters, and the name it is counted under.
 #: The first match counts.  Search engines, the crawlers of AI makers, archives
@@ -389,7 +395,7 @@ class Day:
         if robot:
             self.robots[robot] += 1
             return
-        if request.method != "GET" or request.path in _ICONS:
+        if request.method != "GET" or request.path in _ICONS or request.path.endswith(_FONTS):
             return
         if request.status in (404, 410):
             self.not_found += 1

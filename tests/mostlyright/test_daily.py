@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,7 +28,7 @@ from mostlyright.daily import (
 )
 from mostlyright.edition import load_edition
 from mostlyright.icon import icon_links
-from mostlyright.page import event_words, render_feed, render_page
+from mostlyright.page import event_words, question_sheet, render_feed, render_page
 from mostlyright.questions import HARDER_TEMPLATES, TEMPLATES
 from mostlyright.report import (
     Answer,
@@ -292,7 +293,13 @@ def test_the_page_and_the_feed_show_the_daily_parts(weak_logs: Path) -> None:
     page = render_page(report, daily=found, feed_link="feed.xml", every_day=True)
     for text in (
         '<section class="today" id="today"',
-        '<a href="#today">Question of the day: Integral calculus, ',
+        '<div class="sheet"><div class="sheet-page">',
+        '<span class="sheet-tag">Question of the day</span>',
+        '<span class="marks" role="img" aria-label="0 right, 1 wrong">'
+        '<i class="m-incorrect"></i></span>',
+        "<p>One answer from an AI model. It is wrong.</p>",
+        '<label for="try-first">Check your answer</label>',
+        '<p class="sheet-more"><a href="#today">Show the answer</a></p>',
         '<details class="reveal"><summary>Show the answers</summary>',
         "Solve it yourself first.",
         '<form class="try" data-check="',
@@ -310,6 +317,7 @@ def test_the_page_and_the_feed_show_the_daily_parts(weak_logs: Path) -> None:
         assert absent not in page.replace(icon_links(), ""), absent
     without = render_page(report)
     assert 'id="today"' not in without and "Latest run" in without
+    assert 'class="sheet"' not in without
     feed = ElementTree.fromstring(render_feed(report, found, author="A. Person"))
     entries = feed.findall(f"{ATOM}entry")
     assert len(entries) == len(found.events) == 3
@@ -321,6 +329,54 @@ def test_the_page_and_the_feed_show_the_daily_parts(weak_logs: Path) -> None:
         assert terms == ["integral_calc"]
     again = ElementTree.fromstring(render_feed(report, found, author="A. Person"))
     assert {entry.find(f"{ATOM}id").text for entry in again.findall(f"{ATOM}entry")} == ids
+
+
+def test_the_sheet_counts_the_answers_and_shows_none_of_them(weak_logs: Path) -> None:
+    parts = read_parts(weak_logs)
+    report = collect(weak_logs, parts=parts)
+    found = build_daily(
+        parts[0], report, today=utc_day(parts[0][0].created), edition=load_edition("pilot")
+    )
+    question = found.question
+    assert question is not None
+    reply = question.replies[0]
+
+    def sheet(*outcomes: str) -> str:
+        replies = tuple(
+            replace(reply, model=f"x/{place}", outcome=outcome)
+            for place, outcome in enumerate(outcomes)
+        )
+        return question_sheet(report, replace(found, question=replace(question, replies=replies)))
+
+    one = sheet("incorrect")
+    assert "<p>One answer from an AI model. It is wrong.</p>" in one
+    assert "<p>One answer from an AI model. It is not wrong.</p>" in sheet("declined")
+    nine = sheet(*["correct"] * 6, "incorrect", "correct", "correct")
+    assert 'role="img" aria-label="8 right, 1 wrong">' in nine
+    # The marks stand in the order of the answers below, one for each.
+    assert nine.count("<i class=") == 9
+    assert '<i class="m-correct"></i>' * 6 + '<i class="m-incorrect"></i>' in nine
+    assert "<p>Nine answers from AI models. One is wrong.</p>" in nine
+    assert '<p class="sheet-more"><a href="#today">Show the nine answers</a></p>' in nine
+    mixed = sheet("correct", "incorrect", "incorrect", "declined", "invalid")
+    assert 'aria-label="1 right, 2 wrong, 2 declined or unreadable">' in mixed
+    assert mixed.count('<i class="m-none"></i>') == 2
+    assert "<p>Five answers from AI models. Two are wrong.</p>" in mixed
+    assert "<p>Three answers from AI models. None of them is wrong.</p>" in sheet(
+        "correct", "correct", "declined"
+    )
+    many = sheet(*["correct"] * 12)
+    assert "<p>12 answers from AI models. None of them is wrong.</p>" in many
+    assert '<a href="#today">Show the 12 answers</a>' in many
+    # The sheet shows no reply: those stay behind a click further down the page.
+    for text in (one, nine, mixed, many):
+        assert reply.text not in text and "<details" not in text and "<table" not in text
+        assert text.count('<form class="try"') == 1
+    # Before the first answer there is nothing to count, and without a question no sheet.
+    empty = sheet()
+    assert 'class="sheet-marks"' not in empty and '<a href="#today">Show more</a>' in empty
+    assert not question_sheet(report, None)
+    assert not question_sheet(report, replace(found, question=None))
 
 
 def test_the_report_command_writes_the_feed_beside_the_page(

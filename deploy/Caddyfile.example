@@ -12,8 +12,9 @@ guide.example.org {
         X-Content-Type-Options nosniff
         Referrer-Policy no-referrer
         X-Robots-Tag "noindex, nofollow"
-        # The page carries its own style and script and loads nothing else.
-        Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        # The page carries its own style and script.  Besides them it loads only its
+        # two typefaces, from the folder fonts of the site itself.
+        Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     }
     root * /srv/mostlyright/site
     file_server {

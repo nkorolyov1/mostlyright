@@ -9,8 +9,15 @@ description = "How often AI models answer course questions correctly, by subject
 readme = "README.md"
 # The code is under MIT. The question editions that ship inside the package are
 # under CC BY 4.0 (LICENSE-DATA). The prompts of U-MATH keep Toloka's MIT notice.
-license = "MIT AND CC-BY-4.0"
-license-files = ["LICENSE", "LICENSE-DATA", "src/u_math/UPSTREAM_LICENSE"]
+# The two typefaces of the pages are under the SIL Open Font License 1.1.
+license = "MIT AND CC-BY-4.0 AND OFL-1.1"
+license-files = [
+    "LICENSE",
+    "LICENSE-DATA",
+    "src/u_math/UPSTREAM_LICENSE",
+    "src/mostlyright/fonts/OFL-Besley.txt",
+    "src/mostlyright/fonts/OFL-LibreFranklin.txt",
+]
 requires-python = ">=3.11"
 authors = [{ name = "Mykola Korolov" }]
 keywords = ["evaluation", "benchmark", "education", "mathematics", "inspect-ai"]
