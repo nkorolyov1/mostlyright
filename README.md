@@ -249,9 +249,9 @@ first, and never copy its sign-in to a server: to publish the results, copy the
 logs ([deploy/README.md](deploy/README.md)).
 
 [deploy/models.toml](deploy/models.toml) is a complete file: five models that
-cost nothing to call, and models that cost money, most of them switched off.
-Three models of Anthropic are switched on in it, and are asked as soon as
-`ANTHROPIC_API_KEY` is set, each inside its `budget_usd`.
+cost nothing to call, and models that cost money, all of them switched off. A
+paid model is asked once its block says `enabled = true` and its key is set,
+inside its `budget_usd`.
 [deploy/README.md](deploy/README.md) describes how to hold sessions every day
 on a server.
 

@@ -109,6 +109,10 @@ where = "Open-weight model by Google, called through the free tier of Google's i
 cost = "free"
 key = "GOOGLE_API_KEY"
 limit = "google-gemma-31b"
+# Takes a picture: on 24 December 2026 it was sent one number line that is not
+# of the test, and it answered from the picture.  The guide at mostlyright.org
+# asks it the picture test since 24 December 2026.
+pictures = true
 # On 21 December 2026 Google refused this model on every try ("This model is
 # currently experiencing high demand"), so only 4 questions are asked at
 # once: a session stops asking a model after 5 failed questions, and the
@@ -134,6 +138,10 @@ where = "Open-weight model by Google, called through the free tier of Google's i
 cost = "free"
 key = "GOOGLE_API_KEY"
 limit = "google-gemma-26b"
+# Takes a picture: on 24 December 2026 it was sent one number line that is not
+# of the test, and it answered from the picture.  The guide at mostlyright.org
+# asks it the picture test since 24 December 2026.
+pictures = true
 # Gemma 4 thinks before it answers, about 3,800 tokens: about two minutes a
 # question on 21 December 2026.  One question at a time would take days, so
 # up to 10 are asked at once; the limits above still set the pace.
@@ -159,6 +167,10 @@ cost = "free"
 default_effort = "minimal"
 key = "GOOGLE_API_KEY"
 limit = "google-flash-lite"
+# Takes a picture: on 24 December 2026 it was sent one number line that is not
+# of the test, and it answered from the picture.  The guide at mostlyright.org
+# asks it the picture test since 24 December 2026.
+pictures = true
 
 # The thinking level is High, the highest that Google's page on thinking lists
 # for this model; without a setting the model thinks at the level Minimal (read
@@ -442,8 +454,11 @@ cost = "paid"
 default_effort = "high"
 key = "ANTHROPIC_API_KEY"
 connections = 4
-# Switched on 21 December 2026 with a first spending limit; raising budget_usd lets the run go on.
-enabled = true
+# Switched on 21 December 2026 with a first spending limit.  Switched off on
+# 24 December 2026: the account behind the key held no credit, so no question was
+# answered and every session left a log without an answer.  With credit on the
+# account, enabled = true starts the run.
+enabled = false
 price = { input = 2.00, output = 10.00 }
 budget_usd = 3.00
 
@@ -471,8 +486,11 @@ cost = "paid"
 default_effort = "medium"
 key = "ANTHROPIC_API_KEY"
 connections = 4
-# Switched on 21 December 2026 with a first spending limit; raising budget_usd lets the run go on.
-enabled = true
+# Switched on 21 December 2026 with a first spending limit.  Switched off on
+# 24 December 2026: the account behind the key held no credit, so no question was
+# answered and every session left a log without an answer.  With credit on the
+# account, enabled = true starts the run.
+enabled = false
 price = { input = 4.00, output = 20.00 }
 budget_usd = 5.00
 
@@ -500,8 +518,11 @@ cost = "paid"
 default_effort = "medium"
 key = "ANTHROPIC_API_KEY"
 connections = 4
-# Switched on 21 December 2026 with a first spending limit; raising budget_usd lets the run go on.
-enabled = true
+# Switched on 21 December 2026 with a first spending limit.  Switched off on
+# 24 December 2026: the account behind the key held no credit, so no question was
+# answered and every session left a log without an answer.  With credit on the
+# account, enabled = true starts the run.
+enabled = false
 # The price of prompts up to 100,000 tokens; every question here is far shorter.
 price = { input = 0.10, output = 0.50 }
 budget_usd = 1.00
