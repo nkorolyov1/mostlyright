@@ -9,6 +9,14 @@
 [[change]]
 date = 2026-12-24
 part = "pages"
+text = """Claude Fable 5.2, by Anthropic, joins the guide. It is asked through Claude Code, in \
+the same way as Claude Opus 5.6 and Claude Sonnet 5.6. Its effort is High, the default of this \
+model; the other two are asked at Medium, their default. All three have been asked the harder \
+questions as well."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
 text = """The guide has a second table, for harder questions: 600 questions in the same six \
 subjects, of the size of an exam question, 100 in each subject. A model is asked them once it \
 has answered every question of the first table, under the same rules, and the results of the \

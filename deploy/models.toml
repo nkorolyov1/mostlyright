@@ -532,6 +532,36 @@ app = "Claude (web, desktop and mobile apps)"
 plans = "Every plan; the default model on Free"
 source = "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6"
 
+# Claude Fable 5.2, asked through Claude Code in the same way.  The effort is
+# High, the default of this model (Anthropic's page on effort, read 24 December
+# 2026); it is written out, so that the report shows it.
+[[model]]
+id = "claude-code/claude-fable-5-2"
+name = "Claude Fable 5.2 (Claude Code)"
+where = "Model by Anthropic, asked through Claude Code, its command-line program, in a new session for each question, with no tools."
+cost = "plan"
+plan_share = 0.80
+connections = 4
+enabled = false
+
+[model.generate]
+max_tokens = 16000
+effort = "high"
+
+[model.args]
+claude_code_version = "2.1.355"
+
+# Anthropic's page of plans (read 24 December 2026) lists Fable as included in
+# the Max and Ultra plans for up to half of the weekly limit, as paid for with
+# usage credits on Pro, and as not offered on the Free plan.
+[model.chat]
+checked = 2026-12-24
+
+[[model.chat.offers]]
+app = "Claude (web, desktop and mobile apps)"
+plans = "Max and Ultra, for up to half of the weekly limit; on Pro paid for with usage credits; not on Free"
+source = "https://claude.com/pricing"
+
 # Claude Haiku 5.5, asked through Claude Code in the same way, but only for the
 # picture test.  The entry above asks the same model the questions of the guide,
 # through Anthropic's paid interface.
