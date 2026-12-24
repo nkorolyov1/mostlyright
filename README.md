@@ -523,7 +523,7 @@ a whole course. The full list is in [docs/METHOD.md](docs/METHOD.md#8-limits).
 ## Development
 
 ```bash
-uv run pytest                  # about a minute
+uv run pytest                  # several minutes
 uv run pytest -m slow          # sixty questions from every template
 uv run pytest -m network       # the pinned U-MATH dataset (downloads 8 MB)
 uv run ruff check src tests

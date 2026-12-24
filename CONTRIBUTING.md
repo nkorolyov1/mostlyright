@@ -1,0 +1,48 @@
+# Contributing
+
+Mostly Right measures how often AI models answer course questions right, wrong
+or not at all. Help is welcome, above all of these kinds.
+
+## Report a mistake
+
+A question, its reference answer or a verdict can be wrong. Open an issue with
+the form "Report a mistake" and name the question: its identifier stands on its
+page and in the logs, for example `pilot/integral_calc/definite_integral/017`.
+Say what you expected and why. Each report is read; a confirmed mistake is
+corrected, and the correction is listed on the guide's page Method under "What
+changed".
+
+## Say what the guide should measure
+
+If you teach a course and miss a type of question, a subject or a language,
+open an issue and describe it: two or three example exercises with their
+answers help most. A question fits the guide when it has one exact answer that
+a program can compute and check.
+
+## Change the program
+
+```bash
+uv sync --extra dev
+uv run pytest                  # several minutes
+uv run ruff format src tests
+uv run ruff check src tests
+```
+
+A few rules keep the results trustworthy:
+
+- Every reference answer is computed in two independent ways before a model is
+  asked, and a program checks each reply. No AI model judges an answer.
+- A published log is a record of a run. It is never rewritten.
+- A change to how questions are made, asked or checked gets a new method
+  version (`src/knownanswer/rules.py`) and a note in
+  `src/knownanswer/changes.toml`. A change to the pages gets a note there too.
+- New code comes with tests. The pages are written in plain words.
+
+Keep a pull request to one subject, with a subject line of 72 characters at
+most that says what changed.
+
+## Licences
+
+By contributing you agree that your code is published under the MIT licence
+(`LICENSE`) and your questions and documents under the Creative Commons
+Attribution 4.0 International licence (`LICENSE-DATA`).

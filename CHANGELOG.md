@@ -1,0 +1,27 @@
+# Changes of the program
+
+The versions of the package, the newest first. What changed in the guide's
+method and pages, day by day, is listed in `src/knownanswer/changes.toml` and
+on the guide's page Method.
+
+## 0.1.0 (not released yet)
+
+The first release.
+
+- Questions of six subjects of university mathematics, made from templates:
+  the edition `pilot` (1,200 questions) and the edition `harder-2026-12` (600
+  questions of the size of an exam question). Every reference answer is
+  computed in two independent ways.
+- A checker that reads the final answer of a reply and compares it with the
+  reference answer by computation, with four outcomes: right, wrong, declined
+  and invalid.
+- Tasks for Inspect: the questions of the guide, the harder questions, the
+  wrong-suggestion test and the picture test.
+- A runner that asks several models inside the limits of their providers, in
+  parts, and joins the parts.
+- A report with two rules fixed in advance (a warning and a leading group),
+  as JSON, as text and as a site of static pages: results by subject, a
+  question of the day, practice questions with a box that checks an answer in
+  the browser, the method, the data and the logs, and how to cite the guide.
+- An importer for a teacher's own file of questions.
+- A port of the U-MATH benchmark to Inspect.

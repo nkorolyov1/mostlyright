@@ -1,0 +1,45 @@
+# The tests of the program, on every push and on every pull request.
+#
+# The environment is built from uv.lock, so a run tests the versions that the
+# guide runs with.  The second job runs the tests on the oldest Python that the
+# package supports.  The actions are pinned to a commit: a tag can be moved.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests (Python from .python-version)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Build the environment from uv.lock
+        run: uv sync --locked --extra dev
+      - name: Formatting
+        run: uv run ruff format --check src tests
+      - name: Lint
+        run: uv run ruff check src tests
+      - name: Tests
+        run: uv run pytest
+
+  oldest-python:
+    name: tests (Python 3.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Tests on the oldest supported Python
+        run: uv run --isolated --python 3.11 --extra dev pytest

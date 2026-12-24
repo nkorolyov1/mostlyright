@@ -29,6 +29,7 @@ dependencies = [
 ]
 
 [project.urls]
+Homepage = "https://mostlyright.org/"
 Repository = "https://github.com/nkorolyov1/mostlyright"
 
 [project.optional-dependencies]
