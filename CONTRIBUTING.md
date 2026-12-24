@@ -34,8 +34,8 @@ A few rules keep the results trustworthy:
   asked, and a program checks each reply. No AI model judges an answer.
 - A published log is a record of a run. It is never rewritten.
 - A change to how questions are made, asked or checked gets a new method
-  version (`src/knownanswer/rules.py`) and a note in
-  `src/knownanswer/changes.toml`. A change to the pages gets a note there too.
+  version (`src/mostlyright/rules.py`) and a note in
+  `src/mostlyright/changes.toml`. A change to the pages gets a note there too.
 - New code comes with tests. The pages are written in plain words.
 
 Keep a pull request to one subject, with a subject line of 72 characters at

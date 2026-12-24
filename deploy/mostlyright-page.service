@@ -1,0 +1,51 @@
+[Unit]
+Description=Mostly Right: write the page again for the new day, asking no model
+Documentation=file:///opt/mostlyright/README.md
+
+[Service]
+Type=oneshot
+
+# The same user, folders and settings as the session, so that the page is the
+# one a session would write; it asks no model, so it gets no keys and no network.
+DynamicUser=yes
+User=mostlyright
+StateDirectory=mostlyright mostlyright/home mostlyright/cache
+WorkingDirectory=/var/lib/mostlyright
+Environment=HOME=/var/lib/mostlyright/home
+Environment=INSPECT_CACHE_DIR=/var/lib/mostlyright/cache
+Environment=PYTHONUNBUFFERED=1
+Environment=NO_COLOR=1
+EnvironmentFile=-/etc/mostlyright/site.env
+PrivateNetwork=yes
+
+# While a session runs, it writes the page itself when it ends: skip this one.
+ExecCondition=+/bin/sh -c 'case "$(systemctl is-active mostlyright-run.service)" in active|activating|deactivating|reloading) exit 1;; esac'
+
+# The options of the session, with --page-only: keep the two the same.
+ExecStart=/opt/mostlyright/venv/bin/mostlyright run \
+    --models /etc/mostlyright/models.toml \
+    --logs /var/lib/mostlyright/logs \
+    --state /var/lib/mostlyright/state \
+    --site /var/lib/mostlyright/site \
+    --publish-logs \
+    --every-day \
+    --author "Mykola Korolov" \
+    --address https://mostlyright.org/ \
+    --page-only
+ExecStartPost=+/opt/mostlyright/publish.sh
+
+TimeoutStartSec=15min
+Nice=10
+CPUQuota=100%
+MemoryHigh=900M
+MemoryMax=1500M
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native

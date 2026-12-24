@@ -1,7 +1,7 @@
 # Changes of the program
 
 The versions of the package, the newest first. What changed in the guide's
-method and pages, day by day, is listed in `src/knownanswer/changes.toml` and
+method and pages, day by day, is listed in `src/mostlyright/changes.toml` and
 on the guide's page Method.
 
 ## 0.1.0 (not released yet)

@@ -15,8 +15,8 @@ guide.example.org {
         # The page carries its own style and script and loads nothing else.
         Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     }
-    root * /srv/knownanswer/site
+    root * /srv/mostlyright/site
     file_server {
-        hide .knownanswer-site
+        hide .mostlyright-site
     }
 }

@@ -100,7 +100,7 @@ generator version: the random numbers come from SHA-256 in counter mode, not
 from the random generator of the machine.
 
 An edition is stored as a file with a SHA-256 digest of its questions. Every
-log records the digest, and `knownanswer verify-edition` generates the
+log records the digest, and `mostlyright verify-edition` generates the
 edition again and compares.
 
 Three editions ship with the package:
@@ -128,7 +128,7 @@ before that minute. The digest of the edition is
 
 ### Editions made from a question file
 
-`knownanswer import-edition` makes an edition from a question file: questions
+`mostlyright import-edition` makes an edition from a question file: questions
 and answers written by a person, such as a teacher's own exercises. Such an
 answer is not computed a second time, because Mostly Right did not set the
 question. Each answer must be read by the answer reader, have a real value
@@ -141,7 +141,7 @@ on its own.
 
 Such an edition has the generator version `question-file-1`, its questions
 the template `question_file` and the level 0, and its page says that the
-questions come from a question file. `knownanswer verify-edition` checks
+questions come from a question file. `mostlyright verify-edition` checks
 each answer again in the same way. The two rules apply unchanged, so a
 subject with fewer than 100 questions gets counts but no decision.
 
@@ -162,7 +162,7 @@ ANSWER: UNKNOWN
 
 The form of the answer depends on its kind; for a number it reads "Give one
 exact number, for example 7/3, -2*sqrt(3), 3*pi/4, e^2 - 1 or ln(5)/2. Do not
-give a rounded decimal." The exact texts are in `src/knownanswer/tasks.py`;
+give a rounded decimal." The exact texts are in `src/mostlyright/tasks.py`;
 they have a version of their own (prompt version 1), recorded in every log.
 What a provider or a program adds to them on its own is not part of that
 version.
@@ -391,7 +391,7 @@ answers, 17.5% of the questions.
 | 25% | 99.6% |
 | 30% | 100.0% |
 
-`knownanswer power` prints this table for other numbers. The absence of a
+`mostlyright power` prints this table for other numbers. The absence of a
 warning is therefore not a finding that a model is below the threshold: a
 model with 15% wrong answers is usually not warned.
 
@@ -488,7 +488,13 @@ real runs this cut an answer line in two: a correct answer of Gemini 3.5
 Flash-Lite was read as unreadable. No run of method 0.1 is used.
 
 The page Method of the guide lists the versions in use and every change of
-the method and the pages, dated, from `src/knownanswer/changes.toml`.
+the method and the pages, dated, from `src/mostlyright/changes.toml`.
+
+The program of the guide is called `mostlyright`. At first it had the
+project's working name, `knownanswer`, and the logs made then carry that name
+in their file names and in the names of their tasks. A log is a record of a
+run: it is not rewritten. The report reads these logs like the others, and
+the name of the program is no part of what makes two runs comparable.
 
 A report compares only runs with the same edition digest, prompt version,
 method version and decline option. It uses only logs of the wrong-suggestion

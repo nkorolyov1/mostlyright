@@ -1,7 +1,7 @@
 # The form where readers of the guide report a mistake.  The pages link to it
 # when they are written with --report-link, and the link under the answers of
 # each question fills in the field `question` (REPORT_FIELD in
-# src/knownanswer/page.py).  The label `mistake` must exist in the repository.
+# src/mostlyright/page.py).  The label `mistake` must exist in the repository.
 name: Report a mistake
 description: A question, a right answer or a verdict of the guide that looks wrong.
 title: "Mistake: "

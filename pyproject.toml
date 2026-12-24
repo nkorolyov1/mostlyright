@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "knownanswer"
+name = "mostlyright"
 version = "0.1.0"
 description = "How often AI models answer course questions correctly, by subject, with answers checked by computation."
 readme = "README.md"
@@ -50,14 +50,14 @@ providers = [
 ]
 
 [project.scripts]
-knownanswer = "knownanswer.cli:main"
+mostlyright = "mostlyright.cli:main"
 
 [project.entry-points.inspect_ai]
-knownanswer = "knownanswer"
+mostlyright = "mostlyright"
 u_math = "u_math"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/knownanswer", "src/u_math"]
+packages = ["src/mostlyright", "src/u_math"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

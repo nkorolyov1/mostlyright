@@ -1,0 +1,176 @@
+# What changed in the guide, the newest first: its method and its pages.
+#
+# The page "Method" lists these changes under Versions, beside the versions in
+# use, which the program reads from the logs.  Each change has a day (UTC), the
+# part it changes (method or pages), the new version for the method, and one
+# paragraph.  tests/mostlyright/test_site.py checks that the newest change of
+# the method names the version that the program uses.
+
+[[change]]
+date = 2026-12-24
+part = "pages"
+text = """The program of the guide has the guide's name now: its package, its command and its \
+tasks are called mostlyright. Until now they had the project's working name, knownanswer. The \
+logs made before keep that name in their file names and in the names of their tasks, because \
+a log is a record of a run and is not rewritten. They are read as before. The questions, the \
+method and the results do not change."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
+text = """The page About now says why the guide exists, what comes next and what the pages \
+keep of a reader's data: nothing. Each subject page names the US college courses that its \
+topics usually belong to, and the page How to use it has a text for a syllabus. Every page \
+tells search engines and link previews what it is about, and a list of the pages and a \
+description of the published data are written for them. A long list of logs that were not \
+used is shown behind a click."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
+text = """The page Method now says what the guide is built on: Inspect, an open-source \
+program for evaluating AI models."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
+text = """The names of the models that are asked through the command-line program of their \
+maker now end in "(command line)", and the pages describe that program instead of naming it. \
+The table of models lists such a model under the name by which the program is asked for it. \
+The notes below were reworded in the same way. How these models are asked has not changed, \
+and neither have their answers or the logs."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
+text = """The tables can show a model at more than one effort side by side. The effort is the \
+setting that says how much a model may reason before it answers. From this day the guide asks \
+a model at the highest effort that its maker or its host offers, where there is such a \
+setting. The runs made before stay in the tables: each run has a row of its own under its \
+effort, and an unfinished run that gets no more answers is marked as stopped. The rules treat \
+each run as a model of its own, and the guide does not test whether the efforts of a model \
+differ. A correction: the note below called High the default of Claude Fable 5.2. It is \
+the default in its maker's programming interface, but the command-line program through \
+which the guide asks the model starts it at Medium. The note now says so, and the tables \
+call that run by its effort, High."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
+text = """Claude Fable 5.2, by Anthropic, joins the guide. It is asked through the command-line \
+program of its maker, in the same way as Claude Opus 5.6 and Claude Sonnet 5.6. Its effort is High, the default of this \
+model in its maker's programming interface; the other two are asked at Medium, their default. \
+All three have been asked the harder questions as well."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
+text = """The guide has a second table, for harder questions: 600 questions in the same six \
+subjects, of the size of an exam question, 100 in each subject. A model is asked them once it \
+has answered every question of the first table, under the same rules, and the results of the \
+two tables are never added up. The main page shows a harder question of the day as well, and \
+the page of each subject says how the models did on its harder questions. The questions are \
+edition harder-2026-12. They were drawn from a number that nobody could know or choose \
+before: the output value of pulse 2077223 of the NIST Randomness Beacon, of 24 December 2026, \
+07:01 UTC. Fourteen of the 600 had also been asked while the set was being tried; no answer \
+of a trial is counted."""
+
+[[change]]
+date = 2026-12-22
+part = "pages"
+text = """On a phone, the charts of wrong answers have room for their scale, and the pages are no \
+longer wider than the window."""
+
+[[change]]
+date = 2026-12-22
+part = "pages"
+text = """The picture test joins the guide. It asks 120 questions about number lines twice, \
+once with a picture and once in words, and counts how often a model is wrong when it has to \
+read the picture. The main page shows the results and a picture of the day, and a page of its \
+own has all the pictures for practice. Three models have taken it so far, all through the \
+command-line program of their maker: Claude Opus 5.6, Claude Sonnet 5.6 and Claude Haiku 5.5."""
+
+[[change]]
+date = 2026-12-22
+part = "pages"
+text = """Claude Sonnet 5.6, by Anthropic, joins the guide. It is asked through the command-line \
+program of its maker, in the same way as Claude Opus 5.6. The note above a practice question gives the number of models \
+in words."""
+
+[[change]]
+date = 2026-12-22
+part = "pages"
+text = """Claude Opus 5.6, by Anthropic, joins the guide. It is asked through \
+the command-line program of its maker, and not through the programming interface: a new session \
+for every question, with no tools. The program adds two short texts of its own to each \
+question, so its name carries the way it was asked, and the table of models and the method say \
+what that means."""
+
+[[change]]
+date = 2026-12-21
+part = "pages"
+text = """The guide has an address of its own, https://mostlyright.org/, and citations \
+carry it. The old address forwards to it page by page, so earlier links keep working. \
+Search engines may now list the guide."""
+
+[[change]]
+date = 2026-12-21
+part = "pages"
+text = """Every subject that the models have begun has practice questions: every question \
+answered so far, one at a time, with the right answer and the final answer of each model. A \
+box under each question, and under the question of the day, checks your answer in the \
+browser, by the same rules as the checker of the guide; nothing you type leaves the page. \
+The page on how to use the guide says how the results can help with a question of your own."""
+
+[[change]]
+date = 2026-12-21
+part = "pages"
+text = """A model alone in finishing a subject is no longer called its leading group in the \
+table of the subject and in report.md, as already in the table at the top: the leading group \
+is given once at least two models have answered every question of the subject. The plots of \
+wrong answers are scaled to the runs they show, so a run that has only begun no longer \
+stretches them. The advice to students says where to find their subject."""
+
+[[change]]
+date = 2026-12-21
+part = "pages"
+text = """Every subject has a page of its own: how each model did in it, its warnings, and its \
+latest questions of the day. The top of the main page lists the subjects, each with how far \
+the models have got in it, and leads to their pages."""
+
+[[change]]
+date = 2026-12-21
+part = "pages"
+text = """The top of the main page says that the questions are of university mathematics, how \
+many of the answers are in so far, and what an answer of UNKNOWN counts as."""
+
+[[change]]
+date = 2026-12-21
+part = "pages"
+text = """A sign for the guide, a percent sign whose slash is a tick, at the top of every page \
+and as the icon of the browser tab. The page of a question shows the way to it through its \
+subject and its topic, each with a list of its own past questions; beside the question stand \
+its facts, the questions of the day before and after it, and its citation."""
+
+[[change]]
+date = 2026-12-21
+part = "pages"
+text = """Every question of the day keeps a page of its own, at an address that does not \
+change, and the past questions are listed in an archive. Pages on how to use the guide, its \
+method, its data and how to cite it, with a citation on the main page and on the page of \
+every question."""
+
+[[change]]
+date = 2026-12-21
+part = "pages"
+text = """A question of the day, chosen from the questions that a model answered wrongly, \
+with every model's reply to it; a list of what is new, day by day; and the same list as a \
+feed."""
+
+[[change]]
+date = 2026-12-21
+part = "method"
+version = "0.2"
+text = """The parts of text of a reply are joined as they are. Method 0.1 put a line break \
+between them, and on the first day of real runs this cut an answer line in two, so that a \
+correct answer was read as unreadable. No run of method 0.1 is used."""

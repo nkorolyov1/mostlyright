@@ -13,18 +13,18 @@ explains the file of models and what a session does.
 
 | Path | What it is |
 |---|---|
-| `/opt/knownanswer/venv` | the program and the packages it needs |
-| `/opt/knownanswer/publish.sh` | copies the page to the folder of the web server |
-| `/etc/knownanswer/models.toml` | which models are asked, and their limits |
-| `/etc/knownanswer/keys.env` | the keys; only root can read this file |
-| `/etc/knownanswer/site.env` | the folder that the web server shows |
-| `/var/lib/knownanswer/logs` | the logs. They are the only memory of a run: keep a copy. |
-| `/var/lib/knownanswer/state` | the count of today's requests and `status.json` |
-| `/var/lib/knownanswer/site` | the page, before it is copied |
-| `/etc/systemd/system/knownanswer-*` | two services and two timers |
+| `/opt/mostlyright/venv` | the program and the packages it needs |
+| `/opt/mostlyright/publish.sh` | copies the page to the folder of the web server |
+| `/etc/mostlyright/models.toml` | which models are asked, and their limits |
+| `/etc/mostlyright/keys.env` | the keys; only root can read this file |
+| `/etc/mostlyright/site.env` | the folder that the web server shows |
+| `/var/lib/mostlyright/logs` | the logs. They are the only memory of a run: keep a copy. |
+| `/var/lib/mostlyright/state` | the count of today's requests and `status.json` |
+| `/var/lib/mostlyright/site` | the page, before it is copied |
+| `/etc/systemd/system/mostlyright-*` | two services and two timers |
 
 The command runs as a user that exists only while it runs and can write only
-below `/var/lib/knownanswer`. It gets the keys from systemd and cannot read
+below `/var/lib/mostlyright`. It gets the keys from systemd and cannot read
 the file that holds them.
 
 ## Install or update
@@ -36,33 +36,33 @@ On the computer that has the repository:
 
 ```bash
 sh deploy/make-bundle.sh
-rsync -a dist/knownanswer-server/ root@SERVER:/root/knownanswer-server/
+rsync -a dist/mostlyright-server/ root@SERVER:/root/mostlyright-server/
 ```
 
 On the server, as root:
 
 ```bash
-sh /root/knownanswer-server/install.sh
+sh /root/mostlyright-server/install.sh
 ```
 
 The script installs the exact versions of `uv.lock` and checks every
 downloaded file against the hash recorded there. It can be run again after a
-change: it replaces the program and the units, and keeps `/etc/knownanswer`
-and `/var/lib/knownanswer` as they are.
+change: it replaces the program and the units, and keeps `/etc/mostlyright`
+and `/var/lib/mostlyright` as they are.
 
 ## The page and the web server
 
 Choose the folder that the web server shows, prepare it once, and name it in
-`/etc/knownanswer/site.env`:
+`/etc/mostlyright/site.env`:
 
 ```bash
-mkdir -p /srv/knownanswer/site && touch /srv/knownanswer/site/.knownanswer-site
-echo 'PUBLISH_TO=/srv/knownanswer/site' > /etc/knownanswer/site.env
+mkdir -p /srv/mostlyright/site && touch /srv/mostlyright/site/.mostlyright-site
+echo 'PUBLISH_TO=/srv/mostlyright/site' > /etc/mostlyright/site.env
 ```
 
 After each session the page is copied there. The copy removes from that
 folder whatever the page does not hold, which is why it refuses a folder
-without the file `.knownanswer-site`.
+without the file `.mostlyright-site`.
 
 [Caddyfile.example](Caddyfile.example) is a site block for Caddy, with a
 password in front of the page. Keep the password until you have decided to
@@ -181,11 +181,11 @@ What follows from it:
 ## Keys
 
 A key is created in your own account at the provider, by you. Write it into
-`/etc/knownanswer/keys.env`, one line for each key, and nowhere else:
+`/etc/mostlyright/keys.env`, one line for each key, and nowhere else:
 
 ```bash
-nano /etc/knownanswer/keys.env        # GOOGLE_API_KEY=... and so on
-chmod 600 /etc/knownanswer/keys.env
+nano /etc/mostlyright/keys.env        # GOOGLE_API_KEY=... and so on
+chmod 600 /etc/mostlyright/keys.env
 ```
 
 A model whose key is missing is left alone; its line in the journal says
@@ -195,18 +195,18 @@ without billing: with billing switched on, the same models are charged.
 ## First start
 
 ```bash
-knownanswer_dry() ( set -a; . /etc/knownanswer/keys.env; set +a
-    /opt/knownanswer/venv/bin/knownanswer run --models /etc/knownanswer/models.toml \
-    --logs /var/lib/knownanswer/logs --state /var/lib/knownanswer/state --dry-run )
-knownanswer_dry                              # what a session would do; calls nothing
-systemctl start knownanswer-run              # one session now
-systemctl enable --now knownanswer-run.timer # five sessions a day, from 10:20 UTC
-systemctl enable --now knownanswer-page.timer # a new question of the day at 00:05 UTC
+mostlyright_dry() ( set -a; . /etc/mostlyright/keys.env; set +a
+    /opt/mostlyright/venv/bin/mostlyright run --models /etc/mostlyright/models.toml \
+    --logs /var/lib/mostlyright/logs --state /var/lib/mostlyright/state --dry-run )
+mostlyright_dry                              # what a session would do; calls nothing
+systemctl start mostlyright-run              # one session now
+systemctl enable --now mostlyright-run.timer # five sessions a day, from 10:20 UTC
+systemctl enable --now mostlyright-page.timer # a new question of the day at 00:05 UTC
 ```
 
 The dry run reads the keys the way the service does; the parentheses keep
 them out of your shell. Before any model has a scored answer, the page says
-so. To try the program first, `knownanswer simulate` makes a page from
+so. To try the program first, `mostlyright simulate` makes a page from
 simulated models on your own computer; it says on every figure that its data
 is simulated. Such a page is for checking the program, not for publishing.
 
@@ -215,10 +215,10 @@ with the new program, without asking any model, start the service that
 writes it for a new day; it waits for nothing and copies the page:
 
 ```bash
-systemctl start knownanswer-page             # skipped while a session runs
+systemctl start mostlyright-page             # skipped while a session runs
 ```
 
-Its options are those of `knownanswer-run.service`, with `--page-only`:
+Its options are those of `mostlyright-run.service`, with `--page-only`:
 when you change the options of one, change the other.
 
 ## The question of the day and what is new
@@ -227,16 +227,16 @@ Below the table, the page shows a question of the day: one of the questions
 that at least one model answered wrongly, with every model's final answer,
 its verdict and its whole reply behind a click. The questions take turns, and
 the choice depends on the logs and the day (in UTC) alone: the page written
-again on the same day shows the same question. `knownanswer-page.timer`
+again on the same day shows the same question. `mostlyright-page.timer`
 writes the page again at 00:05 UTC, asking no model, so that the question
 changes when the day begins; while a session runs, it does nothing, and the
 session writes the page when it ends. `--today YYYY-MM-DD` shows the page of
 another day, for example to look at tomorrow's question.
 
 Where a reply went wrong can be explained in a note: the files in
-`src/knownanswer/notes` hold them, each tied to one reply by the digest of its
+`src/mostlyright/notes` hold them, each tied to one reply by the digest of its
 text, so a note is never shown with another reply. Every number in a note is
-computed again by `tests/knownanswer/test_notes.py`.
+computed again by `tests/mostlyright/test_notes.py`.
 
 Below the question, the page lists what is new: the answers of each day, the
 subjects that a model has finished, and the warnings that were given or
@@ -257,10 +257,10 @@ around the main page, each in a folder of its own:
 | `questions/EDITION/SUBJECT/` and `questions/EDITION/SUBJECT/TYPE/` | the past questions of one subject, and of one of its topics |
 | `questions/EDITION/SUBJECT/TYPE/NUMBER/` | one question: its page keeps the address made of the question's identifier, so a link on a worksheet stays good; beside it, its facts, the questions of the days before and after it, and its citation |
 | `use/` | how students and teachers can use the guide |
-| `method/` | the method, the rule of the question of the day, the versions in use and what changed (`src/knownanswer/changes.toml`) |
+| `method/` | the method, the rule of the question of the day, the versions in use and what changed (`src/mostlyright/changes.toml`) |
 | `data/` | the published files, the runs with their logs, and the licence |
 | `cite/` | how to cite the guide, one question, or the data |
-| `about/` | why the guide exists, who makes it, what comes next (`src/knownanswer/plan.toml`), its independence, and what the pages keep of a reader's data |
+| `about/` | why the guide exists, who makes it, what comes next (`src/mostlyright/plan.toml`), its independence, and what the pages keep of a reader's data |
 
 Beside the main page come two image files of the sign of the guide,
 `favicon.ico` and `apple-touch-icon.png`, for the programs that look for an
@@ -274,12 +274,12 @@ the pages, and `robots.txt`, which names that list (only when the address is
 the top of a site). Without it, `--pages` writes the same pages with citations
 that name no address. A question's page is never removed: when it is no longer among the
 questions of the day, it stays as it was last written. When the method or the
-pages change, add the change to `src/knownanswer/changes.toml`, the newest
+pages change, add the change to `src/mostlyright/changes.toml`, the newest
 first; a test checks that the newest change of the method names the version
 in use.
 
 Once the repository is public, two options are added to the command lines in
-both `deploy/knownanswer-run.service` and `deploy/knownanswer-page.service`,
+both `deploy/mostlyright-run.service` and `deploy/mostlyright-page.service`,
 which `sh install.sh` then installs: `--code-link` with the address of the repository,
 and `--report-link` with the address of its form for mistakes,
 `https://github.com/OWNER/REPO/issues/new?template=mistake.yml`. Then the
@@ -299,29 +299,29 @@ To rehearse a run before a key exists, put a model whose identifier begins
 with `mockllm/` into a file of models of its own and give the command
 folders of its own for `--logs`, `--state` and `--site`. Such a model calls
 nothing and declines every question, so limits and spending limits can be
-tried with it. Keep it out of `/etc/knownanswer/models.toml`: a page that
+tried with it. Keep it out of `/etc/mostlyright/models.toml`: a page that
 holds a simulated model is marked as simulated data.
 
 ## Looking at what happened
 
 ```bash
-journalctl -u knownanswer-run -n 40          # one line for each model, each session
-cat /var/lib/knownanswer/state/status.json   # the same, with the reason when a model waits
-systemctl list-timers 'knownanswer-*'        # when the next session and the next page start
+journalctl -u mostlyright-run -n 40          # one line for each model, each session
+cat /var/lib/mostlyright/state/status.json   # the same, with the reason when a model waits
+systemctl list-timers 'mostlyright-*'        # when the next session and the next page start
 ```
 
 A session can last an hour or more, because requests are spaced out;
-`systemctl start knownanswer-run` returns when it has ended. To see it work,
-use `journalctl -fu knownanswer-run` in a second window.
+`systemctl start mostlyright-run` returns when it has ended. To see it work,
+use `journalctl -fu mostlyright-run` in a second window.
 
 ## Connecting a model that costs money
 
-1. Add a block to `/etc/knownanswer/models.toml` (an example is at the end of
+1. Add a block to `/etc/mostlyright/models.toml` (an example is at the end of
    that file): the identifier, `cost = "paid"`, the prices of the provider in
    US dollars for a million tokens, and `budget_usd`, the most that the run
    may spend on this model.
-2. Write its key into `/etc/knownanswer/keys.env`.
-3. Run the dry run above, then `systemctl start knownanswer-run`.
+2. Write its key into `/etc/mostlyright/keys.env`.
+3. Run the dry run above, then `systemctl start mostlyright-run`.
 
 The run adds up the cost of every reply and starts no question that could
 pass `budget_usd`. When the limit is reached, the model is marked "stopped"
@@ -330,7 +330,7 @@ wrote down: the invoice of the provider is what counts, so set a spending
 limit in your account at the provider as well.
 
 A provider other than Google, Groq, OpenAI and Anthropic needs its own
-package in `/opt/knownanswer/venv`; Inspect names it when the model is first
+package in `/opt/mostlyright/venv`; Inspect names it when the model is first
 started.
 
 ## Adding a run made on another computer
@@ -342,19 +342,19 @@ not this server: its sign-in stays where it is, and only the logs travel.
 1. Hold the sessions on that computer, with a file of models of its own, until
    every question has an answer. Start the command outside any repository: a
    log names the repository in which it was made.
-2. Add the same block to `/etc/knownanswer/models.toml`, with the same
+2. Add the same block to `/etc/mostlyright/models.toml`, with the same
    `[model.generate]` and `[model.args]`, and with `enabled = false`: this
    server never asks the model, and the page lists it because it has answers.
 3. While no session is under way, copy the `.eval` files into
-   `/var/lib/knownanswer/logs`, with the owner and the mode of the files there.
-4. `systemctl start knownanswer-page` writes the page with them.
+   `/var/lib/mostlyright/logs`, with the owner and the mode of the files there.
+4. `systemctl start mostlyright-page` writes the page with them.
 
 ## The harder questions
 
 The guide can have a second table, with harder questions. Name their edition
 in the file of models, before the first table. `harder-2026-12` ships with the
 program. For another one, make it ("Harder questions" in the README of the
-project), copy the file to `/etc/knownanswer` and give its path instead:
+project), copy the file to `/etc/mostlyright` and give its path instead:
 
 ```toml
 harder_edition = "harder-2026-12"
@@ -380,7 +380,7 @@ questions of the test in the sessions after its run is finished: 600 more
 questions with the pilot edition, inside the same daily limits and spending
 limits. The page shows the results in a section of its own once they are
 in. The dry run of
-the first start (`knownanswer_dry`) says, for each model, how far its test
+the first start (`mostlyright_dry`) says, for each model, how far its test
 is and what the next session would ask.
 
 ## The picture test
@@ -406,15 +406,15 @@ project). The folder copied to the server holds an example,
 `question-file.toml`. As root:
 
 ```bash
-/opt/knownanswer/venv/bin/knownanswer import-edition my-questions.toml \
-    --out /etc/knownanswer/my-questions.jsonl
-chmod 644 /etc/knownanswer/my-questions.jsonl
-/opt/knownanswer/venv/bin/knownanswer verify-edition /etc/knownanswer/my-questions.jsonl
+/opt/mostlyright/venv/bin/mostlyright import-edition my-questions.toml \
+    --out /etc/mostlyright/my-questions.jsonl
+chmod 644 /etc/mostlyright/my-questions.jsonl
+/opt/mostlyright/venv/bin/mostlyright verify-edition /etc/mostlyright/my-questions.jsonl
 ```
 
-The edition must lie in `/etc/knownanswer`: a session cannot read `/root` or
+The edition must lie in `/etc/mostlyright`: a session cannot read `/root` or
 `/home`. To measure the models on it, change `edition = "pilot"` in
-`/etc/knownanswer/models.toml` to `edition = "/etc/knownanswer/my-questions.jsonl"`,
+`/etc/mostlyright/models.toml` to `edition = "/etc/mostlyright/my-questions.jsonl"`,
 run the dry run and start a session. The page then shows the runs of that
 edition only, marked as coming from a question file; the logs of the pilot
 stay in their folder, and `edition = "pilot"` brings its page back. Every
@@ -426,20 +426,20 @@ others can open.
 
 A question that has a scored answer is never asked again. To measure a model
 afresh, for example a month later, move its logs out of
-`/var/lib/knownanswer/logs` into a folder of their own and start a session.
+`/var/lib/mostlyright/logs` into a folder of their own and start a session.
 Do not delete them: they are the evidence for the page that was shown before.
 
 ## Stopping and removing
 
 ```bash
-systemctl disable --now knownanswer-run.timer    # no more sessions
-systemctl disable --now knownanswer-page.timer   # no more pages for a new day
-systemctl stop knownanswer-run                   # end a session that is under way
+systemctl disable --now mostlyright-run.timer    # no more sessions
+systemctl disable --now mostlyright-page.timer   # no more pages for a new day
+systemctl stop mostlyright-run                   # end a session that is under way
 ```
 
 A session that is stopped loses nothing: the answers that were scored are in
 its log, and the next session asks only the rest.
 
 To remove everything: delete the four units in `/etc/systemd/system`, run
-`systemctl daemon-reload`, and delete `/opt/knownanswer`, `/etc/knownanswer`
-and, after copying the logs, `/var/lib/private/knownanswer`.
+`systemctl daemon-reload`, and delete `/opt/mostlyright`, `/etc/mostlyright`
+and, after copying the logs, `/var/lib/private/mostlyright`.

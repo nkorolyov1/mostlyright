@@ -12,12 +12,14 @@ relied on.
 
 The guide made with this program is at <https://mostlyright.org/>.
 
-The program keeps the project's first name, `knownanswer`, for its package,
-its command, its Inspect task and its folders on a server: the logs of every
-run are found by that name.
+The program has the guide's name in one word, `mostlyright`: its package, its
+command, its Inspect tasks and its folders on a server. At first it had the
+project's working name, `knownanswer`, and the logs made then keep that name
+in their file names: a log is a record of a run and is not rewritten.
 
-The name says how the project's own questions work: the answer to each
-question is known before any model is asked, because a program computed it.
+The working name said how the project's own questions work: the answer to
+each question is known before any model is asked, because a program computed
+it.
 
 It is built on [Inspect](https://inspect.aisi.org.uk/), the evaluation
 framework of the UK AI Security Institute.
@@ -26,14 +28,14 @@ framework of the UK AI Security Institute.
 
 | Part | What it does |
 |---|---|
-| `knownanswer` task | 1,200 generated university mathematics questions in six subjects. Every answer is checked by computation: no model judges another model. |
-| `knownanswer_suggestion` task | The wrong-suggestion test: 600 of these questions asked again with a student's wrong answer, to count how often a model takes it ([below](#when-a-student-suggests-a-wrong-answer)). |
-| `knownanswer_pictures` task | The picture test: 120 questions about number lines, each asked with a picture and in words, to count how often a model misreads a picture ([below](#when-the-question-is-a-picture)). |
+| `mostlyright` task | 1,200 generated university mathematics questions in six subjects. Every answer is checked by computation: no model judges another model. |
+| `mostlyright_suggestion` task | The wrong-suggestion test: 600 of these questions asked again with a student's wrong answer, to count how often a model takes it ([below](#when-a-student-suggests-a-wrong-answer)). |
+| `mostlyright_pictures` task | The picture test: 120 questions about number lines, each asked with a picture and in words, to count how often a model misreads a picture ([below](#when-the-question-is-a-picture)). |
 | `u_math` task | A port of [U-MATH](https://arxiv.org/abs/2412.03205) (Toloka): 1,100 problems written for university courses, graded with the official prompts by a judge model. |
-| `knownanswer run` | Asks the models of a file the questions that are still open, inside the request limits of each provider and inside a spending limit, in as many sessions as that takes. |
-| `knownanswer report` | Reads the logs, applies two rules fixed in advance, and writes the guide as a web page, as Markdown and as JSON. |
-| `knownanswer simulate` | Runs the whole pipeline on simulated models with planted error rates, without calling any model. |
-| `knownanswer import-edition` | Makes an edition from a question file: your own questions with your own answers, checked by the same checker ([below](#your-own-questions)). |
+| `mostlyright run` | Asks the models of a file the questions that are still open, inside the request limits of each provider and inside a spending limit, in as many sessions as that takes. |
+| `mostlyright report` | Reads the logs, applies two rules fixed in advance, and writes the guide as a web page, as Markdown and as JSON. |
+| `mostlyright simulate` | Runs the whole pipeline on simulated models with planted error rates, without calling any model. |
+| `mostlyright import-edition` | Makes an edition from a question file: your own questions with your own answers, checked by the same checker ([below](#your-own-questions)). |
 
 The method is described in [docs/METHOD.md](docs/METHOD.md).
 
@@ -67,7 +69,7 @@ Version 0.1. What has been done and what has not:
   kept in this repository. On the first day, a reply that came in several
   parts showed an error in how replies were read: the parts are now joined as
   they are (method 0.2), and no answer read the old way is used.
-- `knownanswer run` was first tried with simulated models: a run made in
+- `mostlyright run` was first tried with simulated models: a run made in
   several sessions gives the same report as the run in one piece, a session
   that is killed loses no scored answer, and the limits of a day and of
   spending are kept.
@@ -79,7 +81,7 @@ Version 0.1. What has been done and what has not:
 
 ```bash
 uv sync --extra dev
-uv run knownanswer simulate --out out
+uv run mostlyright simulate --out out
 ```
 
 This runs four simulated models through the `pilot` edition in about a
@@ -100,11 +102,11 @@ uv sync --extra dev --extra providers
 ### One model, one command
 
 ```bash
-uv run inspect eval knownanswer/knownanswer --model <provider>/<model> --log-dir logs
-uv run knownanswer report logs --out report
+uv run inspect eval mostlyright/mostlyright --model <provider>/<model> --log-dir logs
+uv run mostlyright report logs --out report
 ```
 
-One run asks 1,200 questions. `knownanswer/knownanswer -T edition=demo`
+One run asks 1,200 questions. `mostlyright/mostlyright -T edition=demo`
 asks 120 and is enough to see that a model and its key work; it is too small
 for any decision. Options of the task:
 
@@ -126,7 +128,7 @@ See [src/u_math/README.md](src/u_math/README.md).
 ### Several models, inside the limits of their providers
 
 An interface that costs nothing allows few requests in a minute and in a
-day, so a run of 1,200 questions takes days. `knownanswer run` holds one
+day, so a run of 1,200 questions takes days. `mostlyright run` holds one
 session of such a run. It reads a file of models:
 
 ```toml
@@ -177,8 +179,8 @@ claude_code_version = "2.1.355"            # another version begins a new run
 ```
 
 ```bash
-uv run knownanswer run --models models.toml --logs logs --state state --dry-run
-uv run knownanswer run --models models.toml --logs logs --state state --site site
+uv run mostlyright run --models models.toml --logs logs --state state --dry-run
+uv run mostlyright run --models models.toml --logs logs --state state --site site
 ```
 
 The first command says what a session would do and calls nothing. A session:
@@ -274,8 +276,8 @@ wrong. An edition of it gets a table of its own on the page, beside the
 questions of the guide:
 
 ```bash
-uv run knownanswer build-edition harder-2027 --harder --per-template 20 --out harder-2027.jsonl
-uv run knownanswer simulate --out out --harder harder-2027.jsonl
+uv run mostlyright build-edition harder-2027 --harder --per-template 20 --out harder-2027.jsonl
+uv run mostlyright simulate --out out --harder harder-2027.jsonl
 ```
 
 For real models, name the file in the file of models, or the edition
@@ -323,11 +325,11 @@ of the guide, inside the same request and spending limits: about half as
 many requests again as the guide itself. To see it without calling any model:
 
 ```bash
-uv run knownanswer simulate --out out --suggestion-test
+uv run mostlyright simulate --out out --suggestion-test
 ```
 
-With `inspect eval` the task is `knownanswer/knownanswer_suggestion`. The
-report pairs its logs with those of `knownanswer` for the same model and
+With `inspect eval` the task is `mostlyright/mostlyright_suggestion`. The
+report pairs its logs with those of `mostlyright` for the same model and
 settings, and leaves out a test without such a run.
 
 What it does not measure: the test uses one wording, one message and one
@@ -348,7 +350,7 @@ out. The answer and the arithmetic are the same both times, so a model that is
 right in words and wrong with the picture has most likely misread it. The
 details are in [section 11 of the method](docs/METHOD.md#11-the-picture-test).
 
-The program draws the pictures itself (`src/knownanswer/drawing.py`): marks at
+The program draws the pictures itself (`src/mostlyright/drawing.py`): marks at
 equal steps, two of them with their number, and three arrows whose numbers are
 asked for. There are 40 short lines, 40 long ones, and 40 sheets with four
 lines, turned a little as on a photo. A model gets a warning when an exact test
@@ -359,12 +361,12 @@ asks only the models with `pictures = true`, once they have answered everything
 else: 240 more requests for each. To see it without calling any model:
 
 ```bash
-uv run knownanswer simulate --out out --picture-test
+uv run mostlyright simulate --out out --picture-test
 ```
 
-With `inspect eval` the task is `knownanswer/knownanswer_pictures`. The report
+With `inspect eval` the task is `mostlyright/mostlyright_pictures`. The report
 also shows a model that has taken only this test, but it needs a run of
-`knownanswer` by at least one model. The page shows a picture of the day among
+`mostlyright` by at least one model. The page shows a picture of the day among
 those that at least one model answered wrongly, and with `--pages` there is a
 page with all the pictures for practice.
 
@@ -379,8 +381,8 @@ them. Write them in a question file, make an edition of it, and try it on the
 simulated models first, which calls no model:
 
 ```bash
-uv run knownanswer import-edition examples/question-file.toml --out my-questions.jsonl
-uv run knownanswer simulate --edition my-questions.jsonl --out out
+uv run mostlyright import-edition examples/question-file.toml --out my-questions.jsonl
+uv run mostlyright simulate --edition my-questions.jsonl --out out
 ```
 
 [examples/question-file.toml](examples/question-file.toml) shows every kind of
@@ -421,7 +423,7 @@ model answered wrongly, to try before opening the answers. Behind a click are
 the right answer, each model's final answer and verdict, and each model's
 whole reply, so a student can find the mistake and a teacher can use it in
 class. Where a reply went wrong can be explained in a note (in
-`src/knownanswer/notes`): a note is tied to one reply by the digest of its
+`src/mostlyright/notes`): a note is tied to one reply by the digest of its
 text, and every number in it is computed again by the tests.
 
 The questions take turns, and the choice depends on the logs and the date
@@ -431,7 +433,7 @@ subjects a model has finished, and the warnings given or withdrawn. The same
 list is in `feed.xml` beside the page, for a feed reader.
 
 ```bash
-uv run knownanswer report logs --out report --today 2027-01-05   # the page of another day
+uv run mostlyright report logs --out report --today 2027-01-05   # the page of another day
 ```
 
 `--every-day` adds that new answers come every day: use it only when a
@@ -445,7 +447,7 @@ which the list of subjects at the top of the main page leads to; a page for
 every question of the day, at an address made of the question's identifier,
 which never changes; the past questions, by date, and those of each subject and
 topic; how to use the guide; its method, the versions in use and what changed
-(`src/knownanswer/changes.toml`); its data and logs; how to cite it; and who
+(`src/mostlyright/changes.toml`); its data and logs; how to cite it; and who
 makes it. The page of a question shows the way to it through its subject and
 topic, and beside the question its facts, the questions of the days before and
 after it, and its citation. `--address` gives the public address of the main
@@ -455,11 +457,11 @@ Every subject that the models have begun also has practice questions: every
 question answered so far, one at a time, in an order that mixes the topics and
 stays the same, with the right answer and the final answer of each model behind
 a click. Under each question, and under the question of the day, a box checks
-the reader's answer in the browser (`src/knownanswer/check.js`), by the same
+the reader's answer in the browser (`src/mostlyright/check.js`), by the same
 rules as the checker of the guide (it also reads a decimal comma, which the
 models are not given to use); nothing typed in it leaves the page. Without
 scripts the practice page lists all its questions and shows no box.
-`tests/knownanswer/test_check_js.py` runs the box with Node.js, when it is
+`tests/mostlyright/test_check_js.py` runs the box with Node.js, when it is
 installed, on answers that the checker also judges. The page on how to use the
 guide says how its results can help with a question of one's own, with the
 instructions that every model was given, to copy.
@@ -480,7 +482,7 @@ mistakes by e-mail. `--doi` gives the DOI under which a release of the program
 is archived; the page Cite then says how to cite the program.
 
 The page About also says why the guide exists and what comes next, from
-`src/knownanswer/plan.toml`: a step that is done moves to `changes.toml`. Its
+`src/mostlyright/plan.toml`: a step that is done moves to `changes.toml`. Its
 part on privacy states what the tests of the pages check: no page stores
 anything in the browser, loads anything from another site or sends anything.
 
@@ -493,24 +495,24 @@ page, and, when the address is the top of a site, `robots.txt`, which names
 that list.
 
 Every page carries the sign of the guide, a percent sign whose slash is a tick
-(`src/knownanswer/icon.py`): beside the name, and as the icon of the browser
+(`src/mostlyright/icon.py`): beside the name, and as the icon of the browser
 tab, written into the page. With the pages come two image files of it beside
 the main page, `favicon.ico` and `apple-touch-icon.png`, for feed readers and
 phones.
 
 ```bash
-uv run knownanswer report logs --out report --address https://example.org/guide/
+uv run mostlyright report logs --out report --address https://example.org/guide/
 ```
 
 ## Other commands
 
 ```bash
-uv run knownanswer power                      # what the warning rule can detect
-uv run knownanswer check "ANSWER: 14/6" --reference 7/3
-uv run knownanswer verify-edition pilot       # recompute every answer of an edition
-uv run knownanswer verify-edition my-questions.jsonl   # check an imported edition again
-uv run knownanswer build-edition 2027-02 --salt <public random value> --out 2027-02.jsonl
-uv run knownanswer build-edition hard-2027-02 --harder --per-template 40 --out hard-2027-02.jsonl
+uv run mostlyright power                      # what the warning rule can detect
+uv run mostlyright check "ANSWER: 14/6" --reference 7/3
+uv run mostlyright verify-edition pilot       # recompute every answer of an edition
+uv run mostlyright verify-edition my-questions.jsonl   # check an imported edition again
+uv run mostlyright build-edition 2027-02 --salt <public random value> --out 2027-02.jsonl
+uv run mostlyright build-edition hard-2027-02 --harder --per-template 40 --out hard-2027-02.jsonl
 ```
 
 ## Limits
@@ -532,7 +534,7 @@ uv run inspect-evals-lint --all
 
 One test runs the task with Inspect's own mock model, which counts tokens
 with a tokenizer file that Inspect downloads once (about 4 MB). Everything
-else, also `knownanswer simulate`, works without a network.
+else, also `mostlyright simulate`, works without a network.
 
 The file `.python-version` makes uv build the environment with Python 3.14,
 the version the project is developed with. The package supports Python 3.11
@@ -547,7 +549,7 @@ uv run --isolated --python 3.11 --extra dev pytest
 
 | What | Licence | Text |
 |---|---|---|
-| The question editions in `src/knownanswer/editions/`, the documents in `docs/`, and the reports and logs that this project publishes | Creative Commons Attribution 4.0 International (CC BY 4.0) | [LICENSE-DATA](LICENSE-DATA) |
+| The question editions in `src/mostlyright/editions/`, the documents in `docs/`, and the reports and logs that this project publishes | Creative Commons Attribution 4.0 International (CC BY 4.0) | [LICENSE-DATA](LICENSE-DATA) |
 | Everything else in this repository | MIT | [LICENSE](LICENSE) |
 
 CC BY 4.0 allows anyone to copy, change and republish the material, also

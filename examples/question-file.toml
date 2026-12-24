@@ -1,7 +1,7 @@
 # A question file: your own questions, with your own answers.
 #
 # Make an edition of it with:
-#   knownanswer import-edition examples/question-file.toml --out my-questions.jsonl
+#   mostlyright import-edition examples/question-file.toml --out my-questions.jsonl
 #
 # The command names every problem it finds, and shows each answer as the
 # answer reader read it: check that it was read as you meant it.
