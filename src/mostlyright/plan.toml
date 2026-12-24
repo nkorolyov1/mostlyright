@@ -9,11 +9,6 @@
 # date.  Without a step, the page leaves the part out.
 
 [[step]]
-when = "January 2027"
-text = """Questions with a graph. Each one is asked twice, as a picture and in
-words, to show how much a model loses when it has to read a graph."""
-
-[[step]]
 when = "February 2027"
 text = """A second edition of the questions: the same types of question,
 drawn again with new numbers, so that the answers of the first edition are of

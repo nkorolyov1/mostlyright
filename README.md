@@ -63,10 +63,11 @@ Version 0.1. What has been done and what has not:
 - The picture test has been tried in the same way, with planted shares of
   misread pictures, and on 22 December 2026 with three Claude models through
   Claude Code. Every picture is counted again in its pixels before it is used.
-- The graph test has been tried with simulated models only, with planted shares
-  of misread graphs: the report recovers every planted count, and the warning
+- The graph test was first tried with simulated models, with planted shares of
+  misread graphs: the report recovers every planted count, and the warning
   appears only for the model that was made to misread often. Every picture is
-  read again from its pixels before it is used.
+  read again from its pixels before it is used. The guide has asked it of real
+  models since 24 December 2026.
 - The table of harder questions was first tried with simulated models, and
   with 60 trial questions put to real models. The trial is not part of the
   guide. The first edition of harder questions is `harder-2026-12`: 600

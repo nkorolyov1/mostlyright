@@ -9,6 +9,27 @@
 [[change]]
 date = 2026-12-24
 part = "pages"
+text = """The graph test joins the guide. It asks 120 questions about functions that are given \
+by their graph: a value, a slope, an integral or the number of solutions of an equation. Each \
+question is asked twice, once with the picture of the graph and once in words, and the guide \
+counts how often a model is wrong when it has to read the graph. It is asked of the same models \
+as the picture test, after all their other questions. Once a model has taken the test, the main \
+page shows the results and a graph of the day, and a page of its own has all the graphs for \
+practice. The page About had named these questions for January 2027."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
+text = """Three runs leave the list for now: Claude Sonnet 5.5, Claude Opus 5.5 and Claude Haiku \
+5.5, which were to be asked through Anthropic's paid interface. They were switched on on 21 \
+December 2026, but the account for that interface holds no credit, so none of them has answered \
+a question and no result is lost. They come back when they can be asked. The models that are \
+asked through the command-line program stay as they are. The picture test is now also asked of \
+three models that cost nothing to call: Gemma 4 31B, Gemma 4 26B A4B and Gemini 3.5 Flash-Lite."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
 text = """The method document, which is kept with the program, names two numbers of the \
 checker that it had left out. An answer that agrees with the right one wherever it has a value, \
 but has no value at some of the points at which the two are compared, is not counted as wrong \
