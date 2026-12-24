@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import date, timedelta
 from html import escape, unescape
@@ -26,17 +27,24 @@ from knownanswer.daily import (
     schedule,
 )
 from knownanswer.edition import load_edition
-from knownanswer.naming import TITLE
+from knownanswer.naming import DESCRIPTION, NAME, TITLE
 from knownanswer.page import (
     CHECK_SCRIPT,
+    MAIN,
     PAGES,
     PLAN_NOTE,
     REPORT_FIELD,
+    SKIP,
+    SKIPPED_SHOWN,
     Site,
+    addressed,
     citation,
+    document,
     menu,
     practice_item,
     question_address,
+    runs_section,
+    sitemap,
 )
 from knownanswer.report import collect, read_parts, utc_day
 from knownanswer.rules import METHOD_VERSION
@@ -45,8 +53,12 @@ from knownanswer.site import (
     BUILT_ON,
     INSPECT_LINK,
     LICENCE_LINK,
+    PRIVACY,
+    US_COURSES,
+    WHY,
     changes,
     neighbours,
+    plan,
     render_site,
 )
 from knownanswer.tasks import closing_instructions
@@ -54,6 +66,8 @@ from knownanswer.tasks import closing_instructions
 ROOT = Path(__file__).resolve().parents[2]
 ADDRESS = "https://example.org/guide/"
 FORM = "https://github.com/example/guide/issues/new?template=mistake.yml"
+CONTACT = "guide@example.org"
+DOI = "10.5281/zenodo.1234567"
 
 
 def test_the_changes_are_dated_and_name_the_method_in_use() -> None:
@@ -173,6 +187,12 @@ def site_logs(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return folder
 
 
+def _own_address(page: Path, out: Path) -> str:
+    """Return the public address of a page that was written under out."""
+    folder = page.parent.relative_to(out).as_posix()
+    return ADDRESS if folder == "." else f"{ADDRESS}{folder}/"
+
+
 def _write_site(logs: Path, out: Path, *extra: str) -> str:
     """Write the guide with its pages on the day after the run; return that day."""
     first = utc_day(read_parts(logs)[0][0].created)
@@ -196,9 +216,17 @@ def test_the_pages_link_to_each_other_and_to_nothing_missing(
     for page in sorted(out.rglob("*.html")):
         text = page.read_text(encoding="utf-8")
         assert icon.icon_links() in text and icon.logo() in text, page
+        # Besides its icons, a page has one link element: the one that names its own address.
+        own = f'<link rel="canonical" href="{_own_address(page, out)}">'
+        assert text.count(own) == 1, page
         for absent in ("<link", " src=", 'src="', "url(", "http://"):
-            assert absent not in text.replace(icon.icon_links(), ""), (page, absent)
+            assert absent not in text.replace(icon.icon_links(), "").replace(own, ""), (
+                page,
+                absent,
+            )
         assert '<nav class="menu" aria-label="Pages of the guide">' in text, page
+        # The first thing in a page is the link past the menu to its main part.
+        assert f'<body class="guide">{SKIP}' in text and text.count(MAIN) == 1, page
         for link in _links(page).links:
             parts = urlsplit(link)
             if parts.scheme:
@@ -441,7 +469,7 @@ def test_the_pages_are_written_only_when_asked_for(site_logs: Path, tmp_path: Pa
 def test_the_method_names_the_program_that_asks_the_questions(site_logs: Path) -> None:
     pages = render_site(collect(site_logs), None, site=Site(ADDRESS))
     method = pages["method/index.html"]
-    assert f"<main><p>{BUILT_ON}</p><h2>Method in brief</h2>" in method
+    assert f"{MAIN}<p>{BUILT_ON}</p><h2>Method in brief</h2>" in method
     assert f'<a href="{INSPECT_LINK}" rel="noreferrer">Inspect</a>' in BUILT_ON
     # The sentence credits the program and claims no tie with its makers.
     assert BUILT_ON.endswith("Neither organisation has any part in this guide.")
@@ -502,3 +530,302 @@ def test_a_question_leads_to_the_questions_of_the_days_around_it() -> None:
         questions={one: _question(one, "2026-12-22")},
     )
     assert neighbours(alone, alone.questions[one]) == (None, None)
+
+
+def test_the_changes_ahead_are_listed_for_the_page_about() -> None:
+    steps = plan()
+    assert steps
+    for step in steps:
+        assert step.when and step.text and "  " not in step.text
+        # A step tells readers what will be measured; it promises no result.
+        assert step.text.endswith(".")
+
+
+def test_every_page_says_what_it_is_about_and_where_it_lives(
+    site_logs: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "site"
+    _write_site(site_logs, out, "--address", ADDRESS)
+    pages = sorted(out.rglob("*.html"))
+    described = set()
+    for page in pages:
+        text = page.read_text(encoding="utf-8")
+        head = text[: text.index("<style>")]
+        found = re.findall(r'<meta name="description" content="([^"]*)">', head)
+        assert len(found) == 1 and len(found[0]) >= 50, page
+        assert "<" not in found[0] and "  " not in found[0], page
+        described.add(found[0])
+        own = escape(_own_address(page, out), quote=True)
+        for tag in (
+            f'<link rel="canonical" href="{own}">',
+            f'<meta property="og:url" content="{own}">',
+            f'<meta property="og:image" content="{ADDRESS}apple-touch-icon.png">',
+            f'<meta property="og:site_name" content="{NAME}">',
+            f'<meta property="og:description" content="{found[0]}">',
+            '<meta property="og:type" content="website">',
+            '<meta name="twitter:card" content="summary">',
+        ):
+            assert head.count(tag) == 1, (page, tag)
+        title = re.search(r"<title>(.*?)</title>", head)
+        assert title is not None
+        assert head.count(f'<meta property="og:title" content="{title.group(1)}">') == 1, page
+    assert (out / "apple-touch-icon.png").is_file()
+    # The pages of the menu each have a description of their own, and so has a question.
+    assert len(described) >= len(PAGES)
+    question = next(iter(sorted(out.glob("questions/*/*/*/*/index.html"))))
+    assert ('<meta name="description" content="Integral calculus, ') in question.read_text(
+        encoding="utf-8"
+    )
+    assert "a course question that at least one AI model answered wrongly." in (
+        question.read_text(encoding="utf-8")
+    )
+    main_page = (out / "index.html").read_text(encoding="utf-8")
+    assert "<title>Mostly Right: Which AI model gets course questions right?</title>" in main_page
+    assert (
+        '<meta name="description" content="How often AI models answer course questions right, '
+        "wrong or not at all, in precalculus review, algebra, differential calculus, integral "
+        "calculus, multivariable calculus and sequences and series. Every answer is checked by "
+        'computation, and every reply is published.">'
+    ) in main_page
+    # The list for search engines holds every page once, and nothing else.
+    listed = re.findall(r"<loc>(.*?)</loc>", (out / "sitemap.xml").read_text(encoding="utf-8"))
+    assert sorted(listed) == sorted(unescape(_own_address(page, out)) for page in pages)
+    # A file robots.txt counts only at the top of a site, and this address is a folder.
+    assert not (out / "robots.txt").exists()
+    top = tmp_path / "top"
+    _write_site(site_logs, top, "--address", "https://example.org/")
+    assert (top / "robots.txt").read_text(encoding="utf-8") == (
+        "User-agent: *\nAllow: /\n\nSitemap: https://example.org/sitemap.xml\n"
+    )
+    # Without an address there is nothing to list, and no page names an address.
+    plain = tmp_path / "plain"
+    _write_site(site_logs, plain, "--pages")
+    assert not (plain / "sitemap.xml").exists() and not (plain / "robots.txt").exists()
+    about = (plain / "about" / "index.html").read_text(encoding="utf-8")
+    assert "canonical" not in about and "og:url" not in about and "ld+json" not in about
+    assert f'<meta name="description" content="{escape(DESCRIPTION, quote=True)}">' not in about
+    assert '<meta name="description" content="Mostly Right measures how often' in about
+
+
+def test_the_address_of_a_page_goes_into_its_head_only() -> None:
+    page = document("T &amp; t", "<main><title>no</title></main>", description='a "b" <c>')
+    assert '<meta name="description" content="a &quot;b&quot; &lt;c&gt;">' in page
+    assert '<meta property="og:title" content="T &amp; t">' in page
+    assert addressed(page, None, "x/index.html") == page
+    found = addressed(page, "https://example.org/a&b/", "x/index.html")
+    assert found.count('<link rel="canonical" href="https://example.org/a&amp;b/x/">') == 1
+    assert found.index("canonical") < found.index("<title>T &amp; t</title>")
+    assert (
+        found.replace(found[found.index('<link rel="canonical"') : found.index("<title>")], "")
+        == page
+    )
+    assert document("T", "").count(escape(DESCRIPTION, quote=True)) == 2
+    listed = sitemap(
+        "https://example.org/", ["index.html", "a/index.html", "a/index.html", "b&c/index.html"]
+    )
+    assert listed.count("<url>") == 3
+    assert (
+        "<loc>https://example.org/</loc>" in listed
+        and "<loc>https://example.org/a/</loc>" in listed
+    )
+    assert "<loc>https://example.org/b&amp;c/</loc>" in listed
+
+
+def test_search_engines_are_told_what_the_guide_and_its_data_are(
+    site_logs: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "site"
+    day = _write_site(site_logs, out, "--address", ADDRESS, "--doi", DOI)
+    found = {}
+    for page in sorted(out.rglob("*.html")):
+        text = page.read_text(encoding="utf-8")
+        blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', text)
+        for block in blocks:
+            assert "<" not in block
+            found[page.relative_to(out).as_posix()] = json.loads(block)
+        assert len(blocks) <= 1
+    assert sorted(found) == ["data/index.html", "index.html"]
+    site = found["index.html"]
+    assert site["@type"] == "WebSite" and site["name"] == NAME and site["url"] == ADDRESS
+    assert site["alternateName"] == TITLE and site["author"] == {
+        "@type": "Person",
+        "name": "A. Person",
+    }
+    data = found["data/index.html"]
+    assert data["@context"] == "https://schema.org" and data["@type"] == "Dataset"
+    assert data["url"] == f"{ADDRESS}data/" and data["license"] == LICENCE_LINK
+    assert data["isAccessibleForFree"] is True and data["dateModified"] == day
+    assert data["version"] == f"edition pilot, method {METHOD_VERSION}"
+    assert 50 <= len(data["description"]) <= 5000 and "integral calculus" in data["description"]
+    assert data["creator"] == {"@type": "Person", "name": "A. Person"}
+    assert data["citation"] == f"https://doi.org/{DOI}"
+    for file in data["distribution"]:
+        assert file["contentUrl"].startswith(ADDRESS)
+        assert (out / file["contentUrl"].removeprefix(ADDRESS)).is_file()
+
+
+def test_readers_can_write_to_the_guide_when_it_gives_an_address(
+    site_logs: Path, tmp_path: Path
+) -> None:
+    link = f'<a href="mailto:{CONTACT}">{CONTACT}</a>'
+    out = tmp_path / "site"
+    _write_site(site_logs, out, "--address", ADDRESS, "--contact", CONTACT)
+    with_link = sorted(
+        page.relative_to(out).as_posix() for page in out.rglob("*.html") if link in page.read_text()
+    )
+    assert with_link == [
+        "about/index.html",
+        "cite/index.html",
+        "index.html",
+        "method/index.html",
+        "use/index.html",
+    ]
+    for page in out.rglob("*.html"):
+        text = page.read_text(encoding="utf-8")
+        assert text.count("mailto:") == text.count(link), page
+    method = (out / "method" / "index.html").read_text(encoding="utf-8")
+    assert f"write to {link} and say which question it is." in method
+    assert '<h2 id="mistakes">Mistakes</h2>' in method and "GitHub" not in method
+    cite = (out / "cite" / "index.html").read_text(encoding="utf-8")
+    assert '<h2 id="users">If you use the guide</h2>' in cite
+    use = (out / "use" / "index.html").read_text(encoding="utf-8")
+    assert f"If you use the guide in a course, a line to {link} is welcome" in use
+    # With the form as well, the page names both ways.
+    both = render_site(collect(site_logs), None, site=Site(ADDRESS, FORM, CONTACT))
+    assert (
+        f"reports are public. A report can also be sent to {link}. Each report"
+        in (both["method/index.html"])
+    )
+    # Without an address to write to, no page asks for mail.
+    none = render_site(collect(site_logs), None, site=Site(ADDRESS))
+    assert not [name for name, text in none.items() if "mailto:" in text or "welcome" in text]
+    assert 'id="mistakes"' not in none["method/index.html"]
+    assert 'id="users"' not in none["cite/index.html"]
+    for bad in ("guide", "guide@example", "a b@example.org", "<x>@example.org", "@example.org"):
+        with pytest.raises(SystemExit):
+            _write_site(site_logs, tmp_path / "bad", "--contact", bad)
+
+
+def test_the_page_cite_names_the_doi_of_the_program(site_logs: Path, tmp_path: Path) -> None:
+    link = f"https://doi.org/{DOI}"
+    report = collect(site_logs)
+    pages = render_site(report, None, site=Site(ADDRESS, doi=DOI))
+    cite = pages["cite/index.html"]
+    assert f'under the DOI <a href="{link}" rel="noreferrer">{DOI}</a>.' in cite
+    assert "There is no paper yet." in cite and "no DOI" not in cite
+    assert [name for name, text in pages.items() if link in text] == [
+        "data/index.html",
+        "cite/index.html",
+    ]
+    plain = render_site(report, None, site=Site(ADDRESS))["cite/index.html"]
+    assert "There is no paper and no DOI yet." in plain and 'id="program"' not in plain
+    # The option takes a DOI with or without the address of its resolver.
+    for given in (DOI, f"https://doi.org/{DOI}", f"doi:{DOI}"):
+        out = tmp_path / f"site{len(given)}"
+        _write_site(site_logs, out, "--doi", given)
+        assert f'href="{link}"' in (out / "cite" / "index.html").read_text(encoding="utf-8")
+    for bad in ("zenodo.1234567", "10.5281", "10.5281/", "https://example.org/10.5281/x y"):
+        with pytest.raises(SystemExit):
+            _write_site(site_logs, tmp_path / "bad", "--doi", bad)
+
+
+def test_the_page_about_says_why_what_comes_next_and_what_the_pages_keep(
+    site_logs: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "site"
+    _write_site(site_logs, out, "--address", ADDRESS, "--contact", CONTACT)
+    about = (out / "about" / "index.html").read_text(encoding="utf-8")
+    assert f"{MAIN}<h2>Why it exists</h2><p>{escape(WHY)}</p><h2>Who makes it</h2>" in about
+    assert "<p>Mostly Right is made by A. Person.</p>" in about
+    assert '<h2 id="next">What comes next</h2><ul>' in about
+    for step in plan():
+        assert f"<li><strong>{escape(step.when)}.</strong> {escape(step.text)}</li>" in about
+    assert '<a href="../method/#changes">What changed</a>' in about
+    assert f'<h2 id="privacy">Privacy</h2><p>{escape(PRIVACY)}</p>' in about
+    order = [about.index(f"<h2{mark}") for mark in (">Why", ">Who", ' id="next"', ">How it works")]
+    assert order == sorted(order)
+    # What the page says about privacy holds for every page: nothing is stored in the
+    # browser, nothing is loaded from elsewhere and nothing is sent.
+    for page in out.rglob("*.html"):
+        text = page.read_text(encoding="utf-8")
+        for absent in (
+            "localStorage",
+            "sessionStorage",
+            "indexedDB",
+            "document.cookie",
+            "fetch(",
+            "XMLHttpRequest",
+            "sendBeacon",
+            "WebSocket",
+            "EventSource",
+            "<iframe",
+            "<img",
+            "@import",
+            " action=",
+        ):
+            assert absent not in text, (page, absent)
+        # The only forms are the boxes for an answer.  Their field has no name, so a
+        # browser has nothing to send even if the form were submitted.
+        assert text.count("<form") == text.count('<form class="try" data-check="'), page
+        for field in re.findall(r"<input[^>]*>", text):
+            assert " name=" not in field, (page, field)
+
+
+def test_a_subject_page_names_the_us_courses_of_its_topics(site_logs: Path) -> None:
+    report = collect(site_logs)
+    assert set(US_COURSES) == set(SUBJECT_TEMPLATES)
+    for sentence in US_COURSES.values():
+        assert sentence.startswith("In US colleges these topics usually belong to ")
+    pages = render_site(report, None, site=Site(ADDRESS))
+    page = pages["subjects/integral_calc/index.html"]
+    assert (
+        "improper integrals. In US colleges these topics usually belong to Calculus I and "
+        "Calculus II.</p>"
+    ) in page
+    # The description of the page for search engines is its lead.
+    assert (
+        '<meta name="description" content="How often each AI model answered the 200 questions '
+        "of this subject right, wrong or not at all."
+    ) in page
+
+
+def test_the_page_on_use_has_a_text_for_a_syllabus(site_logs: Path) -> None:
+    report = collect(site_logs)
+    use = render_site(report, None, site=Site(ADDRESS))["use/index.html"]
+    assert '<h2 id="syllabus">A text for your syllabus</h2>' in use
+    words = re.search(r'<pre class="prompt-words" id="syllabus-words">(.*?)</pre>', use)
+    assert words is not None
+    assert f"Mostly Right ({ADDRESS}) measures, subject by subject," in words.group(1)
+    assert '<button type="button" data-copy="syllabus-words" hidden>Copy the text</button>' in use
+    assert use.index('id="syllabus"') < use.index('id="own"')
+    # The button copies with the script that the page then carries.
+    assert CHECK_SCRIPT in use
+    plain = render_site(report, None, site=Site())["use/index.html"]
+    assert "Mostly Right measures, subject by subject," in plain and "example.org" not in plain
+
+
+def test_many_unused_logs_are_listed_behind_a_click(site_logs: Path) -> None:
+    report = collect(site_logs)
+    assert report.skipped == []
+    assert "not used" not in runs_section(report, None)
+
+    def with_skipped(count: int) -> str:
+        logs = [
+            {"log": f"log-{number}.eval", "why": "it holds no scored answer"}
+            for number in range(count)
+        ]
+        report.skipped[:] = logs
+        try:
+            return runs_section(report, None)
+        finally:
+            report.skipped.clear()
+
+    few = with_skipped(SKIPPED_SHOWN)
+    assert "<p>Logs in the folder that were not used:</p><ul><li><code>log-0.eval</code>" in few
+    assert "<details>" not in few.split("not used", 1)[1]
+    many = with_skipped(SKIPPED_SHOWN + 1)
+    assert (
+        f"<details><summary>{SKIPPED_SHOWN + 1} logs in the folder were not used</summary>"
+        "<ul><li><code>log-0.eval</code>: it holds no scored answer.</li>"
+    ) in many
+    assert many.count("<li><code>log-") == SKIPPED_SHOWN + 1

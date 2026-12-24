@@ -46,7 +46,7 @@ from .daily import (
 from .edition import made_from_question_file
 from .icon import icon_links, logo
 from .mathml import Unknown, latex_to_mathml, text_with_math
-from .naming import NAME, TITLE
+from .naming import DESCRIPTION, NAME, TITLE
 from .pictures import FORM_HINT, PER_LEVEL, picture_prompt, picture_svg, way_to_answer
 from .report import (
     INDEPENDENCE_NOTE,
@@ -179,6 +179,9 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .guide li code{overflow-wrap:anywhere}
 .guide :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.guide a.skip{position:absolute;left:.5rem;top:-4rem;z-index:5;padding:.45rem .8rem;
+  background:var(--surface);color:var(--ink);font:600 .9375rem/1.4 var(--sans)}
+.guide a.skip:focus{top:.5rem}
 
 .simulated{background:var(--notice);color:var(--notice-ink);font:600 .9375rem/1.45 var(--sans)}
 .simulated div{max-width:72rem;margin:0 auto;padding:.75rem 1.25rem}
@@ -796,6 +799,12 @@ class Site:
     #: identifier.  Only for a public repository: a private one shows the form
     #: to no reader.
     report_link: str | None = None
+    #: The e-mail address that readers can write to; the pages About, How to
+    #: use it, Method and Cite show it.
+    contact: str | None = None
+    #: The DOI under which the program, with its questions and its method, is
+    #: archived, such as 10.5281/zenodo.1234567; the page Cite shows it.
+    doi: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2115,6 +2124,10 @@ def _picture_runs(test: PictureReport, report: Report, log_links: str | None) ->
     )
 
 
+#: More logs that were not used than this are listed behind a click.
+SKIPPED_SHOWN = 3
+
+
 def runs_section(report: Report, log_links: str | None) -> str:
     """Return the runs of every set of questions, with their settings and their logs."""
     tests = ""
@@ -2147,7 +2160,13 @@ def runs_section(report: Report, log_links: str | None) -> str:
             f"<li><code>{escape(item['log'])}</code>: {escape(item['why'])}.</li>"
             for item in report.skipped
         )
-        skipped = f"<p>Logs in the folder that were not used:</p><ul>{items}</ul>"
+        count = len(report.skipped)
+        skipped = (
+            f"<p>Logs in the folder that were not used:</p><ul>{items}</ul>"
+            if count <= SKIPPED_SHOWN
+            else f"<details><summary>{count:,} logs in the folder were not used</summary>"
+            f"<ul>{items}</ul></details>"
+        )
     return (
         '<h2 id="runs">Runs</h2>'
         f"<p>{_ONE_RUN[efforts_shown(report)]} A run that was made in several parts, for "
@@ -2385,8 +2404,13 @@ def _independence() -> str:
     return f"<h2>Independence</h2><p>{escape(INDEPENDENCE_NOTE)}</p>"
 
 
-def _about(author: str | None, code_link: str | None) -> str:
-    """Return who makes the guide and where its code is, when they are given."""
+def mail_link(contact: str) -> str:
+    """Return an e-mail address as a link that opens a message to it."""
+    return f'<a href="mailto:{escape(contact, quote=True)}">{escape(contact)}</a>'
+
+
+def _about(author: str | None, code_link: str | None, contact: str | None = None) -> str:
+    """Return who makes the guide, where its code is and how to write, when they are given."""
     sentences = []
     if author:
         sentences.append(f"{NAME} is made by {escape(author)}.")
@@ -2395,6 +2419,11 @@ def _about(author: str | None, code_link: str | None) -> str:
         sentences.append(
             "Its code, method and questions are open: "
             f'<a href="{escape(code_link, quote=True)}">{escape(shown)}</a>.'
+        )
+    if contact:
+        sentences.append(
+            f"Questions, corrections and a word on how you use the guide are welcome at "
+            f"{mail_link(contact)}."
         )
     return f"<h2>About</h2><p>{' '.join(sentences)}</p>" if sentences else ""
 
@@ -3150,14 +3179,84 @@ def version_day(report: Report, daily: Daily | None) -> str:
 CHECK_SCRIPT = resources.files(__package__).joinpath("check.js").read_text(encoding="utf-8")
 
 
-def document(title: str, body: str) -> str:
+#: The first link of every page leads past the name and the menu to its main part, for
+#: readers who use the keyboard or a screen reader; it shows when it is reached.
+SKIP = '<a class="skip" href="#content">Skip to the content</a>'
+#: How the main part of a page begins.
+MAIN = '<main id="content">'
+
+
+def document(title: str, body: str, *, description: str | None = None, head: str = "") -> str:
+    """Return a whole page.
+
+    Args:
+        title: the title of the page, as HTML.
+        body: what the page shows.
+        description: what the page is about in a sentence or two, as plain text, for
+            search engines and link previews; by default what the guide is about.
+        head: more elements for the head of the page, such as structured data.
+    """
     checks = any(mark in body for mark in ('class="try"', "data-practice", "data-copy="))
     more = f"<script>{CHECK_SCRIPT}</script>" if checks else ""
+    words = escape(" ".join((description or DESCRIPTION).split()), quote=True)
+    about = (
+        f'<meta name="description" content="{words}">'
+        '<meta property="og:type" content="website">'
+        f'<meta property="og:site_name" content="{NAME}">'
+        f'<meta property="og:title" content="{title}">'
+        f'<meta property="og:description" content="{words}">'
+        '<meta name="twitter:card" content="summary">'
+    )
     return (
         '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"{icon_links()}<title>{title}</title><style>{_STYLE}</style></head>"
-        f'<body class="guide">{body}<script>{_SCRIPT}</script>{more}</body></html>\n'
+        f"{about}{icon_links()}<title>{title}</title>{head}<style>{_STYLE}</style></head>"
+        f'<body class="guide">{SKIP}{body}<script>{_SCRIPT}</script>{more}</body></html>\n'
+    )
+
+
+def addressed(page: str, address: str | None, path: str) -> str:
+    """Return a page with its public address in its head.
+
+    A search engine then knows which address is the page's own, and a link
+    preview where the link leads and which picture to show.  Without an address
+    the page is returned as it is.
+
+    Args:
+        page: a page that `document` returned.
+        address: the public address of the main page, ending in a slash.
+        path: the file of the page, relative to the main page, such as `data/index.html`.
+    """
+    if not address:
+        return page
+    own = escape(f"{address}{path.removesuffix('index.html')}", quote=True)
+    tags = (
+        f'<link rel="canonical" href="{own}">'
+        f'<meta property="og:url" content="{own}">'
+        f'<meta property="og:image" content="{escape(address, quote=True)}apple-touch-icon.png">'
+    )
+    start, mark, rest = page.partition("<title>")
+    return f"{start}{tags}{mark}{rest}" if mark else page
+
+
+def structured(data: Mapping[str, Any]) -> str:
+    """Return facts about a page for search engines, as a script of JSON-LD for its head."""
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    return f'<script type="application/ld+json">{text}</script>'
+
+
+def sitemap(address: str, paths: Iterable[str]) -> str:
+    """Return the list of the pages for search engines.
+
+    Args:
+        address: the public address of the main page, ending in a slash.
+        paths: the files of the pages, relative to the main page.
+    """
+    places = sorted({f"{address}{path.removesuffix('index.html')}" for path in paths})
+    urls = "".join(f"<url><loc>{escape(place)}</loc></url>" for place in places)
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n'
     )
 
 
@@ -3200,7 +3299,7 @@ def render_page(
     subjects = "".join(
         _subject(report, subject["key"], subject["name"], top) for subject in report.subjects
     )
-    title = f"{NAME}: {HEADLINE} (edition {escape(report.condition.edition)})"
+    title = f"{NAME}: {HEADLINE}"
     imported = made_from_question_file(report.condition.generator_version)
     method = method_section(
         report.rules,
@@ -3244,7 +3343,7 @@ def render_page(
         subject_link=(lambda key: f"{_subject_page_link(key)}#harder") if site else None,
     )
     body = (
-        f"{_banner(report)}{band(hero, menu=links)}<main>"
+        f"{_banner(report)}{band(hero, menu=links)}{MAIN}"
         f"{_card(report, subject_link=_subject_page_link if site is not None else None)}"
         f"{warnings if report.warnings else ''}{harder}"
         f"{_today(report, daily, linked=site is not None, report_link=report_link)}"
@@ -3266,10 +3365,37 @@ def render_page(
         f"{_classification(report)}{_progress(progress, report, labels)}"
         f"{runs_section(report, log_links)}"
         f"{method}"
-        f"{_independence()}{_about(author, code_link)}</div>"
+        f"{_independence()}"
+        f"{_about(author, code_link, site.contact if site is not None else None)}</div>"
         '</main><div id="tip" role="tooltip"></div>'
     )
-    return document(title, body)
+    described = main_description(report)
+    address = site.address if site is not None else None
+    head = ""
+    if address:
+        facts: dict[str, Any] = {
+            "@context": "https://schema.org",
+            "@type": "WebSite",
+            "name": NAME,
+            "alternateName": TITLE,
+            "url": address,
+            "description": described,
+            "inLanguage": "en",
+        }
+        if author:
+            facts["author"] = {"@type": "Person", "name": author}
+        head = structured(facts)
+    page = document(title, body, description=described, head=head)
+    return addressed(page, address, "index.html")
+
+
+def main_description(report: Report) -> str:
+    """Return what the main page shows, in two sentences, for search engines and link previews."""
+    subjects = names_list([str(subject["name"]).lower() for subject in report.subjects])
+    return (
+        f"How often AI models answer course questions right, wrong or not at all, in {subjects}. "
+        "Every answer is checked by computation, and every reply is published."
+    )
 
 
 def render_waiting_page(
@@ -3312,7 +3438,7 @@ def render_waiting_page(
         f'<p class="meta">Edition {escape(edition)}.</p>'
     )
     body = (
-        f"{band(hero)}<main>"
+        f"{band(hero)}{MAIN}"
         "<h2>No results yet</h2>"
         "<p>No model has been measured yet. This page will show the results as soon as the "
         f"first answers are in.</p>{sample}"

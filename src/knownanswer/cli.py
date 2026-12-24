@@ -13,6 +13,7 @@ from datetime import UTC, date, datetime
 from fractions import Fraction
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from . import published
 from .answers.check import KINDS, AnswerSpec, check_answer
@@ -187,13 +188,34 @@ def _form_address(text: str) -> str:
     return text
 
 
+_MAIL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}")
+_DOI = re.compile(r"10\.[0-9]{4,9}/[A-Za-z0-9._;()/:-]+")
+
+
+def _mail_address(text: str) -> str:
+    """Accept an e-mail address that readers of the page can write to."""
+    if not _MAIL.fullmatch(text):
+        raise argparse.ArgumentTypeError("give an e-mail address, such as name@example.org")
+    return text
+
+
+def _doi(text: str) -> str:
+    """Accept a DOI, with or without the address of its resolver in front."""
+    found = text.removeprefix("https://doi.org/").removeprefix("doi:")
+    if not _DOI.fullmatch(found):
+        raise argparse.ArgumentTypeError("give a DOI, such as 10.5281/zenodo.1234567")
+    return found
+
+
 def _site(args: argparse.Namespace) -> Site | None:
     """Return the pages around the main page that the options ask for, or None."""
     from .page import Site
 
-    if not (args.pages or args.address or args.report_link):
+    if not (args.pages or args.address or args.report_link or args.contact or args.doi):
         return None
-    return Site(address=args.address, report_link=args.report_link)
+    return Site(
+        address=args.address, report_link=args.report_link, contact=args.contact, doi=args.doi
+    )
 
 
 def _day(text: str) -> str:
@@ -249,7 +271,7 @@ def write_report(
     """
     from .daily import build_daily
     from .icon import files as icon_files
-    from .page import render_feed, render_page
+    from .page import render_feed, render_page, sitemap
     from .report import (
         PICTURE_TASK_NAME,
         ReportError,
@@ -325,6 +347,15 @@ def write_report(
             _write(out / path, text)
         for name, image in icon_files().items():
             _write(out / name, image)
+        if site.address:
+            # For search engines: every page, and where the list of them is.  A file
+            # robots.txt counts only at the top of a site.
+            _write(out / "sitemap.xml", sitemap(site.address, ["index.html", *pages]))
+            if urlsplit(site.address).path == "/":
+                _write(
+                    out / "robots.txt",
+                    f"User-agent: *\nAllow: /\n\nSitemap: {site.address}sitemap.xml\n",
+                )
     _write(out / "report.json", to_json(report))
     _write(out / "report.md", to_markdown(report))
     if daily is not None:
@@ -601,6 +632,17 @@ def _daily_arguments(command: argparse.ArgumentParser) -> None:
         help="the address of the form where readers report a mistake, such as the issue form "
         "of a public repository on GitHub; the link under the answers of each question fills "
         "in the question (implies --pages)",
+    )
+    command.add_argument(
+        "--contact",
+        type=_mail_address,
+        help="an e-mail address that readers can write to, shown on the pages (implies --pages)",
+    )
+    command.add_argument(
+        "--doi",
+        type=_doi,
+        help="the DOI under which the program is archived, shown on the page Cite "
+        "(implies --pages)",
     )
 
 

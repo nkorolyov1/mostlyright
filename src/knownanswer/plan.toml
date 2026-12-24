@@ -1,0 +1,24 @@
+# What comes next, as the page About lists it: the nearest step first.
+#
+# Each step has two entries:
+#
+#     when   the month or the season, in words
+#     text   one or two sentences for readers
+#
+# A step that is done is taken out here and gets a note in changes.toml, with its
+# date.  Without a step, the page leaves the part out.
+
+[[step]]
+when = "January 2027"
+text = """Questions with a graph. Each one is asked twice, as a picture and in
+words, to show how much a model loses when it has to read a graph."""
+
+[[step]]
+when = "February 2027"
+text = """A second edition of the questions: the same types of question with
+new numbers, so that no answer can be known from the first edition."""
+
+[[step]]
+when = "From May 2027"
+text = """Questions of first-year physics and chemistry, where an answer has a
+unit."""

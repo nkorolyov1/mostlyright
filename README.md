@@ -10,6 +10,8 @@ anyone can repeat, and publishes the result as a guide: which models answered
 how often correctly, and where a model answered wrongly too often to be
 relied on.
 
+The guide made with this program is at <https://mostlyright.org/>.
+
 The program keeps the project's first name, `knownanswer`, for its package,
 its command, its Inspect task and its folders on a server: the logs of every
 run are found by that name.
@@ -470,6 +472,25 @@ a report. The form for GitHub is in the repository,
 `https://github.com/OWNER/REPO/issues/new?template=mistake.yml`. Give it only
 for a public repository, since a private one shows the form to no reader, and
 create the label `mistake` there first (`gh label create mistake`).
+
+`--contact` gives an e-mail address that readers can write to, and implies
+`--pages`: the pages About, How to use it, Cite and Method show it, and so does
+the foot of the main page. With it alone, the method page takes reports of
+mistakes by e-mail. `--doi` gives the DOI under which a release of the program
+is archived; the page Cite then says how to cite the program.
+
+The page About also says why the guide exists and what comes next, from
+`src/knownanswer/plan.toml`: a step that is done moves to `changes.toml`. Its
+part on privacy states what the tests of the pages check: no page stores
+anything in the browser, loads anything from another site or sends anything.
+
+Every page says in its head what it is about, for search engines and link
+previews: the pages around the main page with their lead. With `--address`,
+each page also names its own address there, the main page describes the guide
+and the page of data its data as structured data (schema.org, as JSON-LD), and
+two files are written beside the main page: `sitemap.xml`, which lists every
+page, and, when the address is the top of a site, `robots.txt`, which names
+that list.
 
 Every page carries the sign of the guide, a percent sign whose slash is a tick
 (`src/knownanswer/icon.py`): beside the name, and as the icon of the browser

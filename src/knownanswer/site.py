@@ -13,11 +13,13 @@ questions of the guide and in the harder ones, and its past questions.
 from __future__ import annotations
 
 import hashlib
+import re
 import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from html import escape
+from html import escape, unescape
 from importlib import resources
+from typing import Any
 
 from .daily import (
     HARDER_SUBJECT_TEMPLATES,
@@ -28,11 +30,13 @@ from .daily import (
     DailyQuestion,
 )
 from .edition import made_from_question_file
-from .naming import NAME
+from .naming import NAME, TITLE
 from .page import (
+    MAIN,
     PICTURES_ADDRESS,
     Citation,
     Site,
+    addressed,
     all_in,
     band,
     citation,
@@ -42,6 +46,7 @@ from .page import (
     harder_kind,
     latest_answers,
     long_date,
+    mail_link,
     menu,
     method_section,
     names_list,
@@ -53,6 +58,7 @@ from .page import (
     question_block,
     report_address,
     runs_section,
+    structured,
     subject_address,
     subject_card,
     subject_detail,
@@ -98,6 +104,34 @@ def changes() -> list[Change]:
     ]
 
 
+@dataclass(frozen=True, slots=True)
+class Step:
+    """One step of what comes next, as `plan.toml` lists it."""
+
+    #: The month or the season, in words.
+    when: str
+    text: str
+
+
+def plan() -> list[Step]:
+    """Return what comes next for the guide, the nearest step first."""
+    data = tomllib.loads((resources.files("knownanswer") / "plan.toml").read_text(encoding="utf-8"))
+    return [
+        Step(when=" ".join(str(item["when"]).split()), text=" ".join(str(item["text"]).split()))
+        for item in data.get("step", [])
+    ]
+
+
+_LEAD = re.compile(r'<p class="lead">(.*?)</p>', re.DOTALL)
+_TAG = re.compile(r"<[^>]+>")
+
+
+def _described(inner: str) -> str | None:
+    """Return the lead of a page as plain text, for its description; None without a lead."""
+    found = _LEAD.search(inner)
+    return unescape(_TAG.sub("", found.group(1))) if found is not None else None
+
+
 def _page(
     title: str,
     current: str,
@@ -107,10 +141,21 @@ def _page(
     *,
     within: bool = False,
     after: str = "",
+    head: str = "",
+    described: str | None = None,
 ) -> str:
-    """Return a page of the site: the band with the menu, then the main part, then after."""
+    """Return a page of the site: the band with the menu, then the main part, then after.
+
+    The description of the page for search engines and link previews is described,
+    or else its lead; head holds more elements for the head of the page.
+    """
     top = band(inner, menu=menu(current, root, within=within), home=root)
-    return document(f"{NAME}: {escape(title)}", f"{top}<main>{main}</main>{after}")
+    return document(
+        f"{NAME}: {escape(title)}",
+        f"{top}{MAIN}{main}</main>{after}",
+        description=described or _described(inner),
+        head=head,
+    )
 
 
 def _month(day: str) -> str:
@@ -346,6 +391,21 @@ def _side(
 #: The page of a subject lists at most this many of its latest questions of the day.
 SUBJECT_QUESTIONS = 10
 
+#: Where colleges of the United States usually teach the topics of a subject of the
+#: packaged editions, by the key of the subject.  Course plans differ from college to
+#: college, so each sentence says "usually".
+US_COURSES = {
+    "precalculus_review": "In US colleges these topics usually belong to College Algebra, "
+    "Trigonometry and Precalculus.",
+    "algebra": "In US colleges these topics usually belong to Linear Algebra; the roots of "
+    "polynomials are also taught in College Algebra.",
+    "differential_calc": "In US colleges these topics usually belong to Calculus I.",
+    "integral_calc": "In US colleges these topics usually belong to Calculus I and Calculus II.",
+    "multivariable_calculus": "In US colleges these topics usually belong to Calculus III, "
+    "also called Multivariable Calculus.",
+    "sequences_series": "In US colleges these topics usually belong to Calculus II.",
+}
+
 
 def _topics(templates: Mapping[str, Sequence[str]], key: str) -> str:
     """Return the topics of a subject in words, or an empty text."""
@@ -458,7 +518,13 @@ def _subject_page(report: Report, daily: Daily | None, key: str, name: str) -> s
         )
     imported = made_from_question_file(report.condition.generator_version)
     words = "" if imported else _topics(SUBJECT_TEMPLATES, key)
-    topics = f'<p class="topics">Its questions cover {escape(words)}.</p>' if words else ""
+    courses = "" if imported else US_COURSES.get(key, "")
+    topics = (
+        f'<p class="topics">Its questions cover {escape(words)}.'
+        f"{f' {escape(courses)}' if courses else ''}</p>"
+        if words
+        else ""
+    )
     harder = _harder_part(report, key, name)
     more = (
         ' There is also a <a href="#harder">table of harder questions</a> in this subject.'
@@ -556,7 +622,11 @@ def _question_page(
         f"{_side(report, daily, question, place, root, found)}</div>"
     )
     title = f"{topic(report, question)}, question of {long_date(days[0])}"
-    return _page(title, "questions/", root, inner, main, within=True)
+    described = (
+        f"{topic(report, question)}: a course question that at least one AI model answered "
+        "wrongly. Solve it first, then read what each model replied."
+    )
+    return _page(title, "questions/", root, inner, main, within=True, described=described)
 
 
 def _practice_box(items: str, count: int, wrong: int) -> str:
@@ -651,7 +721,33 @@ def _pictures_page(report: Report, daily: Daily, *, report_link: str | None = No
     return _page("Practice with pictures", "", "../", inner, main, within=True)
 
 
-def _use(report: Report, daily: Daily | None, *, code_link: str | None) -> str:
+def _syllabus(site: Site) -> str:
+    """Return a text on the guide that a teacher can put into a syllabus or on a course page."""
+    where = f" ({site.address})" if site.address else ""
+    words = (
+        "AI chat apps can give wrong answers in this course. "
+        f"{NAME}{where} measures, subject by subject, how often each AI model answered course "
+        "questions wrong, and its figures change as new answers come in. If you use an AI "
+        "model, check its answers against the course material, above all where the guide "
+        "shows a warning for the model."
+    )
+    write = (
+        f"<p>If you use the guide in a course, a line to {mail_link(site.contact)} is welcome: "
+        "it shows where the guide is useful and what it should measure next.</p>"
+        if site.contact
+        else ""
+    )
+    return (
+        '<h2 id="syllabus">A text for your syllabus</h2>'
+        "<p>You may copy this text into a syllabus or onto a course page and change it as you "
+        "like.</p>"
+        f'<pre class="prompt-words" id="syllabus-words">{escape(words)}</pre>'
+        '<button type="button" data-copy="syllabus-words" hidden>Copy the text</button>'
+        f"{write}"
+    )
+
+
+def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | None) -> str:
     """Return the page on how students and teachers can use the guide."""
     threshold = percent(report.rules["warning_threshold"], 0)
     inner = (
@@ -728,7 +824,7 @@ def _use(report: Report, daily: Daily | None, *, code_link: str | None) -> str:
         "<li>The table shows, subject by subject, which models were right most often and which "
         "ones were wrong often enough to need checking. You can use it to tell students which "
         f"models to check with care.</li>{teach}{own}{feed}</ul>"
-        f"{_own_question(report)}"
+        f"{_syllabus(site)}{_own_question(report)}"
     )
     return _page("How to use it", "use/", "../", inner, main)
 
@@ -844,19 +940,28 @@ def _changes() -> str:
     return f'<h2 id="changes">What changed</h2><ul class="dated">{items}</ul>'
 
 
-def _mistakes(report_link: str | None) -> str:
+def _mistakes(report_link: str | None, contact: str | None = None) -> str:
     """Return how a reader reports a mistake, when the guide takes reports."""
-    if not report_link:
+    if not report_link and not contact:
         return ""
+    after = (
+        "Each report is read; a confirmed mistake is corrected, and the correction is listed "
+        'under <a href="#changes">What changed</a>.'
+    )
+    if not report_link:
+        return (
+            '<h2 id="mistakes">Mistakes</h2>'
+            "<p>A question, its right answer or a verdict can be wrong. If you find a mistake, "
+            f"write to {mail_link(str(contact))} and say which question it is. {after}</p>"
+        )
+    mail = f" A report can also be sent to {mail_link(contact)}." if contact else ""
     return (
         '<h2 id="mistakes">Mistakes</h2>'
         "<p>A question, its right answer or a verdict can be wrong. Under the answers of every "
         "question, a link opens a report of a mistake in the guide\u2019s public list of issues "
         "on GitHub, with the question already named; "
         f'<a href="{escape(report_address(report_link), quote=True)}">the same form</a> takes '
-        "any other report. It needs a GitHub account, and reports are public. Each report is "
-        "read; a confirmed mistake is corrected, and the correction is listed under "
-        '<a href="#changes">What changed</a>.</p>'
+        f"any other report. It needs a GitHub account, and reports are public.{mail} {after}</p>"
     )
 
 
@@ -873,7 +978,9 @@ BUILT_ON = (
 )
 
 
-def _method_page(report: Report, *, report_link: str | None = None) -> str:
+def _method_page(
+    report: Report, *, report_link: str | None = None, contact: str | None = None
+) -> str:
     """Return the method, the rule of the question of the day, and the versions."""
     inner = (
         "<h1>Method</h1>"
@@ -916,7 +1023,7 @@ def _method_page(report: Report, *, report_link: str | None = None) -> str:
         "</ul>"
     )
     built = f"<p>{BUILT_ON}</p>"
-    main = f"{built}{rules}{daily}{_mistakes(report_link)}{_versions(report)}{_changes()}"
+    main = f"{built}{rules}{daily}{_mistakes(report_link, contact)}{_versions(report)}{_changes()}"
     return _page("Method", "method/", "../", inner, main)
 
 
@@ -933,7 +1040,62 @@ def _harder_edition(report: Report) -> str:
     )
 
 
-def _data(report: Report, daily: Daily | None, *, logs: bool) -> str:
+def _dataset(report: Report, daily: Daily | None, *, site: Site, author: str | None) -> str:
+    """Return facts about the published data for search engines; empty without an address."""
+    if not site.address:
+        return ""
+    subjects = names_list([str(subject["name"]).lower() for subject in report.subjects])
+    condition = report.condition
+    facts: dict[str, Any] = {
+        "@context": "https://schema.org",
+        "@type": "Dataset",
+        "name": f"{NAME}: course questions, the replies of AI models and the verdicts",
+        "description": (
+            f"Course questions in {subjects}, the replies of AI models to them and the "
+            "verdict on every reply: right, wrong, declined or invalid. Every verdict comes "
+            "from a computation, not from another AI model. With the counts for each model "
+            "and subject, the settings of every run and the logs."
+        ),
+        "url": f"{site.address}data/",
+        "isPartOf": {"@type": "WebSite", "name": NAME, "alternateName": TITLE, "url": site.address},
+        "license": LICENCE_LINK,
+        "isAccessibleForFree": True,
+        "inLanguage": "en",
+        "dateModified": version_day(report, daily),
+        "version": f"edition {condition.edition}, method {report.method_version}",
+        "keywords": [
+            "AI models",
+            "large language models",
+            "evaluation",
+            "course questions",
+            "mathematics",
+            "wrong answers",
+        ],
+        "distribution": [
+            {
+                "@type": "DataDownload",
+                "name": "report.json",
+                "encodingFormat": "application/json",
+                "contentUrl": f"{site.address}report.json",
+            },
+            {
+                "@type": "DataDownload",
+                "name": "report.md",
+                "encodingFormat": "text/markdown",
+                "contentUrl": f"{site.address}report.md",
+            },
+        ],
+    }
+    if author:
+        facts["creator"] = {"@type": "Person", "name": author}
+    if site.doi:
+        facts["citation"] = f"https://doi.org/{site.doi}"
+    return structured(facts)
+
+
+def _data(
+    report: Report, daily: Daily | None, *, logs: bool, site: Site, author: str | None
+) -> str:
     """Return the page that lists the published files, the runs and the licence."""
     inner = (
         "<h1>Data and logs</h1>"
@@ -976,7 +1138,14 @@ def _data(report: Report, daily: Daily | None, *, logs: bool) -> str:
         "and the rest of the logs. The replies were generated by AI models, and their reuse "
         "can also depend on the terms of the maker of the model.</p>"
     )
-    return _page("Data and logs", "data/", "../", inner, main)
+    return _page(
+        "Data and logs",
+        "data/",
+        "../",
+        inner,
+        main,
+        head=_dataset(report, daily, site=site, author=author),
+    )
 
 
 def _cite(report: Report, daily: Daily | None, *, site: Site, author: str | None) -> str:
@@ -1012,17 +1181,76 @@ def _cite(report: Report, daily: Daily | None, *, site: Site, author: str | None
         f"you used: edition {escape(condition.edition)}, SHA-256 "
         f'<code class="digest">{escape(condition.edition_sha256)}</code>; and the method '
         f"version, {escape(report.method_version)}.</p>{_harder_edition(report)}"
+        f"{_program(site)}"
         "<h2>Which version</h2>"
         "<p>The results change as new answers come in, every day. A citation names the day "
         "(UTC) of the version you read; the logs listed under "
         '<a href="../data/#runs">Data and logs</a> hold every answer behind it. There is no '
-        "paper and no DOI yet.</p>"
+        f"paper{'' if site.doi else ' and no DOI'} yet.</p>"
+        f"{_users(site)}"
     )
     return _page("Cite", "cite/", "../", inner, main)
 
 
-def _about(author: str | None, code_link: str | None) -> str:
-    """Return who makes the guide and what it stands by."""
+def _program(site: Site) -> str:
+    """Return how to cite the program behind the guide, once it is archived under a DOI."""
+    if not site.doi:
+        return ""
+    link = f"https://doi.org/{site.doi}"
+    return (
+        '<h2 id="program">The program</h2>'
+        "<p>The program that makes the guide is archived, with its questions and its method, "
+        f'under the DOI <a href="{escape(link, quote=True)}" rel="noreferrer">'
+        f"{escape(site.doi)}</a>. Cite it when you use the program or its questions; for a "
+        "result, cite the guide as above.</p>"
+    )
+
+
+def _users(site: Site) -> str:
+    """Return a word to those who use or cite the guide, when there is an address to write to."""
+    if not site.contact:
+        return ""
+    return (
+        '<h2 id="users">If you use the guide</h2>'
+        "<p>If you use or cite the guide in a course, a paper or a product, a line to "
+        f"{mail_link(site.contact)} is welcome. It shows where the guide is useful.</p>"
+    )
+
+
+#: Why the guide exists, for the page About.
+WHY = (
+    "Many students ask an AI chat app when they are stuck on an exercise. A wrong answer "
+    "reads as sure of itself as a right one, and how often a model is wrong depends on the "
+    "model and on the subject. This guide measures that in the open, so that a student or a "
+    "teacher can look it up before relying on an answer."
+)
+
+#: What the pages do with a reader's data, for the page About.  Each statement is checked
+#: by the tests of the pages: no page stores anything, loads from elsewhere or sends.
+PRIVACY = (
+    "The pages set no cookies, keep nothing in your browser and load nothing from other "
+    "sites. An answer that you type into a box is checked by your own browser and is sent "
+    "nowhere."
+)
+
+
+def _next() -> str:
+    """Return what comes next for the guide, as `plan.toml` lists it; empty without a step."""
+    steps = "".join(
+        f"<li><strong>{escape(step.when)}.</strong> {escape(step.text)}</li>" for step in plan()
+    )
+    if not steps:
+        return ""
+    return (
+        '<h2 id="next">What comes next</h2>'
+        f"<ul>{steps}</ul>"
+        '<p>What was done is listed, with its date, under <a href="../method/#changes">What '
+        "changed</a>.</p>"
+    )
+
+
+def _about(author: str | None, code_link: str | None, contact: str | None = None) -> str:
+    """Return why the guide exists, who makes it, what comes next and what it stands by."""
     inner = (
         "<h1>About</h1>"
         f'<p class="lead">{NAME} measures how often AI models answer course questions right, '
@@ -1036,14 +1264,23 @@ def _about(author: str | None, code_link: str | None) -> str:
             "<p>Its code, method and questions are open: "
             f'<a href="{escape(code_link, quote=True)}">{escape(shown)}</a>.</p>'
         )
+    write = (
+        "<p>Questions, corrections and a word on how you use the guide are welcome at "
+        f"{mail_link(contact)}.</p>"
+        if contact
+        else ""
+    )
     main = (
-        f"{'<h2>Who makes it</h2>' if made or code else ''}{made}{code}"
+        f"<h2>Why it exists</h2><p>{escape(WHY)}</p>"
+        f"{'<h2>Who makes it</h2>' if made or code or write else ''}{made}{code}{write}"
+        f"{_next()}"
         "<h2>How it works</h2>"
         "<p>Each model is given the same questions. Every answer is checked by computation, "
         "not by another AI model, and every question, reply and verdict is published in the "
         'logs. The <a href="../method/">method</a> gives the rules, and '
         '<a href="../data/">data and logs</a> the files.</p>'
         f"<h2>Independence</h2><p>{escape(INDEPENDENCE_NOTE)}</p>"
+        f'<h2 id="privacy">Privacy</h2><p>{escape(PRIVACY)}</p>'
         f"<h2>The replies</h2><p>{escape(REPLIES_NOTE)}</p>"
     )
     return _page("About", "about/", "../", inner, main)
@@ -1070,11 +1307,13 @@ def render_site(
     """
     pages = {
         "questions/index.html": _archive(report, daily),
-        "use/index.html": _use(report, daily, code_link=code_link),
-        "method/index.html": _method_page(report, report_link=site.report_link),
-        "data/index.html": _data(report, daily, logs=logs),
+        "use/index.html": _use(report, daily, site=site, code_link=code_link),
+        "method/index.html": _method_page(
+            report, report_link=site.report_link, contact=site.contact
+        ),
+        "data/index.html": _data(report, daily, logs=logs, site=site, author=author),
         "cite/index.html": _cite(report, daily, site=site, author=author),
-        "about/index.html": _about(author, code_link),
+        "about/index.html": _about(author, code_link, site.contact),
     }
     for subject in report.subjects:
         folder = subject_address(subject["key"])
@@ -1106,4 +1345,4 @@ def render_site(
                 pages[f"questions/{place.topic_folder}index.html"] = _listing(
                     report, daily, place, of_topic=True
                 )
-    return pages
+    return {path: addressed(page, site.address, path) for path, page in pages.items()}

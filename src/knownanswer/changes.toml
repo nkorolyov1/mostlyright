@@ -9,6 +9,16 @@
 [[change]]
 date = 2026-12-24
 part = "pages"
+text = """The page About now says why the guide exists, what comes next and what the pages \
+keep of a reader's data: nothing. Each subject page names the US college courses that its \
+topics usually belong to, and the page How to use it has a text for a syllabus. Every page \
+tells search engines and link previews what it is about, and a list of the pages and a \
+description of the published data are written for them. A long list of logs that were not \
+used is shown behind a click."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
 text = """The page Method now says what the guide is built on: Inspect, an open-source \
 program for evaluating AI models."""
 

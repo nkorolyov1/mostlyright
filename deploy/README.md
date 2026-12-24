@@ -260,7 +260,7 @@ around the main page, each in a folder of its own:
 | `method/` | the method, the rule of the question of the day, the versions in use and what changed (`src/knownanswer/changes.toml`) |
 | `data/` | the published files, the runs with their logs, and the licence |
 | `cite/` | how to cite the guide, one question, or the data |
-| `about/` | who makes the guide, and its independence |
+| `about/` | why the guide exists, who makes it, what comes next (`src/knownanswer/plan.toml`), its independence, and what the pages keep of a reader's data |
 
 Beside the main page come two image files of the sign of the guide,
 `favicon.ico` and `apple-touch-icon.png`, for the programs that look for an
@@ -268,8 +268,11 @@ icon there; the pages carry the icon written into them, as their policy
 allows only images held in the page.
 
 `--address` is the public address of the main page; the citations carry it.
-Without it, `--pages` writes the same pages with citations that name no
-address. A question's page is never removed: when it is no longer among the
+With it, every page names its own address in its head, and two files for
+search engines are written beside the main page: `sitemap.xml`, the list of
+the pages, and `robots.txt`, which names that list (only when the address is
+the top of a site). Without it, `--pages` writes the same pages with citations
+that name no address. A question's page is never removed: when it is no longer among the
 questions of the day, it stays as it was last written. When the method or the
 pages change, add the change to `src/knownanswer/changes.toml`, the newest
 first; a test checks that the newest change of the method names the version
@@ -285,6 +288,12 @@ question named, and the method page says what becomes of a report. Create
 the label `mistake` in the repository first (`gh label create mistake`).
 While the repository is private, leave both out: the form opens for nobody
 else.
+
+Two more options are added in the same way when there is something to give:
+`--contact` with an e-mail address that readers can write to, which the pages
+About, How to use it, Cite and Method then show, and `--doi` with the DOI of an
+archived release of the program, which the page Cite then names. The address
+must be one that is read: the pages promise that each report of a mistake is.
 
 To rehearse a run before a key exists, put a model whose identifier begins
 with `mockllm/` into a file of models of its own and give the command
