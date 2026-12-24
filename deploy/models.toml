@@ -5,9 +5,10 @@
 # keys themselves are in keys.env, never here).  A model whose run is finished
 # is left alone, so this file can be changed at any time.
 #
-# Every number below was looked up on 19 December 2026.  Providers change
-# their free offers without notice: read the limits in your own account
-# before the first run, and set the numbers here a little below them.
+# The numbers below were looked up on 19 December 2026, unless a remark or a
+# `checked` line names a later day.  Providers change their free offers
+# without notice: read the limits in your own account before the first run,
+# and set the numbers here a little below them.
 #
 # [model.chat] names the chat apps that offer a model, as published on the
 # day in `checked`; `source` is the page that names the app.  The page of
@@ -422,14 +423,16 @@ max_tokens = 16000
 [model.args]
 provider = { only = ["deepinfra/fp8"], allow_fallbacks = false }
 
-# Models called at their maker directly: Anthropic's three current models,
-# the ones that the Claude apps offer.  They are asked at Max, the highest
-# effort, as every Claude model of this file since 24 December 2026.  The
-# effort is written out, so that the report shows it; a run at another effort
-# is a new run.  max_tokens stays at 16,000 for these three: it bounds what
-# one paid reply can cost.  default_effort is the default of each model in
-# this interface: High for Sonnet 5.5, Medium for Opus 5.5 and Haiku 5.5
-# (Anthropic's page on effort, read 24 December 2026).
+# Models called at their maker directly: three models of Anthropic, the ones
+# that this file took for the models of the Claude apps on 21 December 2026.
+# Opus 5.6 and Sonnet 5.6 are further down: read the pages of the apps again
+# before the lines on plans of these three are relied on.  They are asked at
+# Max, the highest effort, as every Claude model of this file since
+# 24 December 2026.  The effort is written out, so that the report shows it;
+# a run at another effort is a new run.  max_tokens stays at 16,000 for these
+# three: it bounds what one paid reply can cost.  default_effort is the
+# default of each model in this interface: High for Sonnet 5.5, Medium for
+# Opus 5.5 and Haiku 5.5 (Anthropic's page on effort, read 24 December 2026).
 
 [[model]]
 id = "anthropic/claude-sonnet-5-5"
@@ -479,7 +482,8 @@ effort = "max"
 
 # Anthropic's page on choosing a model (read 21 December 2026): Opus is the
 # default model on the Pro, Max, Ultra and Team plans, and Free includes Haiku
-# and Sonnet only.  The page names the family; Opus 5.5 is the current Opus.
+# and Sonnet only.  The page names the family and no version; this file took
+# Opus 5.5 for it on that day.
 [model.chat]
 checked = 2026-12-21
 

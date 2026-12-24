@@ -15,8 +15,10 @@ words, to show how much a model loses when it has to read a graph."""
 
 [[step]]
 when = "February 2027"
-text = """A second edition of the questions: the same types of question with
-new numbers, so that no answer can be known from the first edition."""
+text = """A second edition of the questions: the same types of question,
+drawn again with new numbers, so that the answers of the first edition are of
+little use. A few questions can come out the same, where a type has few
+different ones."""
 
 [[step]]
 when = "From May 2027"

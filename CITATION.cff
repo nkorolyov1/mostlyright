@@ -4,8 +4,8 @@
 # "license" below is the licence of the code. The question editions and the
 # documents are under CC BY 4.0: see LICENSE-DATA and the readme.
 #
-# To add at the first public release: date-released, and the DOI under
-# "identifiers".
+# No release yet: date-released and the DOI (under "identifiers") come with
+# the first one.
 cff-version: 1.2.0
 message: >-
   If you use this software, its question editions or its results, please cite

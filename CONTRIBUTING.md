@@ -14,8 +14,9 @@ changed".
 
 ## Say what the guide should measure
 
-If you teach a course and miss a type of question, a subject or a language,
-open an issue and describe it: two or three example exercises with their
+If you teach a course and find that a type of question, a subject or a
+language is missing, open an issue and describe it: two or three example
+exercises with their
 answers help most. A question fits the guide when it has one exact answer that
 a program can compute and check.
 
@@ -33,9 +34,12 @@ A few rules keep the results trustworthy:
 - Every reference answer is computed in two independent ways before a model is
   asked, and a program checks each reply. No AI model judges an answer.
 - A published log is a record of a run. It is never rewritten.
-- A change to how questions are made, asked or checked gets a new method
-  version (`src/mostlyright/rules.py`) and a note in
-  `src/mostlyright/changes.toml`. A change to the pages gets a note there too.
+- A change to how answers are checked, or to a rule or a number of the
+  method, gets a new method version (`src/mostlyright/rules.py`). A change to
+  the wording sent to a model gets a new prompt version, and a change to how
+  questions are made a new generator version (`docs/METHOD.md`, section 7).
+  Each gets a note in `src/mostlyright/changes.toml`, and so does a change to
+  the pages.
 - New code comes with tests. The pages are written in plain words.
 
 Keep a pull request to one subject, with a subject line of 72 characters at

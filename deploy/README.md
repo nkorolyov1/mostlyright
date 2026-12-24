@@ -428,9 +428,11 @@ not this server: its sign-in stays where it is, and only the logs travel.
 ## The harder questions
 
 The guide can have a second table, with harder questions. Name their edition
-in the file of models, before the first table. `harder-2026-12` ships with the
-program. For another one, make it ("Harder questions" in the README of the
-project), copy the file to `/etc/mostlyright` and give its path instead:
+in the file of models, before the first table. The file of models of this
+bundle leaves it off: take the `#` away from its line
+`# harder_edition = "harder-2026-12"`. That edition ships with the program.
+For another one, make it ("Harder questions" in the README of the project),
+copy the file to `/etc/mostlyright` and give its path instead:
 
 ```toml
 harder_edition = "harder-2026-12"

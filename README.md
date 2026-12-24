@@ -52,13 +52,14 @@ Version 0.1. What has been done and what has not:
   every one of the 4,800 planted outcomes, and the warnings appear exactly
   where a high share of wrong answers was planted.
 - A separate algebra program (SymPy) rewrote the reference answers of all
-  1,200 questions in other forms and changed their values: of 79,050 such
-  replies, the checker judged every rewritten form correct and every changed
-  value incorrect.
-- The wrong-suggestion test has been tried with simulated models only: on four
-  of them, with planted shares of taking the student's answer, the report
+  1,200 questions in other forms and changed their values: of 73,752 such
+  replies, the checker judged each of the 51,250 rewritten forms correct and
+  each of the 22,502 changed values incorrect.
+- The wrong-suggestion test was first tried with simulated models: on four of
+  them, with planted shares of taking the student's answer, the report
   recovers every planted count, and the warning appears only for the model
-  that was made to give in often.
+  that was made to give in often. The guide asks it of each real model that
+  has finished its questions.
 - The picture test has been tried in the same way, with planted shares of
   misread pictures, and on 22 December 2026 with three Claude models through
   Claude Code. Every picture is counted again in its pixels before it is used.
@@ -66,15 +67,19 @@ Version 0.1. What has been done and what has not:
   of misread graphs: the report recovers every planted count, and the warning
   appears only for the model that was made to misread often. Every picture is
   read again from its pixels before it is used.
-- The table of harder questions has been tried with simulated models, and with
-  60 trial questions put to real models. The trial is not part of the guide.
-  The first edition of harder questions is `harder-2026-12`: 600 questions,
-  drawn on 24 December 2026 from a value of a public randomness beacon.
-- Real models have been asked since 21 December 2026: the five models that
-  cost nothing to call, in daily sessions on a server. Their results are not
-  kept in this repository. On the first day, a reply that came in several
-  parts showed an error in how replies were read: the parts are now joined as
-  they are (method 0.2), and no answer read the old way is used.
+- The table of harder questions was first tried with simulated models, and
+  with 60 trial questions put to real models. The trial is not part of the
+  guide. The first edition of harder questions is `harder-2026-12`: 600
+  questions, drawn on 24 December 2026 from a value of a public randomness
+  beacon. The guide has asked it since that day.
+- Real models have been asked since 21 December 2026: first the five models
+  that cost nothing to call, in daily sessions on a server, and since
+  22 December 2026 models of Anthropic through Claude Code, on the maker's
+  own computer. Their results are not kept in this repository: the guide,
+  <https://mostlyright.org/>, shows them with their logs. On the first day, a
+  reply that came in several parts showed an error in how replies were read:
+  the parts are now joined as they are (method 0.2), and no answer read the
+  old way is used.
 - `mostlyright run` was first tried with simulated models: a run made in
   several sessions gives the same report as the run in one piece, a session
   that is killed loses no scored answer, and the limits of a day and of
@@ -243,9 +248,12 @@ computer and with your own subscription only, read the terms of your plan
 first, and never copy its sign-in to a server: to publish the results, copy the
 logs ([deploy/README.md](deploy/README.md)).
 
-[deploy/models.toml](deploy/models.toml) is a complete file with models that
-cost nothing to call, and [deploy/README.md](deploy/README.md) describes how
-to hold sessions every day on a server.
+[deploy/models.toml](deploy/models.toml) is a complete file: five models that
+cost nothing to call, and models that cost money, most of them switched off.
+Three models of Anthropic are switched on in it, and are asked as soon as
+`ANTHROPIC_API_KEY` is set, each inside its `budget_usd`.
+[deploy/README.md](deploy/README.md) describes how to hold sessions every day
+on a server.
 
 ## Four outcomes
 
@@ -570,9 +578,10 @@ uv run mostlyright build-edition hard-2027-02 --harder --per-template 40 --out h
 ## Limits
 
 The guide measures computational exercises with one exact answer, four
-question types per subject, in English, one run per model and effort. It does
-not measure proofs, explanations or teaching quality, and a subject here is not
-a whole course. The full list is in [docs/METHOD.md](docs/METHOD.md#8-limits).
+question types per subject and five harder ones, in English, one run per model
+and effort. It does not measure proofs, explanations or teaching quality, and
+a subject here is not a whole course. The full list is in
+[docs/METHOD.md](docs/METHOD.md#8-limits).
 
 ## Development
 

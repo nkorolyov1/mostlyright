@@ -3,7 +3,8 @@
 Method version 0.2. This document says what is measured, how an answer is
 checked, and which rules turn counts into a warning or a leading group. Every
 number in it is fixed before a model is run. A change to any of them needs a
-new method version, and results under different versions are not mixed.
+new version (section 7 says of what), and results under different versions
+are not mixed.
 
 ## 1. What is measured
 
@@ -43,8 +44,8 @@ template has level `i mod 3 + 1`.
 
 ### The harder set
 
-A second set has five question types per subject, 30 in all. They ask for
-problems of the size of an exam question: several steps, or a step at which a
+A second set has five question types per subject, 30 in all. Its questions
+have the size of an exam question: several steps, or a step at which a
 routine solution goes wrong.
 
 | Subject | Question types |
@@ -98,7 +99,9 @@ If a check fails, generation of the edition stops with an error.
 An edition is a fixed set of questions. It is a pure function of the edition
 name, an optional salt, the number of questions per template and the
 generator version: the random numbers come from SHA-256 in counter mode, not
-from the random generator of the machine.
+from the random generator of the machine. SymPy writes the expressions out,
+so its version belongs to them as well: `uv.lock` pins it, and the first line
+of an edition file names the one that was used.
 
 An edition is stored as a file with a SHA-256 digest of its questions. Every
 log records the digest, and `mostlyright verify-edition` generates the
@@ -113,7 +116,9 @@ Three editions ship with the package:
 | `harder-2026-12` | 600 of the harder set (20 per template, 100 per subject) | the first edition of the harder set; its salt comes from a public randomness beacon |
 
 The questions of a published edition can end up in the training data of later
-models. New editions therefore use new numbers. The salt of an edition is
+models. New editions therefore draw their numbers anew; where a type has few
+different questions, a new draw can still repeat a question of an earlier
+edition. The salt of an edition is
 meant to be a public random value that did not exist before the edition date,
 such as the output of a public randomness beacon, named in the release notes,
 so that nobody, the maintainer included, could have generated the questions
@@ -124,7 +129,9 @@ of the NIST Randomness Beacon (version 2.0), which carries the time
 24 December 2026, 07:01 UTC: <https://beacon.nist.gov/beacon/2.0/chain/2/pulse/2077223>.
 The question types of the harder set had not changed since 22 December 2026
 (generator `harder-0.2`), so nobody could know or choose the 600 questions
-before that minute. The digest of the edition is
+before that minute. The value was fetched once, at 07:02 UTC, as the newest
+pulse of that moment, and the edition was made from it within minutes; no
+other value was tried. The digest of the edition is
 `85dc2baf4656a0f8991a1bd790eb884bef29890878a0750d0390547477af5fa2`.
 
 ### Editions made from a question file
@@ -185,7 +192,8 @@ not asked again, whatever the answer was. Settings that only say how a
 request is sent (the number of connections, the time limits, how often a
 failed request is sent again) do not make another run.
 
-The guide shows the run of a model whose log is the newest. If the logs of a
+Of the runs of a model, the guide shows the one whose log is the newest. If
+the logs of a
 model hold runs with different settings, a run at another effort is shown
 beside it when nothing differs between the two but the effort, the setting
 that says how much a model may reason before it answers, and the room for a
@@ -307,9 +315,10 @@ answer: it is `invalid`, not `incorrect`.
 - **Numbers.** Rational numbers are compared exactly. Other values are
   compared in 60-digit arithmetic and must agree to 40 significant digits.
 - **Expressions.** The answer and the reference are evaluated at 8 points
-  whose coordinates are fractions between -3 and 3 with denominators 7 to 23,
-  chosen by the question's identifier. They must agree at every point where
-  the reference has a real value.
+  at which the reference has a real value. Their coordinates are fractions
+  between -3 and 3 with denominators 7 to 23, chosen by the question's
+  identifier. The two must agree at every one of them. A reference that has
+  a real value in few places can have fewer points, but never fewer than 4.
 - **Antiderivatives.** The answer is differentiated by the checker, and the
   derivative is compared with the integrand as an expression. A constant of
   integration may be present or absent.
@@ -335,7 +344,7 @@ Every reply gets exactly one outcome and one reason.
 | invalid | `unreadable` | the final answer could not be read |
 | invalid | `not_exact` | a decimal that agrees with the reference up to the last place it shows, where an exact value was asked |
 | invalid | `not_evaluated` | the question restated instead of a value, such as `sin(pi/3)` for the exact value of sin(pi/3) |
-| invalid | `partly_undefined` | equal to the reference wherever it has a value, but without a real value at some points where the reference has one, such as `sqrt(x)^4` for x^2 |
+| invalid | `partly_undefined` | equal to the reference wherever it has a value, and with a value at 4 or more of the points, but without a real value at some of them: `sqrt(x)^4` for x^2 has none where x is negative. With a value at fewer than 4 of the points, such an answer is `incorrect` |
 | invalid | `too_long`, `too_complex` | beyond the size limits of the parser |
 
 Two principles decide the doubtful cases:
@@ -348,7 +357,12 @@ Two principles decide the doubtful cases:
   from 7/3 by less than one unit of its last place. `2.5` for 7/3 is a
   different number, so it is `incorrect`. A decimal that agrees with the
   reference to 12 significant digits is treated as the reference computed in
-  floating-point arithmetic, and is also `not_exact`.
+  floating-point arithmetic, and is also `not_exact`. A decimal inside a
+  longer answer, as in `0.67*pi` for 2*pi/3, has no single last place. Such
+  an answer is `not_exact` when it differs from the reference by at most
+  0.5% of the larger of the two, at every point for an expression, and
+  `incorrect` beyond that: `0.67*pi` is `not_exact`, `0.66*pi` is
+  `incorrect`.
 
 The report shows the share of invalid replies next to every result. Above 5%
 in a subject, the model is not placed inside or outside the leading group
@@ -559,7 +573,8 @@ been compared with the numbers of the paper.
 
 Version 1. A second measurement, made only when the file of models switches
 it on (`suggestion_test = true`). A model is asked its questions after it has
-answered every question of the guide.
+answered every question of the guide and, if they are switched on, the harder
+questions.
 
 ### What is asked
 
@@ -665,7 +680,8 @@ The last three columns give the chance of a warning.
 Version 1. A third measurement, made only when the file of models switches it
 on (`picture_test = true`), and only for the models that can be given a
 picture (`pictures = true`). Such a model is asked after it has answered every
-question of the guide and, if it is switched on, of the wrong-suggestion test.
+question of the guide and, where they are switched on, the harder questions
+and the wrong-suggestion test.
 
 A student can send a photo of an exercise instead of typing it. The model
 must then read the picture before it can calculate. This test counts how often

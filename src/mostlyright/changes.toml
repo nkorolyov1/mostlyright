@@ -1,10 +1,28 @@
 # What changed in the guide, the newest first: its method and its pages.
 #
-# The page "Method" lists these changes under Versions, beside the versions in
-# use, which the program reads from the logs.  Each change has a day (UTC), the
-# part it changes (method or pages), the new version for the method, and one
-# paragraph.  tests/mostlyright/test_site.py checks that the newest change of
-# the method names the version that the program uses.
+# The page "Method" lists these changes under "What changed", below the
+# versions in use, which the program reads from the logs.  Each change has a
+# day (UTC), the part it changes (method or pages), the new version for the
+# method, and one paragraph.  tests/mostlyright/test_site.py checks that the
+# newest change of the method names the version that the program uses.
+
+[[change]]
+date = 2026-12-24
+part = "pages"
+text = """The method document, which is kept with the program, names two numbers of the \
+checker that it had left out. An answer that agrees with the right one wherever it has a value, \
+but has no value at some of the points at which the two are compared, is not counted as wrong \
+when it has a value at 4 or more of them; with fewer it is counted as wrong. A rounded decimal \
+inside a longer answer, as in 0.67*pi, is not counted as wrong when the whole answer lies within \
+0.5% of the right value; beyond that it is. Both numbers have been in the program since its \
+first version of 21 December 2026, and no verdict changes."""
+
+[[change]]
+date = 2026-12-24
+part = "pages"
+text = """The page About says more carefully what a second edition of the questions will give: \
+the same types of question, drawn again with new numbers. A few questions can come out the same \
+as in the first edition, where a type has few different ones."""
 
 [[change]]
 date = 2026-12-24
