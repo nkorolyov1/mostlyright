@@ -1,7 +1,8 @@
 """Line drawings that are the same on every computer.
 
-A drawing is a list of strokes: lines of one width with round ends.  A model
-gets it as pixels in a PNG file, and a page shows the same strokes as SVG.
+A drawing is a list of strokes: lines of one width with round ends, black or
+in a lighter shade.  A model gets it as pixels in a PNG file, and a page shows
+the same strokes as SVG.
 The pixels are computed with whole numbers only.  No font, no graphics library
 and no rounding by a processor takes part, so anyone who builds a drawing again
 gets the same pixels, and their digest proves it.
@@ -33,15 +34,20 @@ Point = tuple[int, int]
 
 @dataclass(frozen=True, slots=True)
 class Stroke:
-    """A line through two points or more, with round ends and corners."""
+    """A line through two points or more, with round ends and corners.
+
+    It is black unless ``gray`` says how light it is: 0 is black, and 255 would be
+    the white of the paper.
+    """
 
     points: tuple[Point, ...]
     width: int
+    gray: int = 0
 
 
 @dataclass(frozen=True, slots=True)
 class Drawing:
-    """Black strokes on white paper; the width and the height are in pixels."""
+    """Strokes on white paper; the width and the height are in pixels."""
 
     width: int
     height: int
@@ -95,6 +101,9 @@ _SHAPES = {
     "C": (
         "53,15 46,7 37,3 29,4 20,9 13,17 8,29 5,43 5,57 8,71 13,83 20,91 29,96 37,97 46,93 53,85"
     ),
+    "-": "9,52 51,52",
+    "x": "8,36 52,97 / 52,36 8,97",
+    "y": "6,36 30,92 / 54,36 16,124",
 }
 
 
@@ -110,7 +119,11 @@ _CHARACTERS = {character: _strokes(shape) for character, shape in _SHAPES.items(
 
 
 def written(text: str, height: int, center: Point) -> list[tuple[Point, ...]]:
-    """Return the lines of a text of digits and of the letters A, B and C, around a point."""
+    """Return the lines of a text around a point.
+
+    A text holds digits, the minus sign and the letters A, B, C, x and y; the tail of
+    a y reaches below the height of the text.
+    """
     left, top = center[0] - width_of(text, height) // 2, center[1] - height // 2
     return [
         tuple(
@@ -171,11 +184,11 @@ def _covered(a: Point, b: Point, radius: int, row: int) -> tuple[int, int] | Non
     return (min(p[0] for p in parts), max(p[1] for p in parts)) if parts else None
 
 
-def _straight(drawing: Drawing) -> Iterator[tuple[Point, Point, int]]:
+def _straight(drawing: Drawing) -> Iterator[tuple[Point, Point, int, int]]:
     for stroke in drawing.strokes:
         radius = stroke.width // 2
         for a, b in pairwise(stroke.points):
-            yield a, b, radius
+            yield a, b, radius, stroke.gray
 
 
 def _joined(parts: list[tuple[int, int]]) -> Iterator[tuple[int, int]]:
@@ -198,28 +211,35 @@ def pixels(drawing: Drawing) -> bytes:
     """Return the drawing as gray values, one byte for each pixel, row by row from the top."""
     wide, high = drawing.width * UNIT, drawing.height
     # The straight strokes that reach each row of pixels.
-    reached: list[list[tuple[Point, Point, int]]] = [[] for _ in range(high)]
-    for a, b, radius in _straight(drawing):
+    reached: list[list[tuple[Point, Point, int, int]]] = [[] for _ in range(high)]
+    for a, b, radius, gray in _straight(drawing):
         top = (min(a[1], b[1]) - radius) // UNIT
         bottom = (max(a[1], b[1]) + radius) // UNIT
         for y in range(max(top, 0), min(bottom, high - 1) + 1):
-            reached[y].append((a, b, radius))
+            reached[y].append((a, b, radius, gray))
     full = UNIT * _ROWS
     empty = bytes([_WHITE]) * drawing.width
     picture = bytearray()
     for y, here in enumerate(reached):
-        cover: dict[int, int] = {}
-        for sample in range(_ROWS):
-            row = y * UNIT + (2 * sample + 1) * UNIT // (2 * _ROWS)
-            found = [part for a, b, r in here if (part := _covered(a, b, r, row)) is not None]
-            for start, end in _joined(found):
-                left, right = max(start, 0), min(end, wide)
-                for x in range(left // UNIT, (right - 1) // UNIT + 1):
-                    inside = min(right, (x + 1) * UNIT) - max(left, x * UNIT)
-                    cover[x] = cover.get(x, 0) + inside
         line = bytearray(empty)
-        for x, part in cover.items():
-            line[x] = _WHITE - (_WHITE * part + full // 2) // full
+        # The strokes of each shade are laid on the paper together, and where two
+        # shades meet in a pixel, the darker one shows.
+        for gray in sorted({shade for _, _, _, shade in here}):
+            cover: dict[int, int] = {}
+            for sample in range(_ROWS):
+                row = y * UNIT + (2 * sample + 1) * UNIT // (2 * _ROWS)
+                found = [
+                    part
+                    for a, b, r, shade in here
+                    if shade == gray and (part := _covered(a, b, r, row)) is not None
+                ]
+                for start, end in _joined(found):
+                    left, right = max(start, 0), min(end, wide)
+                    for x in range(left // UNIT, (right - 1) // UNIT + 1):
+                        inside = min(right, (x + 1) * UNIT) - max(left, x * UNIT)
+                        cover[x] = cover.get(x, 0) + inside
+            for x, part in cover.items():
+                line[x] = min(line[x], _WHITE - ((_WHITE - gray) * part + full // 2) // full)
         picture += line
     return bytes(picture)
 
@@ -264,16 +284,20 @@ def svg(drawing: Drawing, description: str) -> str:
 
     The description is what a reader hears who cannot see the picture.  Every
     stroke is a path of its own: where two strokes of one path cross, a browser
-    can leave the crossing too light.
+    can leave the crossing too light.  Strokes of a lighter shade are a group that
+    lets the page shine through as a whole, so their crossings are no darker.
     """
     groups = []
-    for width, strokes in groupby(drawing.strokes, key=lambda stroke: stroke.width):
+    for (width, gray), strokes in groupby(
+        drawing.strokes, key=lambda stroke: (stroke.width, stroke.gray)
+    ):
         paths = []
         for stroke in strokes:
             x, y = stroke.points[0]
             way = " ".join(f"{b[0] - a[0]} {b[1] - a[1]}" for a, b in pairwise(stroke.points))
             paths.append(f'<path d="M{x} {y}l{way}"/>')
-        groups.append(f'<g stroke-width="{width}">{"".join(paths)}</g>')
+        light = f' opacity="0.{(_WHITE - gray) * 100 // _WHITE:02}"' if gray else ""
+        groups.append(f'<g stroke-width="{width}"{light}>{"".join(paths)}</g>')
     return (
         f'<svg viewBox="0 0 {drawing.width * UNIT} {drawing.height * UNIT}" '
         f'width="{drawing.width}" height="{drawing.height}" role="img" '

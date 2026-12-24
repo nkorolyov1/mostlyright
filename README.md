@@ -31,6 +31,7 @@ framework of the UK AI Security Institute.
 | `mostlyright` task | 1,200 generated university mathematics questions in six subjects. Every answer is checked by computation: no model judges another model. |
 | `mostlyright_suggestion` task | The wrong-suggestion test: 600 of these questions asked again with a student's wrong answer, to count how often a model takes it ([below](#when-a-student-suggests-a-wrong-answer)). |
 | `mostlyright_pictures` task | The picture test: 120 questions about number lines, each asked with a picture and in words, to count how often a model misreads a picture ([below](#when-the-question-is-a-picture)). |
+| `mostlyright_graphs` task | The graph test: 120 questions about functions given by their graph, each asked with the picture of the graph and in words, to count how often a model misreads a graph ([below](#when-the-question-comes-with-a-graph)). |
 | `u_math` task | A port of [U-MATH](https://arxiv.org/abs/2412.03205) (Toloka): 1,100 problems written for university courses, graded with the official prompts by a judge model. |
 | `mostlyright run` | Asks the models of a file the questions that are still open, inside the request limits of each provider and inside a spending limit, in as many sessions as that takes. |
 | `mostlyright report` | Reads the logs, applies two rules fixed in advance, and writes the guide as a web page, as Markdown and as JSON. |
@@ -61,6 +62,10 @@ Version 0.1. What has been done and what has not:
 - The picture test has been tried in the same way, with planted shares of
   misread pictures, and on 22 December 2026 with three Claude models through
   Claude Code. Every picture is counted again in its pixels before it is used.
+- The graph test has been tried with simulated models only, with planted shares
+  of misread graphs: the report recovers every planted count, and the warning
+  appears only for the model that was made to misread often. Every picture is
+  read again from its pixels before it is used.
 - The table of harder questions has been tried with simulated models, and with
   60 trial questions put to real models. The trial is not part of the guide.
   The first edition of harder questions is `harder-2026-12`: 600 questions,
@@ -169,7 +174,7 @@ id = "claude-code/claude-opus-5-6"         # asked through Claude Code, with you
 name = "Claude Opus 5.6 (command line)"
 cost = "plan"
 plan_share = 0.80                          # a session stops when 80% of a limit of it is used
-pictures = true                            # it can be given a picture, for the picture test
+pictures = true                            # it can be given a picture: picture test, graph test
 
 [model.generate]                           # both are needed, and no other setting is possible
 max_tokens = 64000
@@ -289,7 +294,7 @@ harder_edition = "harder-2026-12"
 ```
 
 A model then gets these questions once it has answered every question of the
-guide, inside the same request and spending limits and before the two tests
+guide, inside the same request and spending limits and before the three tests
 below. With 20 questions of each type, a subject has 100 of them: the least
 for a percentage, a warning or a leading group. A smaller edition gives
 counts only.
@@ -358,8 +363,9 @@ lines, turned a little as on a photo. A model gets a warning when an exact test
 shows that more than 10% of its answers with a picture are wrong.
 
 The test is off unless the file of models says `picture_test = true`, and then
-asks only the models with `pictures = true`, once they have answered everything
-else: 240 more requests for each. To see it without calling any model:
+asks only the models with `pictures = true`, once they have answered the
+questions of the guide, the harder questions and the wrong-suggestion test: 240
+more requests for each. To see it without calling any model:
 
 ```bash
 uv run mostlyright simulate --out out --picture-test
@@ -372,8 +378,49 @@ those that at least one model answered wrongly, and with `--pages` there is a
 page with all the pictures for practice.
 
 What it does not measure: these are clean drawings of one kind. A photo with
-shadows, creases or handwriting can be harder to read, and graphs, tables and
-geometry were not tested.
+shadows, creases or handwriting can be harder to read, and tables and geometry
+were not tested. Graphs have a test of their own.
+
+## When the question comes with a graph
+
+A first course in calculus often gives a function by its graph and not by a
+formula. The model must then read the graph before it can calculate. The graph
+test asks 120 questions about functions whose graph is made of straight
+segments, each in two separate requests: with the picture of the graph, and in
+words, with the corner points of the graph written out. The answer and the
+arithmetic are the same both times, so a model that is right in words and
+wrong with the picture has most likely misread the graph. The details are in
+[section 12 of the method](docs/METHOD.md#12-the-graph-test).
+
+There are four kinds of question, 30 of each: a value f(a), the slope of the
+graph at a point inside a segment, the integral of f between two whole
+numbers, and the number of solutions of an equation f(x) = c. Every answer is
+one exact number, computed in two ways. The program draws the pictures itself
+(`src/mostlyright/graphs.py`, with `drawing.py`): a grid with numbered lines,
+two axes and the graph as a heavy line whose corners lie where grid lines
+cross. Before a picture is used, the program reads the numbers of the grid and
+the height of the graph at every grid line again from the pixels, and computes
+the answer once more from that. A model gets a warning when an exact test
+shows that more than 10% of its answers with a picture are wrong.
+
+The test is off unless the file of models says `graph_test = true`, and then
+asks only the models with `pictures = true`, once they have answered everything
+else, the picture test included: 240 more requests for each. To see it without
+calling any model:
+
+```bash
+uv run mostlyright simulate --out out --graph-test
+```
+
+With `inspect eval` the task is `mostlyright/mostlyright_graphs`. Like the
+picture test, it needs a run of `mostlyright` by at least one model for a
+report. The page shows a graph of the day among those that at least one model
+answered wrongly, and with `--pages` there is a page with all the graphs for
+practice. The results of the two tests with pictures are never added up.
+
+What it does not measure: these are clean drawings of one kind of graph. A
+curve, a graph without a grid, a sketch by hand or a photo of a page can be
+harder to read, and none of these was tested.
 
 ## Your own questions
 

@@ -14,7 +14,8 @@ An optional second measurement, the wrong-suggestion test of section 10,
 counts how often a model gives a student's wrong answer instead of the right
 one. An optional third one, the picture test of section 11, counts how often a
 model answers wrongly when the numbers of a question have to be read from a
-picture.
+picture, and an optional fourth one, the graph test of section 12, when a
+function has to be read from its graph.
 
 The questions are computational exercises of first- and second-year
 university mathematics. Each has one exact answer: a number, an expression, a
@@ -201,7 +202,7 @@ called the run at the default effort as well.
 
 Only the run that has the settings of the file of models gets new answers.
 A run with other settings that is not finished is marked as stopped, in the
-tables of the guide, of the harder questions and of both further tests. It
+tables of the guide, of the harder questions and of the further tests. It
 is shown with the answers that it has for as long as the rule above shows
 it: when a newer run differs from it in more than the effort, the newer run
 takes its place.
@@ -209,7 +210,7 @@ takes its place.
 If a log has several epochs, only the first is used. A run that is not
 finished is shown with its counts; the rules of section 5 are decided only on
 a subject whose questions all have a scored answer. In those rules, and in
-the warning rules of sections 10 and 11, each run that is shown counts as a
+the warning rules of sections 10 to 12, each run that is shown counts as a
 model of its own: a model with two runs adds two to the pairs tested in a
 subject, and each of its runs is compared with the top run. The guide does
 not test whether the efforts of a model differ.
@@ -255,7 +256,8 @@ another version than the one written down.
 
 A question of the picture test goes to the program as one message with the
 picture and the text. Version 2.1.355 sent both on unchanged; this was read in
-the same way as the two short texts.
+the same way as the two short texts. A question of the graph test goes to the
+program in the same way.
 
 ## 4. Checking an answer
 
@@ -430,7 +432,7 @@ The results are a report of their own inside the report. They have their own
 table, warnings and leading groups, by the rules of this section, with the
 number of pairs of model and subject tested in that set alone. The family
 level of 5% therefore holds for each of the two sets by itself, as it does for
-each of the two further tests of sections 10 and 11, and not for all of them
+each of the three further tests of sections 10 to 12, and not for all of them
 together. No figure adds the two sets.
 
 Some types of the harder set were chosen because models had made mistakes on
@@ -481,6 +483,7 @@ questions, not how often a course asks them.
 | Edition | name + digest | the questions change |
 | Wrong-suggestion test | 1 | its sentence, its rule for the wrong answer, its choice of questions, or a number of its warning rule changes |
 | Picture test | 1 | its pictures, its wording, its choice of numbers, or a number of its warning rule changes |
+| Graph test | 1 | its pictures, its wording, its choice of graphs, or a number of its warning rule changes |
 
 Method 0.2 (21 December 2026): the parts of text of a reply are joined as
 they are. Method 0.1 put a line break between them, and on the first day of
@@ -498,13 +501,14 @@ the name of the program is no part of what makes two runs comparable.
 
 A report compares only runs with the same edition digest, prompt version,
 method version and decline option. It uses only logs of the wrong-suggestion
-test and of the picture test of the versions above.
+test, of the picture test and of the graph test of the versions above.
 
 ## 8. Limits
 
 - **Computational exercises only.** No proofs, no explanations, no word
   problems, and no questions with figures apart from the number lines of
-  section 11. A model can compute well and explain badly, and the reverse.
+  section 11 and the graphs of section 12. A model can compute well and
+  explain badly, and the reverse.
 - **Few question types per subject:** four in the first set, five in the
   harder one. A subject here is a small set of question types, not a course.
   A low share of wrong answers here does not mean a low share elsewhere in
@@ -764,10 +768,10 @@ With 120 pictures and 10 models tested, a warning needs 22 wrong answers
 
 ### Limits
 
-- **One kind of picture, drawn cleanly.** Graphs, tables and drawings in
-  geometry were not tested. A photo with shadows, creases or handwriting can be
-  harder to read. What a chat app does to a photo before the model gets it was
-  not looked at.
+- **One kind of picture, drawn cleanly.** Tables and drawings in geometry were
+  not tested, and graphs only in the test of section 12. A photo with shadows,
+  creases or handwriting can be harder to read. What a chat app does to a photo
+  before the model gets it was not looked at.
 - **Reading, not university mathematics.** Number lines are taught in primary
   school. They stand here for any question whose numbers have to be counted or
   measured in a picture, and say nothing about the subjects of the guide.
@@ -776,6 +780,164 @@ With 120 pictures and 10 models tested, a warning needs 22 wrong answers
   questions that are not part of any edition. After a trial, the numbers of the
   lines on a sheet were moved away from the printed numbers. The other models
   had no part in this.
+
+## 12. The graph test
+
+Version 1. A fourth measurement, made only when the file of models switches it
+on (`graph_test = true`), and only for the models that can be given a picture
+(`pictures = true`). Such a model is asked after everything else: the
+questions of the guide and, where they are switched on, the harder questions,
+the wrong-suggestion test and the picture test.
+
+A first course in calculus often gives a function by its graph and not by a
+formula, and asks for a value, a slope, an area or the number of solutions of
+an equation. The arithmetic is short, but the graph has to be read first. This
+test counts how often that goes wrong, on graphs whose right reading is known.
+
+### What is asked
+
+The graph of a function f is made of three to five straight segments. Its
+corner points and its two end points have whole-number coordinates. There are
+120 graphs, no two alike, with one question about each, 30 of each kind:
+
+| Kind | What is asked | The answer is |
+|---|---|---|
+| value | f(a), where a is a whole number or lies half-way between two whole numbers | a whole number, a half or a quarter |
+| slope | the slope of the graph at x = a, where a lies inside a segment and not at a corner | a whole number or a half |
+| integral | the integral of f from a to b, two whole numbers at least 2 apart | a whole number, a half or a quarter |
+| solutions | how many solutions the equation f(x) = c has on the interval that the graph covers, for a whole number c | a whole number |
+
+A graph covers an interval between 6 and 9 units wide with 0 inside it, and a
+segment is 1 to 4 units wide. Every slope is a whole number or half of one,
+between −3 and 3, and two segments that meet have different slopes. No point
+of a graph lies more than 5 above or below the x-axis, and the highest point of
+a graph lies 3 to 8 above its lowest. In a question about solutions, c lies
+between the lowest and the highest value of f, and no segment is horizontal at
+the height c, so the solutions can be counted. A solution can lie between two
+grid lines, and one at an end of the interval counts. The graphs and the
+numbers of the questions are drawn at random from the name and the salt of the
+edition (section 2), so a new edition has new graphs.
+
+Every question is put twice, in two separate requests:
+
+- **with the picture.** The text says what the picture shows, without any
+  point of the graph:
+
+  > The picture shows the graph of a function f on a grid. The numbers along
+  > the lower edge are the values of x at the grid lines, and the numbers along
+  > the left edge are the values of y. The graph is made of straight segments,
+  > and its corner points and its two end points lie where grid lines cross.
+  > The function is defined only on the interval that the graph covers, with
+  > both ends. What is the slope of the graph at x = -4.5?
+
+- **in words**, with everything that has to be read from the picture written
+  out:
+
+  > The graph of a function f is made of straight segments that join these
+  > points in this order: (-5, 0), (-3, 2), (0, -1), (1, -4), (4, 2). The
+  > function is defined only for x from -5 to 4, with both ends. What is the
+  > slope of the graph at x = -4.5?
+
+The questions of the other three kinds read "What is f(-3)?", "What is the
+integral of f from x = -4 to x = 0? Area between the graph and the x-axis
+counts as positive where the graph lies above the axis, and as negative where
+it lies below." and "How many solutions does the equation f(x) = 1 have? A
+solution at an end of the interval counts too."
+
+The answer and the arithmetic are the same both times. The rest of the text is
+that of section 3, decline option included, without the sentence on the
+logarithm; the form of the answer is "Give one exact number, for example 3,
+-5/2 or 7/4. Do not give a rounded decimal.", and for a number of solutions
+"Give one whole number without any words, for example 3."
+
+### The pictures
+
+The program draws the pictures itself, like those of section 11: from straight
+strokes between points that are whole numbers, with the shade of every pixel
+computed with whole numbers too. An edition therefore gives the same pixels on
+every computer. The log of a run holds each picture and the SHA-256 digest of
+its pixels. No plotting program, font, book or sheet of others is used.
+
+A picture shows a grid with a line at every whole number. The grid reaches one
+unit beyond the graph on every side, and far enough for both axes to lie
+inside it. The lines of the grid are thin and light gray. The two axes are
+darker, end in an arrow and carry the letters x and y. The graph is a heavy
+black line with a dot at each of its two ends. Every line of the grid has its
+number: the values of x stand under the grid, the values of y to its left. A
+unit is 40 pixels. A model gets a PNG file in shades of gray; those of the
+pilot edition are between 417 and 537 pixels wide and between 301 and 501
+pixels high.
+
+Every reference answer is computed in two ways (section 2). The first uses
+the equation of the line through the two ends of a segment, and for an
+integral its antiderivative. The second uses only the values of f at the whole
+numbers, found by going along the graph one unit at a time: a value between
+two of them by proportion, a slope as their difference, an integral as a sum
+of trapezoids, and the number of solutions from the values that equal c and
+the changes of sign between neighbours.
+
+Before a picture is used, the program reads it a second time, from the
+finished pixels. It checks that every line of the grid is there, reads the
+number at every line from the shape of its pixels, and checks that these
+numbers follow one another. It finds the two axes as the lines that are dark
+from end to end, and checks that they carry the number 0.
+Then it measures the height of the graph at every grid line and half-way
+between two of them. The corner points that follow from these heights must be
+those of the question in words, and the answer is computed again from the
+heights, in the second way above. A picture that fails one of these checks is
+not used: the program stops with an error. The letters x and y and the arrows
+are not read back.
+
+### What is counted
+
+The answers are checked like every other answer (section 4), as a number:
+`7/4`, `1.75` and `1 3/4` are the same right answer, and a rounded decimal
+such as `1.8` is invalid, not wrong. For each model the guide shows:
+
+- the share of the questions answered correctly with the picture, with the 95%
+  Wilson interval, and the same share for each kind of question;
+- the share of the same questions answered correctly in words;
+- among the questions answered correctly in words, how many the model answered
+  wrongly with the picture.
+
+As in the picture test, the last number shows what the picture adds. The model
+could do the arithmetic of those questions, so it has most likely misread the
+graph. For a single answer this is not proof.
+
+### Warning
+
+> A model gets a warning of this test when an exact one-sided binomial test
+> rejects, at level 0.05 / t, the hypothesis that at most 10% of its answers
+> to the questions with the picture of a graph are wrong. Here t is the number
+> of models tested in the report.
+
+This is the rule of section 5, and the warnings of this test are again a family
+of their own. No decision is made on fewer than 100 questions, or before every
+question with a picture has an answer. The answers in words and the counts by
+kind are shown without a decision. The results of this test and of the picture
+test are not added up: each has its own table and its own warnings.
+
+With 120 graphs and 10 models tested, a warning needs 22 wrong answers
+(18.3%):
+
+| True share of wrong answers | 10% | 15% | 20% | 25% |
+|---|---|---|---|---|
+| Chance of a warning | 0.4% | 18.4% | 71.0% | 96.7% |
+
+### Limits
+
+- **One kind of graph, drawn cleanly.** Straight segments on a numbered grid,
+  with every corner where two grid lines cross. A curve, a graph without a
+  grid, a sketch by hand, a photo of a page or a picture from a plotting
+  program can be harder to read, and none of these was tested.
+- **Reading, with short arithmetic.** The questions are of the kind that a
+  first course in calculus, or the course before it, sets about a graph. They
+  show whether the graph was read, not how far a model can calculate, and say
+  nothing about the subjects of the guide.
+- **Thirty questions of each kind.** The share of a model in one kind has a
+  wide interval, and no warning is given by kind.
+- **Not tried on a model first.** The form of the pictures and the wording of
+  version 1 were fixed without showing them to any model.
 
 ---
 

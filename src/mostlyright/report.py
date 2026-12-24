@@ -15,7 +15,8 @@ inside the first, by the same rules; no figure adds the two together.
 Logs of the wrong-suggestion test are read apart from the others.  Each of
 their answers is paired with the answer of the same model to the same question
 asked without the suggestion, in the run that the guide shows.  Logs of the
-picture test hold both answers of a pair, to the picture and to the words.
+picture test hold both answers of a pair, to the picture and to the words, and
+so do logs of the graph test.
 """
 
 from __future__ import annotations
@@ -31,6 +32,9 @@ from typing import Any, TypeVar
 
 from inspect_ai.log import list_eval_logs, read_eval_log, read_eval_log_sample_summaries
 
+from .graphs import GRAPH_VERSION
+from .graphs import KINDS as GRAPH_KINDS
+from .graphs import TEMPLATES as GRAPH_TEMPLATES
 from .naming import earlier_name
 from .pictures import PICTURE, PICTURE_VERSION, RECORD, WORDS
 from .questions import LEVELS, SUBJECTS
@@ -55,6 +59,7 @@ SCORER_NAME = "answer_check"
 SUGGESTION_TASK_NAME = "mostlyright_suggestion"
 SUGGESTION_SCORER_NAME = "suggestion_check"
 PICTURE_TASK_NAME = "mostlyright_pictures"
+GRAPH_TASK_NAME = "mostlyright_graphs"
 OUTCOMES = ("correct", "incorrect", "declined", "invalid")
 SIMULATED_PREFIX = "mockllm/"
 #: What the identifier of a model that is asked with a subscription begins with.  It
@@ -150,7 +155,8 @@ class Answer:
     took: bool | None = None
     #: The final answer as the answer reader found it in the reply.
     given: str = ""
-    #: In the picture test: the record of the lines in the picture.
+    #: In the picture test: the record of the lines in the picture.  In the graph test:
+    #: the record of the graph and of the question about it.
     exercise: Mapping[str, Any] | None = None
 
 
@@ -180,9 +186,9 @@ class Part:
     #: When the first question of the log was started, in seconds; logs are put
     #: in order by it, because `created` is kept to the second only.
     began: float = 0.0
-    #: For a log of one of the two further tests: the version of the test, and the
-    #: number of its questions in each subject (in the picture test: for each way
-    #: of asking).  Empty for the logs of the guide.
+    #: For a log of one of the further tests: the version of the test, and the
+    #: number of its questions in each subject (in the picture test and in the graph
+    #: test: for each way of asking).  Empty for the logs of the guide.
     test_version: str = ""
     test_subjects: dict[str, int] = field(default_factory=dict)
     #: When the log was finished, or an empty text while it is written.
@@ -385,6 +391,8 @@ class Report:
     suggestion: SuggestionReport | None = None
     #: The picture test, when the folder holds logs of it for this edition.
     pictures: PictureReport | None = None
+    #: The graph test, when the folder holds logs of it for this edition.
+    graphs: GraphReport | None = None
     #: The harder questions, when their edition is named and the folder holds logs of it:
     #: a report on that edition alone, which has none of the parts above.
     harder: Report | None = None
@@ -501,6 +509,46 @@ class PictureReport:
     tested: int
 
 
+@dataclass(slots=True)
+class GraphResult:
+    """One model in the graph test."""
+
+    model: str
+    simulated: bool
+    log_files: list[str]
+    created: str
+    last_created: str
+    settings: dict[str, Any]
+    tokens: dict[str, int]
+    unscored: int
+    #: As in `PictureResult`: the answers to the questions with the picture of a graph,
+    #: which the warning of this test is about, and to the same questions in words.
+    picture: SubjectResult | None
+    words: SubjectResult | None
+    #: The right answers to the questions with a picture, by kind of question.
+    kinds: dict[str, Share]
+    #: Of the questions that the model answered correctly in words, those that it
+    #: answered wrongly with the picture.
+    only_with_picture: Share | None
+    #: The effort of the run and the text that names it, as in `ModelResult`.
+    effort: str = ""
+    row: str = ""
+
+
+@dataclass(slots=True)
+class GraphReport:
+    """The graph test: the same questions with the picture of a graph and in words."""
+
+    version: str
+    rules: dict[str, Any]
+    #: The number of questions, each of them asked in both ways.
+    expected: int
+    models: list[GraphResult]
+    warnings: list[dict[str, Any]]
+    #: The number of models on which the warning rule was applied.
+    tested: int
+
+
 def _is_task(name: str, task: str = TASK_NAME) -> bool:
     """Tell whether a log's task is the one named, under its name of today or its earlier one."""
     return name.rsplit("/", maxsplit=1)[-1] in (task, earlier_name(task))
@@ -569,10 +617,16 @@ def _read_header(info: Any, task: str = TASK_NAME) -> Part | None:
         versions=dict(log.eval.packages or {}),
         source=info,
         test_version=str(
-            metadata.get("suggestion_version") or metadata.get("picture_version") or ""
+            metadata.get("suggestion_version")
+            or metadata.get("picture_version")
+            or metadata.get("graph_version")
+            or ""
         ),
         test_subjects=dict(
-            metadata.get("suggestion_subjects") or metadata.get("picture_questions") or {}
+            metadata.get("suggestion_subjects")
+            or metadata.get("picture_questions")
+            or metadata.get("graph_questions")
+            or {}
         ),
         completed=str(log.stats.completed_at or "") if log.stats else "",
     )
@@ -1031,8 +1085,13 @@ def _suggestion_report(
     ), skipped
 
 
-def _picture_result(run: Run, rules: Rules) -> PictureResult:
-    """Count the answers of a run of the picture test, and compare its two ways of asking."""
+def _two_ways(run: Run, rules: Rules) -> tuple[dict[str, Answer], dict[str, Any]]:
+    """Count the answers of a run of a test with pictures, and compare its two ways of asking.
+
+    The picture test and the graph test count alike.  Returned are the answers to the
+    questions with a picture, by question, and every part of the result of the run
+    but its split of these answers.
+    """
     expected = run.used[0].test_subjects
     by_way = {
         way: {
@@ -1044,47 +1103,91 @@ def _picture_result(run: Run, rules: Rules) -> PictureResult:
     }
     shown, told = by_way[PICTURE], by_way[WORDS]
     known = [key for key, answer in told.items() if answer.outcome == "correct" and key in shown]
-    levels = {}
-    for level in LEVELS:
-        mine = [answer.outcome == "correct" for answer in shown.values() if answer.level == level]
-        if mine:
-            levels[str(level)] = _share(sum(mine), len(mine), rules)
-    return PictureResult(
-        model=run.model,
-        simulated=run.model.startswith(SIMULATED_PREFIX),
-        log_files=[part.log_file for part in run.used],
-        created=run.created,
-        last_created=run.last_created,
-        settings=run.settings,
-        tokens=run.tokens,
-        unscored=len(run.failed),
-        picture=_result(PICTURE, [*shown.values()], expected[PICTURE], rules) if shown else None,
-        words=_result(WORDS, [*told.values()], expected[WORDS], rules) if told else None,
-        levels=levels,
-        only_with_picture=(
+    return shown, {
+        "model": run.model,
+        "simulated": run.model.startswith(SIMULATED_PREFIX),
+        "log_files": [part.log_file for part in run.used],
+        "created": run.created,
+        "last_created": run.last_created,
+        "settings": run.settings,
+        "tokens": run.tokens,
+        "unscored": len(run.failed),
+        "picture": (
+            _result(PICTURE, [*shown.values()], expected[PICTURE], rules) if shown else None
+        ),
+        "words": _result(WORDS, [*told.values()], expected[WORDS], rules) if told else None,
+        "only_with_picture": (
             _share(sum(shown[key].outcome == "incorrect" for key in known), len(known), rules)
             if known
             else None
         ),
-        effort=run.effort,
-        row=run.row,
+        "effort": run.effort,
+        "row": run.row,
+    }
+
+
+def _right_by(
+    shown: Mapping[str, Answer],
+    groups: Mapping[Any, str],
+    group: Callable[[Answer], Any],
+    rules: Rules,
+) -> dict[str, Share]:
+    """Return the share of right answers in each group of questions that has an answer.
+
+    ``groups`` gives every group with the name under which a result holds it.
+    """
+    found = {}
+    for key, name in groups.items():
+        mine = [answer.outcome == "correct" for answer in shown.values() if group(answer) == key]
+        if mine:
+            found[name] = _share(sum(mine), len(mine), rules)
+    return found
+
+
+def _picture_result(run: Run, rules: Rules) -> PictureResult:
+    """Return the result of a run of the picture test, with its right answers by level."""
+    shown, counted = _two_ways(run, rules)
+    levels = {level: str(level) for level in LEVELS}
+    return PictureResult(
+        levels=_right_by(shown, levels, lambda answer: answer.level, rules), **counted
     )
 
 
-def _picture_report(
-    parts: list[Part], condition: Condition, rules: Rules
-) -> tuple[PictureReport | None, list[dict[str, str]]]:
-    """Build the results of the picture test, and say which of its logs were not used.
+def _graph_result(run: Run, rules: Rules) -> GraphResult:
+    """Return the result of a run of the graph test, with its right answers by kind of question."""
+    shown, counted = _two_ways(run, rules)
+    kinds = {GRAPH_TEMPLATES[kind]: kind for kind in GRAPH_KINDS}
+    return GraphResult(
+        kinds=_right_by(shown, kinds, lambda answer: answer.template, rules), **counted
+    )
 
-    The test stands on its own: it needs no run of the guide to compare with.
+
+_Shown = TypeVar("_Shown", PictureResult, GraphResult)
+
+
+def _shown_report(
+    parts: list[Part],
+    condition: Condition,
+    rules: Rules,
+    *,
+    name: str,
+    version: str,
+    result: Callable[[Run, Rules], _Shown],
+) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
+    """Build the results of a test with pictures, and say which of its logs were not used.
+
+    Such a test stands on its own: it needs no run of the guide to compare with.
     Its warning rule is the one of the guide, with the number of models tested
-    in the place of the number of (model, subject) pairs.
+    in the place of the number of (model, subject) pairs.  ``name`` is what the
+    test is called, ``version`` the one in use, and ``result`` gives the result
+    of a run.  Returned are the parts of the report of the test, or None when no
+    log of it can be used.
     """
     usable, skipped = [], []
     for part in parts:
-        if part.condition == condition and part.test_version != PICTURE_VERSION:
-            version = part.test_version or "unknown"
-            why = f"another version of the picture test ({version})"
+        if part.condition == condition and part.test_version != version:
+            other = part.test_version or "unknown"
+            why = f"another version of the {name} ({other})"
             skipped.append({"log": part.log_file, "why": why})
         else:
             usable.append(part)
@@ -1093,7 +1196,7 @@ def _picture_report(
     if not joined:
         return None, skipped
     results = grouped(
-        [_picture_result(run, rules) for run in joined],
+        [result(run, rules) for run in joined],
         lambda result: -(result.picture.correct.share if result.picture else -1.0),
     )
     testable = [
@@ -1126,18 +1229,43 @@ def _picture_report(
         for result in results
         if result.picture and result.picture.warning and result.picture.warning.warned
     ]
-    return PictureReport(
-        version=PICTURE_VERSION,
-        rules={
+    return {
+        "version": version,
+        "rules": {
             "threshold": float(rules.warning_threshold),
             "family_alpha": float(rules.family_alpha),
             "minimum_questions": rules.minimum_questions,
         },
-        expected=joined[0].used[0].test_subjects[PICTURE],
-        models=results,
-        warnings=sorted(warnings, key=lambda item: (-item["share"], item["model"])),
-        tested=len(testable),
-    ), skipped
+        "expected": joined[0].used[0].test_subjects[PICTURE],
+        "models": results,
+        "warnings": sorted(warnings, key=lambda item: (-item["share"], item["model"])),
+        "tested": len(testable),
+    }, skipped
+
+
+def _picture_report(
+    parts: list[Part], condition: Condition, rules: Rules
+) -> tuple[PictureReport | None, list[dict[str, str]]]:
+    """Build the results of the picture test, and say which of its logs were not used."""
+    found, skipped = _shown_report(
+        parts,
+        condition,
+        rules,
+        name="picture test",
+        version=PICTURE_VERSION,
+        result=_picture_result,
+    )
+    return (None if found is None else PictureReport(**found)), skipped
+
+
+def _graph_report(
+    parts: list[Part], condition: Condition, rules: Rules
+) -> tuple[GraphReport | None, list[dict[str, str]]]:
+    """Build the results of the graph test, and say which of its logs were not used."""
+    found, skipped = _shown_report(
+        parts, condition, rules, name="graph test", version=GRAPH_VERSION, result=_graph_result
+    )
+    return (None if found is None else GraphReport(**found)), skipped
 
 
 def rules_record(rules: Rules = DEFAULT_RULES) -> dict[str, Any]:
@@ -1233,9 +1361,10 @@ def collect(
 
     The labels say what is known about a model apart from its logs (see
     `Report.labels`); only those of models in the report are kept.  Logs of
-    the two further tests add their results (see `Report.suggestion` and
-    `Report.pictures`), and so do those of the harder questions when their
-    edition is named, by its name or its digest (see `Report.harder`).
+    the further tests add their results (see `Report.suggestion`,
+    `Report.pictures` and `Report.graphs`), and so do those of the harder
+    questions when their edition is named, by its name or its digest (see
+    `Report.harder`).
     The logs of the guide may be given as `read_parts` returned them, so that
     they are read once.
     """
@@ -1258,8 +1387,11 @@ def collect(
     report.pictures, unseen = _picture_report(
         read_parts(log_dir, PICTURE_TASK_NAME)[0], condition, rules
     )
+    report.graphs, undrawn = _graph_report(
+        read_parts(log_dir, GRAPH_TASK_NAME)[0], condition, rules
+    )
     report.skipped = sorted(
-        skipped + unread + unused + unpaired + unseen, key=lambda item: item["log"]
+        skipped + unread + unused + unpaired + unseen + undrawn, key=lambda item: item["log"]
     )
 
     def known(shown: set[str]) -> dict[str, dict[str, Any]]:
@@ -1268,8 +1400,9 @@ def collect(
         }
 
     shown = {model.model for model in report.models}
-    if report.pictures is not None:
-        shown |= {result.model for result in report.pictures.models}
+    for test in (report.pictures, report.graphs):
+        if test is not None:
+            shown |= {result.model for result in test.models}
     if report.harder is not None:
         there = {model.model for model in report.harder.models}
         report.harder.labels = known(there)
@@ -1284,13 +1417,15 @@ def collect(
 def _efforts(report: Report) -> dict[str, list[str]]:
     """Return, for every model, the efforts of its runs in any part of a report."""
     found: dict[str, set[str]] = {}
-    lists: list[Sequence[ModelResult | SuggestionResult | PictureResult]] = [report.models]
+    lists: list[Sequence[AnyResult]] = [report.models]
     if report.harder is not None:
         lists.append(report.harder.models)
     if report.suggestion is not None:
         lists.append(report.suggestion.models)
     if report.pictures is not None:
         lists.append(report.pictures.models)
+    if report.graphs is not None:
+        lists.append(report.graphs.models)
     for results in lists:
         for result in results:
             found.setdefault(result.model, set()).add(result.effort)
@@ -1346,7 +1481,7 @@ def to_json(report: Report) -> str:
     """Return the report as JSON text; it has no key for a further part that it does not have."""
     data = asdict(report)
     for found in (data, data["harder"] or {}):
-        for part in ("suggestion", "pictures", "harder"):
+        for part in ("suggestion", "pictures", "graphs", "harder"):
             if part in found and found[part] is None:
                 del found[part]
     return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
@@ -1421,8 +1556,8 @@ def efforts_shown(report: Report) -> bool:
     return any(effort for efforts in report.efforts.values() for effort in efforts)
 
 
-#: A run of any part of the guide: of its questions, or of one of the two further tests.
-AnyResult = ModelResult | SuggestionResult | PictureResult
+#: A run of any part of the guide: of its questions, or of one of the further tests.
+AnyResult = ModelResult | SuggestionResult | PictureResult | GraphResult
 
 
 def complete(result: AnyResult) -> bool:
@@ -1649,7 +1784,6 @@ def picture_sentence(warning: dict[str, Any], name: str | None = None) -> str:
 
 
 def _markdown_pictures(report: Report, test: PictureReport) -> list[str]:
-    threshold = percent(test.rules["threshold"], 0)
     lines = [
         "## When the question is a picture",
         "",
@@ -1658,6 +1792,32 @@ def _markdown_pictures(report: Report, test: PictureReport) -> list[str]:
         'everything that has to be read from the picture written out. "Wrong only with the '
         'picture" counts the questions that the model answered correctly in words and wrongly '
         "with the picture.",
+    ]
+    return [*lines, *_markdown_two_ways(report, test, "Pictures")]
+
+
+def _markdown_graphs(report: Report, test: GraphReport) -> list[str]:
+    lines = [
+        "## When the question comes with a graph",
+        "",
+        f"Graph test, version {test.version}. {test.expected} questions about functions whose "
+        "graph is made of straight segments were asked twice, in two separate requests: with "
+        "the picture of the graph, and in words, with the corner points of the graph written "
+        'out. "Wrong only with the picture" counts the questions that the model answered '
+        "correctly in words and wrongly with the picture.",
+    ]
+    return [*lines, *_markdown_two_ways(report, test, "Graphs")]
+
+
+def _markdown_two_ways(
+    report: Report, test: PictureReport | GraphReport, pictures: str
+) -> list[str]:
+    """Return the warnings and the tables of a test with pictures, for under its first lines.
+
+    ``pictures`` heads the column that counts the answers to the questions with a picture.
+    """
+    threshold = percent(test.rules["threshold"], 0)
+    lines = [
         "",
         f"A warning is given when a test fixed in advance shows that more than {threshold} of "
         "the answers of a model to the questions with a picture are wrong.",
@@ -1675,22 +1835,20 @@ def _markdown_pictures(report: Report, test: PictureReport) -> list[str]:
         lines.append("No warning from this test.")
     lines += [
         "",
-        "| Model | Pictures | Right with the picture | 95% interval | Right in words "
+        f"| Model | {pictures} | Right with the picture | 95% interval | Right in words "
         "| Wrong only with the picture | Warning |",
         "|---|---:|---:|---:|---:|---:|:---:|",
     ]
     for result in test.models:
         shown, told, only = result.picture, result.words, result.only_with_picture
         if shown is None:
-            pictures, right, spread, warned = f"0 of {test.expected}", "–", "–", "–"
+            scored, right, spread, warned = f"0 of {test.expected}", "–", "–", "–"
         else:
-            pictures = (
-                str(shown.scored) if shown.complete else f"{shown.scored} of {shown.expected}"
-            )
+            scored = str(shown.scored) if shown.complete else f"{shown.scored} of {shown.expected}"
             right, spread = percent(shown.correct.share), interval(shown.correct)
             warned = "–" if shown.warning is None else "WARNING" if shown.warning.warned else "no"
         lines.append(
-            f"| {_markdown_run(report, result)} | {pictures} | {right} "
+            f"| {_markdown_run(report, result)} | {scored} | {right} "
             f"| {spread} "
             f"| {percent(told.correct.share) if told else '–'} "
             f"| {f'{only.count} of {only.total}' if only else '–'} | {warned} |"
@@ -1813,6 +1971,8 @@ def to_markdown(report: Report) -> str:
         lines += _markdown_suggestion(report, report.suggestion)
     if report.pictures is not None:
         lines += _markdown_pictures(report, report.pictures)
+    if report.graphs is not None:
+        lines += _markdown_graphs(report, report.graphs)
     lines += ["## Runs", "", *_markdown_runs(report)]
     lines += ["", REPLIES_NOTE, "", "## Independence", "", INDEPENDENCE_NOTE]
     return "\n".join(lines) + "\n"

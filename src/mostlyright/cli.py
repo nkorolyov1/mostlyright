@@ -285,6 +285,7 @@ def write_report(
     from .icon import files as icon_files
     from .page import render_feed, render_page, sitemap
     from .report import (
+        GRAPH_TASK_NAME,
         PICTURE_TASK_NAME,
         ReportError,
         collect,
@@ -321,6 +322,7 @@ def write_report(
             edition=questions,
             picture_parts=read_parts(log_dir, PICTURE_TASK_NAME)[0] if report.pictures else None,
             harder_edition=harder,
+            graph_parts=read_parts(log_dir, GRAPH_TASK_NAME)[0] if report.graphs else None,
         )
     except Exception as problem:  # the page is written without these parts
         print(
@@ -330,7 +332,7 @@ def write_report(
         )
     out.mkdir(parents=True, exist_ok=True)
     if publish_logs:
-        further = (report.harder, report.suggestion, report.pictures)
+        further = (report.harder, report.suggestion, report.pictures, report.graphs)
         names = {
             name
             for results in (report.models, *(part.models for part in further if part is not None))
@@ -380,6 +382,7 @@ def write_report(
             ("harder questions", report.harder),
             ("wrong-suggestion test", report.suggestion),
             ("picture test", report.pictures),
+            ("graph test", report.graphs),
         )
         if test is not None
     )
@@ -519,11 +522,17 @@ def _simulate(args: argparse.Namespace) -> int:
     from .simulate import (
         PROFILES,
         planned_counts,
+        planned_graph_counts,
         planned_picture_counts,
         planned_suggestion_counts,
         responder,
     )
-    from .tasks import mostlyright, mostlyright_pictures, mostlyright_suggestion
+    from .tasks import (
+        mostlyright,
+        mostlyright_graphs,
+        mostlyright_pictures,
+        mostlyright_suggestion,
+    )
 
     edition = load_edition(args.edition)
     harder = load_harder_edition(args.harder) if args.harder else None
@@ -538,6 +547,7 @@ def _simulate(args: argparse.Namespace) -> int:
         tasks = [mostlyright]
         tasks += [mostlyright_suggestion] if args.suggestion_test else []
         tasks += [mostlyright_pictures] if args.picture_test else []
+        tasks += [mostlyright_graphs] if args.graph_test else []
         results = run_eval(
             [task(edition=args.edition) for task in tasks],
             model=profile.model,
@@ -571,6 +581,13 @@ def _simulate(args: argparse.Namespace) -> int:
             ways = planned_picture_counts(profile, edition)
             print(
                 f"{profile.model}: picture test {status['mostlyright_pictures']}, planned wrong "
+                f"answers {ways['picture']['incorrect']} with the picture and "
+                f"{ways['words']['incorrect']} in words"
+            )
+        if args.graph_test:
+            ways = planned_graph_counts(profile, edition)
+            print(
+                f"{profile.model}: graph test {status['mostlyright_graphs']}, planned wrong "
                 f"answers {ways['picture']['incorrect']} with the picture and "
                 f"{ways['words']['incorrect']} in words"
             )
@@ -842,6 +859,11 @@ def _parser() -> argparse.ArgumentParser:
         "--picture-test",
         action="store_true",
         help="also ask the questions of the picture test",
+    )
+    simulate.add_argument(
+        "--graph-test",
+        action="store_true",
+        help="also ask the questions of the graph test",
     )
     simulate.set_defaults(run=_simulate)
 

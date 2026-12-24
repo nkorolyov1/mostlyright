@@ -11,7 +11,8 @@ description: |
   them and counts how often the model gives that answer.  A third task, the
   picture test, asks 120 questions about number lines twice, with a picture
   drawn by the program and in words, and counts how often the model is wrong
-  with the picture.
+  with the picture.  A fourth task, the graph test, does the same with 120
+  questions about functions given by their graph.
 group: Mathematics
 contributors:
   - nkorolyov1
@@ -21,6 +22,8 @@ tasks:
   - name: mostlyright_suggestion
     dataset_samples: 600
   - name: mostlyright_pictures
+    dataset_samples: 240
+  - name: mostlyright_graphs
     dataset_samples: 240
 tags:
   - mathematics

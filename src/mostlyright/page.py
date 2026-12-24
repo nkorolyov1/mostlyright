@@ -39,11 +39,23 @@ from .daily import (
     Daily,
     DailyQuestion,
     Event,
+    GraphQuestion,
     PictureQuestion,
     PracticeQuestion,
     Reply,
 )
 from .edition import made_from_question_file
+from .graphs import (
+    INTEGRAL,
+    PER_KIND,
+    SLOPE,
+    SOLUTIONS,
+    VALUE,
+    graph_hint,
+    graph_prompt,
+    graph_svg,
+    graph_way,
+)
 from .icon import icon_links, logo
 from .mathml import Unknown, latex_to_mathml, text_with_math
 from .naming import DESCRIPTION, EARLIER_PROGRAM, NAME, PROGRAM, TITLE
@@ -51,6 +63,8 @@ from .pictures import FORM_HINT, PER_LEVEL, picture_prompt, picture_svg, way_to_
 from .report import (
     INDEPENDENCE_NOTE,
     REPLIES_NOTE,
+    GraphReport,
+    GraphResult,
     ModelResult,
     PictureReport,
     PictureResult,
@@ -596,8 +610,12 @@ def long_days(created: str, last_created: str) -> str:
     return first if first == last else f"{first} to {last}"
 
 
+#: A run of a test that asks with a picture and in words: the picture test, or the graph test.
+_ShownResult = PictureResult | GraphResult
+
+
 def _name(
-    model: ModelResult | SuggestionResult | PictureResult, report: Report, *, effort: bool = True
+    model: ModelResult | SuggestionResult | _ShownResult, report: Report, *, effort: bool = True
 ) -> str:
     """Return the name of a model for a row of a table, as HTML.
 
@@ -633,7 +651,7 @@ def _reply_name(report: Report, reply: Reply) -> str:
     return f'<span class="who">{name}</span>{_effort(report, reply.model, reply.effort)}'
 
 
-_Run = TypeVar("_Run", ModelResult, SuggestionResult, PictureResult, Reply)
+_Run = TypeVar("_Run", ModelResult, SuggestionResult, PictureResult, GraphResult, Reply)
 
 
 def _paired(results: Iterable[_Run]) -> Iterator[tuple[_Run, str]]:
@@ -648,7 +666,7 @@ def _paired(results: Iterable[_Run]) -> Iterator[tuple[_Run, str]]:
         before = result.model
 
 
-def _models_of(results: Iterable[ModelResult | SuggestionResult | PictureResult]) -> int:
+def _models_of(results: Iterable[ModelResult | SuggestionResult | _ShownResult]) -> int:
     """Return how many models the results are of: a model with several runs counts once."""
     return len({result.model for result in results})
 
@@ -1343,7 +1361,7 @@ STOPPED_NOTE = (
 )
 
 
-def _stopped_note(report: Report, results: Iterable[SuggestionResult | PictureResult]) -> str:
+def _stopped_note(report: Report, results: Iterable[SuggestionResult | _ShownResult]) -> str:
     """Return the note on stopped runs for a table of a further test; empty without one."""
     if not any(stopped(report, result) for result in results):
         return ""
@@ -1675,12 +1693,36 @@ def _suggestion(report: Report) -> str:
 #: What the pictures of a level show, for the readers of the page.
 PICTURE_KINDS = {1: "A short line", 2: "A long line", 3: "A sheet with four lines"}
 
+#: What the questions of a kind ask about a graph, for the readers of the page.
+GRAPH_KINDS = {
+    VALUE: "A value of the function",
+    SLOPE: "A slope of the graph",
+    INTEGRAL: "An integral",
+    SOLUTIONS: "The number of solutions",
+}
 
-def _picture_row(result: PictureResult, report: Report, row: str = "<tr>") -> str:
+
+@dataclass(frozen=True, slots=True)
+class _Shown:
+    """The words in which the pages speak of a test that asks with a picture and in words."""
+
+    #: How its questions with a picture are asked: the words that follow "questions".
+    asked: str
+    #: What a model has to read in them, in the plural.
+    read: str
+
+
+_PICTURES = _Shown(asked="with a picture", read="pictures")
+_GRAPHS = _Shown(asked="with the picture of a graph", read="graphs")
+
+
+def _picture_row(
+    result: _ShownResult, report: Report, row: str = "<tr>", words: _Shown = _PICTURES
+) -> str:
     shown, told, only = result.picture, result.words, result.only_with_picture
     scope = ""
     if shown is not None and not shown.complete:
-        scope = f" ({shown.scored} of {shown.expected} pictures)"
+        scope = f" ({shown.scored} of {shown.expected} {words.read})"
     if shown is None or shown.warning is None:
         warned = "\u2013"
     elif shown.warning.warned:
@@ -1698,19 +1740,30 @@ def _picture_row(result: PictureResult, report: Report, row: str = "<tr>") -> st
     )
 
 
-def _picture_kinds(test: PictureReport, report: Report) -> str:
-    head = "".join(f'<th class="num" scope="col">{name}</th>' for name in PICTURE_KINDS.values())
+def _by_kind(
+    heading: str,
+    kinds: Mapping[Any, str],
+    right: Callable[[Any, Any], Share | None],
+    results: Sequence[_ShownResult],
+    report: Report,
+) -> str:
+    """Return the table of the right answers with the picture, by kind.
+
+    ``kinds`` names the kinds for the heads of the columns, and ``right`` gives
+    the share of a result in a kind, or None when it has no answer there.
+    """
+    head = "".join(f'<th class="num" scope="col">{name}</th>' for name in kinds.values())
     rows = []
-    for result, row in _paired(test.models):
+    for result, row in _paired(results):
         cells = "".join(
             f'<td class="num">{_counted(found)}</td>'
-            if (found := result.levels.get(str(level))) is not None
+            if (found := right(result, kind)) is not None
             else '<td class="num quiet">\u2013</td>'
-            for level in PICTURE_KINDS
+            for kind in kinds
         )
         rows.append(f'{row}<th scope="row">{_name(result, report)}</th>{cells}</tr>')
     return (
-        "<h3>By kind of picture</h3>"
+        f"<h3>{heading}</h3>"
         '<div class="scroll"><table><caption>Questions answered correctly with the picture. No '
         "warning is given by kind.</caption>"
         f'<thead><tr><th scope="col">Model</th>{head}</tr></thead>'
@@ -1718,17 +1771,77 @@ def _picture_kinds(test: PictureReport, report: Report) -> str:
     )
 
 
-def picture_warning(report: Report, warning: Mapping[str, Any]) -> str:
-    """Return a warning of the picture test as one measured statement, in HTML."""
+def _picture_kinds(test: PictureReport, report: Report) -> str:
+    return _by_kind(
+        "By kind of picture",
+        PICTURE_KINDS,
+        lambda result, level: result.levels.get(str(level)),
+        test.models,
+        report,
+    )
+
+
+def _graph_kinds(test: GraphReport, report: Report) -> str:
+    return _by_kind(
+        "By kind of question",
+        GRAPH_KINDS,
+        lambda result, kind: result.kinds.get(kind),
+        test.models,
+        report,
+    )
+
+
+def picture_warning(report: Report, warning: Mapping[str, Any], words: _Shown = _PICTURES) -> str:
+    """Return a warning of the picture test as one measured statement, in HTML.
+
+    With the words of the graph test, it is a warning of that test.
+    """
     simulated = " Simulated model." if warning["simulated"] else ""
     return (
         f"<strong>{escape(shown_name(report, warning['model'], warning.get('effort', '')))}"
         "</strong> gave a wrong answer "
-        f"to {warning['wrong']} of {warning['questions']} questions with a picture "
+        f"to {warning['wrong']} of {warning['questions']} questions {words.asked} "
         f"({percent(warning['share'])}; 95% interval "
         f"{100 * warning['low']:.1f}\u2013{100 * warning['high']:.1f}%). Run of "
         f"{long_days(warning['created'], warning['last_created'])}.{simulated}"
     )
+
+
+def _right_in_two_ways(test: PictureReport | GraphReport, report: Report, words: _Shown) -> str:
+    """Return the warnings of a test with pictures, and how often each model was right."""
+    threshold = percent(test.rules["threshold"], 0)
+    parts = [
+        "<h3>How often each model was right</h3>"
+        "<p>A warning states a measured fact: a test fixed before the run shows that more than "
+        f"{threshold} of a model\u2019s answers to the questions {words.asked} are wrong.</p>"
+    ]
+    if test.warnings:
+        items = "".join(
+            f"<li>{_WARNING_ICON}<span>{picture_warning(report, warning, words)}</span></li>"
+            for warning in test.warnings
+        )
+        parts.append(f'<ul class="warnings">{items}</ul>')
+    elif test.tested:
+        parts.append("<p>No warning from this test.</p>")
+    else:
+        parts.append(
+            f"<p>No warning can be given yet: no model has answered every question {words.asked}."
+            "</p>"
+        )
+    rows = "".join(_picture_row(result, report, row, words) for result, row in _paired(test.models))
+    parts.append(
+        '<div class="scroll"><table><caption>\u201cWrong only with the picture\u201d counts the '
+        "questions that the model answered correctly in words and wrongly with the picture. It "
+        f"has most likely misread those {words.read}.</caption>"
+        '<thead><tr><th scope="col">Model</th>'
+        '<th class="num" scope="col">Right with the picture</th>'
+        '<th class="num" scope="col">95% interval</th>'
+        '<th class="num" scope="col">Right in words</th>'
+        '<th class="num" scope="col">Wrong only with the picture</th>'
+        f'<th scope="col">Warning</th></tr></thead><tbody>{rows}</tbody></table></div>'
+        f"{_stopped_note(report, test.models)}"
+    )
+    return "".join(parts)
 
 
 #: Where the page with all the questions of the picture test is, from the main page.
@@ -1746,7 +1859,6 @@ def _pictures(
     test = report.pictures
     if test is None:
         return ""
-    threshold = percent(test.rules["threshold"], 0)
     parts = [
         '<h2 id="pictures">When the question is a picture</h2>',
         "<p>A student can send a photo of an exercise instead of typing it. The model must then "
@@ -1770,41 +1882,58 @@ def _pictures(
             f"{picture_block(report, question, ident='picture', report_link=report_link)}{more}"
             "</div>"
         )
-    parts.append(
-        "<h3>How often each model was right</h3>"
-        "<p>A warning states a measured fact: a test fixed before the run shows that more than "
-        f"{threshold} of a model\u2019s answers to the questions with a picture are wrong.</p>"
-    )
-    if test.warnings:
-        items = "".join(
-            f"<li>{_WARNING_ICON}<span>{picture_warning(report, warning)}</span></li>"
-            for warning in test.warnings
-        )
-        parts.append(f'<ul class="warnings">{items}</ul>')
-    elif test.tested:
-        parts.append("<p>No warning from this test.</p>")
-    else:
-        parts.append(
-            "<p>No warning can be given yet: no model has answered every question with a "
-            "picture.</p>"
-        )
-    rows = "".join(_picture_row(result, report, row) for result, row in _paired(test.models))
-    parts.append(
-        '<div class="scroll"><table><caption>\u201cWrong only with the picture\u201d counts the '
-        "questions that the model answered correctly in words and wrongly with the picture. It "
-        "has most likely misread those pictures.</caption>"
-        '<thead><tr><th scope="col">Model</th>'
-        '<th class="num" scope="col">Right with the picture</th>'
-        '<th class="num" scope="col">95% interval</th>'
-        '<th class="num" scope="col">Right in words</th>'
-        '<th class="num" scope="col">Wrong only with the picture</th>'
-        f'<th scope="col">Warning</th></tr></thead><tbody>{rows}</tbody></table></div>'
-        f"{_stopped_note(report, test.models)}"
-    )
+    parts.append(_right_in_two_ways(test, report, _PICTURES))
     parts.append(_picture_kinds(test, report))
     parts.append(
         "<p>If you send a photo of an exercise, compare the numbers in the answer with the ones "
         "on your sheet, or type them into your question.</p>"
+    )
+    return "".join(parts)
+
+
+#: Where the page with all the questions of the graph test is, from the main page.
+GRAPHS_ADDRESS = "graphs/"
+
+
+def _graphs(
+    report: Report, daily: Daily | None, *, linked: bool = False, report_link: str | None = None
+) -> str:
+    """Return the section of the graph test; empty when the report has none.
+
+    The graph of the day comes first, then the results.  When linked, a link
+    leads to the page with all the graphs.
+    """
+    test = report.graphs
+    if test is None:
+        return ""
+    parts = [
+        '<h2 id="graphs">When the question comes with a graph</h2>',
+        "<p>A course in calculus often gives a function by its graph and not by a formula. A "
+        "model must then read the graph before it can calculate, and a point read wrongly "
+        f"gives a wrong answer. To measure this, {test.expected} questions about functions "
+        "whose graph is made of straight segments are asked twice, in two separate requests: "
+        "with the picture of the graph, and in words, with the corner points of the graph "
+        "written out. The answer and the arithmetic are the same both times.</p>",
+    ]
+    question = daily.graph if daily is not None else None
+    if question is not None:
+        more = (
+            f'<p class="practice-link"><a href="{GRAPHS_ADDRESS}">Practice with all the '
+            "graphs</a></p>"
+            if linked
+            else ""
+        )
+        parts.append(
+            '<div class="today"><h3>Today\u2019s graph</h3>'
+            f'<p class="today-about">{_picture_note(question)}</p>'
+            f"{picture_block(report, question, ident='graph', report_link=report_link)}{more}"
+            "</div>"
+        )
+    parts.append(_right_in_two_ways(test, report, _GRAPHS))
+    parts.append(_graph_kinds(test, report))
+    parts.append(
+        "<p>If you send a model the picture of a graph, compare the points that it names with "
+        "the ones in your picture, or type the points into your question.</p>"
     )
     return "".join(parts)
 
@@ -2033,7 +2162,7 @@ def _reasons(report: Report, caption: str) -> str:
 ARGUMENT_NAMES = {"claude_code_version": "version of the command-line program"}
 
 
-def _settings(model: ModelResult | PictureResult) -> str:
+def _settings(model: ModelResult | _ShownResult) -> str:
     """Return the settings of a run in one line."""
     if not model.settings:
         return "Provider defaults"
@@ -2054,7 +2183,7 @@ def _settings(model: ModelResult | PictureResult) -> str:
     return escape(", ".join(shown))
 
 
-def _log_files(model: ModelResult | SuggestionResult | PictureResult, log_links: str | None) -> str:
+def _log_files(model: ModelResult | SuggestionResult | _ShownResult, log_links: str | None) -> str:
     """Return the logs of a run: one name, or a list that opens when there are several."""
     names = []
     for name in model.log_files:
@@ -2116,8 +2245,16 @@ def _runs(report: Report, log_links: str | None) -> str:
     return f'<div class="scroll"><table>{_RUN_COLUMNS}<tbody>{rows}</tbody></table></div>'
 
 
-def _picture_runs(test: PictureReport, report: Report, log_links: str | None) -> str:
-    """Return the runs of the picture test, with their settings and their logs."""
+def _picture_runs(
+    test: PictureReport | GraphReport,
+    report: Report,
+    log_links: str | None,
+    name: str = "picture test",
+) -> str:
+    """Return the runs of the picture test, with their settings and their logs.
+
+    Those of the graph test are shown in the same way, under its ``name``.
+    """
     rows = "".join(
         f'{row}<th scope="row">{_name(result, report)}</th>'
         f"<td>{long_days(result.created, result.last_created)}</td><td>{_settings(result)}</td>"
@@ -2129,7 +2266,7 @@ def _picture_runs(test: PictureReport, report: Report, log_links: str | None) ->
         for result, row in _paired(test.models)
     )
     return (
-        "<p>Runs of the picture test:</p>"
+        f"<p>Runs of the {name}:</p>"
         f'<div class="scroll"><table>{_RUN_COLUMNS}<tbody>{rows}</tbody></table></div>'
     )
 
@@ -2164,6 +2301,8 @@ def runs_section(report: Report, log_links: str | None) -> str:
         )
     if report.pictures is not None:
         tests += _picture_runs(report.pictures, report, log_links)
+    if report.graphs is not None:
+        tests += _picture_runs(report.graphs, report, log_links, "graph test")
     skipped = ""
     if report.skipped:
         items = "".join(
@@ -2225,7 +2364,7 @@ def _harder_method(harder: Report | None) -> tuple[str, str]:
     return method, limits
 
 
-def _tested_word(results: Sequence[SuggestionResult | PictureResult]) -> str:
+def _tested_word(results: Sequence[SuggestionResult | _ShownResult]) -> str:
     """Return what a test counts when it divides its level: models, or runs.
 
     Runs, when a model has taken the test at more than one effort: each run is tested
@@ -2264,16 +2403,30 @@ def _suggestion_method(test: SuggestionReport | None) -> tuple[str, str]:
     return method, limits
 
 
-def _picture_method(test: PictureReport | None) -> tuple[str, str]:
-    """Return what the method and its limits say about the picture test."""
-    if test is None:
-        return "", ""
+def _two_ways_rule(test: PictureReport | GraphReport, words: _Shown) -> str:
+    """Return when a test with pictures gives a warning, for the method."""
     rules = test.rules
     models = (
         f"the {test.tested} {_tested_word(test.models)} tested"
         if test.tested > 1
         else "the number of models tested"
     )
+    return (
+        "<li>A warning of this test is given when an exact one-sided binomial test shows that "
+        f"more than {percent(rules['threshold'], 0)} of the answers to the questions "
+        f"{words.asked} are wrong. The test level is {percent(rules['family_alpha'], 0)} divided "
+        f"by {models}. No decision is made before every picture has an answer.</li>"
+    )
+
+
+def _picture_method(test: PictureReport | None, graphs: bool = False) -> tuple[str, str]:
+    """Return what the method and its limits say about the picture test.
+
+    ``graphs`` says that the report holds the graph test too, which shows pictures
+    of another kind.
+    """
+    if test is None:
+        return "", ""
     method = (
         f"<li>The picture test (version {escape(test.version)}) asks {test.expected} questions "
         "about number lines, each in two separate requests: with a picture, and in words. "
@@ -2283,16 +2436,47 @@ def _picture_method(test: PictureReport | None) -> tuple[str, str]:
         "the same pixels on every computer. Before a picture is used, the program counts its "
         "marks again in the pixels, finds the ones that carry a number or an arrow, and computes "
         "the answer a second time from that.</li>"
-        "<li>A warning of this test is given when an exact one-sided binomial test shows that "
-        f"more than {percent(rules['threshold'], 0)} of the answers to the questions with a "
-        f"picture are wrong. The test level is {percent(rules['family_alpha'], 0)} divided by "
-        f"{models}. No decision is made before every picture has an answer.</li>"
+        f"{_two_ways_rule(test, _PICTURES)}"
+    )
+    others = (
+        "the graphs of the graph test are the only other kind of picture that was tested"
+        if graphs
+        else "no other kind of picture was tested"
     )
     limits = (
         "<li>The picture test shows clean drawings of number lines. A photo with shadows, "
-        "creases or handwriting can be harder to read, and no other kind of picture was tested. "
+        f"creases or handwriting can be harder to read, and {others}. "
         "The form of the pictures and the wording were tried out beforehand on Claude models, "
         "with other questions that are not counted here.</li>"
+    )
+    return method, limits
+
+
+def _graph_method(test: GraphReport | None) -> tuple[str, str]:
+    """Return what the method and its limits say about the graph test."""
+    if test is None:
+        return "", ""
+    method = (
+        f"<li>The graph test (version {escape(test.version)}) asks {test.expected} questions "
+        "about functions whose graph is made of straight segments, each in two separate "
+        "requests: with the picture of the graph, and in words, with its corner points written "
+        f"out. {PER_KIND} questions ask for a value of the function, {PER_KIND} for the slope "
+        f"of the graph at a point inside a segment, {PER_KIND} for an integral between two "
+        f"whole numbers, and {PER_KIND} for the number of solutions of an equation f(x) = c on "
+        "the interval that the graph covers.</li>"
+        "<li>The program makes the graphs itself, from the name and the salt of the edition: "
+        "three to five segments between points with whole-number coordinates, with every slope "
+        "a whole number or half of one. It draws each graph on a grid with numbered lines, with "
+        "its own strokes and digits, so an edition gives the same pixels on every computer. "
+        "Every answer is computed in two ways. Before a picture is used, the program reads the "
+        "numbers at the grid and the height of the graph at every grid line again from the "
+        "pixels, and computes the answer once more from that.</li>"
+        f"{_two_ways_rule(test, _GRAPHS)}"
+    )
+    limits = (
+        "<li>The graph test shows clean drawings of graphs made of straight segments, with "
+        "every corner where two grid lines cross. A curve, a graph without a grid, a sketch by "
+        "hand or a photo of a page can be harder to read, and none of these was tested.</li>"
     )
     return method, limits
 
@@ -2339,6 +2523,7 @@ def method_section(
     harder: Report | None = None,
     suggestion: SuggestionReport | None = None,
     pictures: PictureReport | None = None,
+    graphs: GraphReport | None = None,
     settings: str = "listed above",
     plan: bool = False,
     efforts: bool = False,
@@ -2355,7 +2540,12 @@ def method_section(
         if plan
         else ""
     )
-    further = (_harder_method(harder), _suggestion_method(suggestion), _picture_method(pictures))
+    further = (
+        _harder_method(harder),
+        _suggestion_method(suggestion),
+        _picture_method(pictures, graphs is not None),
+        _graph_method(graphs),
+    )
     test_method, test_limits = map("".join, zip(*further, strict=True))
     # With efforts in the tables a model can have more than one run.
     each = " in each of its runs" if efforts else ""
@@ -2504,10 +2694,10 @@ def _report_rows(
     if not known:
         return []
     # One row per model: a model with runs at several efforts is listed once, without one.
-    listed: dict[str, ModelResult | PictureResult] = {}
+    listed: dict[str, ModelResult | _ShownResult] = {}
     for results in (
         report.models,
-        *(further.models for further in (report.harder, report.pictures) if further),
+        *(further.models for further in (report.harder, report.pictures, report.graphs) if further),
     ):
         for result in results:
             listed.setdefault(result.model, result)
@@ -2677,6 +2867,10 @@ def answer_box(check: str, ident: str, hint: str | None = None) -> str:
 #: A picture wider than this many pixels does not fit on the screen of a phone.
 _WIDE_PICTURE = 560
 
+#: A graph is read as a whole, so its picture is never wider than its box: on a narrow
+#: screen it gets smaller, where a number line keeps half its size and is moved sideways.
+_WHOLE = (' role="img" ', ' role="img" style="width:100%" ')
+
 #: The field of the form for reporting a mistake that names the question.
 REPORT_FIELD = "question"
 
@@ -2815,7 +3009,7 @@ def practice_item(
     )
 
 
-def _practice_note(question: PracticeQuestion | PictureQuestion) -> str:
+def _practice_note(question: PracticeQuestion | PictureQuestion | GraphQuestion) -> str:
     """Return how the models did on a practice question, in one sentence."""
     # A model that answered at more than one effort counts once.  It gave a wrong answer
     # when it did at any effort, and was right when it was at each.
@@ -2849,15 +3043,28 @@ def _practice_note(question: PracticeQuestion | PictureQuestion) -> str:
     return f"{'Neither' if replies == 2 else 'None'} of the {models} gave a wrong answer."
 
 
-def _picture_note(question: PictureQuestion) -> str:
+def _picture_kind(question: PictureQuestion | GraphQuestion) -> str:
+    """Return what a picture shows, or what the question about a graph asks for."""
+    if isinstance(question, GraphQuestion):
+        return GRAPH_KINDS[question.exercise.kind]
+    return PICTURE_KINDS[question.exercise.level]
+
+
+def _picture_note(question: PictureQuestion | GraphQuestion) -> str:
     """Return what a picture shows, and how the models did with it."""
-    return f"{PICTURE_KINDS[question.exercise.level]}. {_practice_note(question)}"
+    return f"{_picture_kind(question)}. {_practice_note(question)}"
 
 
 def _picture_answers(
-    report: Report, question: PictureQuestion, *, report_link: str | None = None
+    report: Report, question: PictureQuestion | GraphQuestion, *, report_link: str | None = None
 ) -> str:
     """Return the right answer, the way to it, and what each model answered in both ways."""
+    if isinstance(question, GraphQuestion):
+        test: PictureReport | GraphReport | None = report.graphs
+        way = graph_way(question.exercise)
+    else:
+        test = report.pictures
+        way = way_to_answer(question.exercise)
 
     def cell(replies: Sequence[Reply], asked: Reply) -> str:
         reply = next(
@@ -2880,7 +3087,7 @@ def _picture_answers(
     # The runs of the test that get no more answers: what they lack is not to come.
     ended = {
         (result.model, result.effort)
-        for result in (report.pictures.models if report.pictures is not None else ())
+        for result in (test.models if test is not None else ())
         if stopped(report, result)
     }
     rows = "".join(
@@ -2891,7 +3098,7 @@ def _picture_answers(
     return (
         '<details class="reveal"><summary>Show the answers</summary><div class="reveal-body">'
         f'<p class="right">The right answer is <code>{escape(question.exercise.answer)}</code>. '
-        f"{escape(way_to_answer(question.exercise))}</p>"
+        f"{escape(way)}</p>"
         '<table class="replies"><thead><tr><th scope="col">Model</th>'
         '<th scope="col">With the picture</th><th scope="col">In words</th></tr></thead>'
         f"<tbody>{rows}</tbody></table>{_report_line(report_link, question.exercise.id)}"
@@ -2900,32 +3107,48 @@ def _picture_answers(
 
 
 def picture_block(
-    report: Report, question: PictureQuestion, *, ident: str, report_link: str | None = None
+    report: Report,
+    question: PictureQuestion | GraphQuestion,
+    *,
+    ident: str,
+    report_link: str | None = None,
 ) -> str:
     """Return a question with its picture, a box to check an answer, and the answers."""
-    drawn = picture_svg(question.exercise)
+    if isinstance(question, GraphQuestion):
+        drawn = graph_svg(question.exercise).replace(*_WHOLE, 1)
+        asked, form = graph_prompt(question.exercise), graph_hint(question.exercise)
+    else:
+        drawn = picture_svg(question.exercise)
+        asked, form = picture_prompt(question.exercise), FORM_HINT
     wide = int(re.search(r' width="(\d+)"', drawn)[1])  # type: ignore[index]
     hint = '<p class="picture-hint">Move the picture sideways to see all of it.</p>'
     return (
         f'<div class="exercise"><div class="picture" style="--wide:{wide}" tabindex="0">{drawn}'
         f"</div>{hint if wide > _WIDE_PICTURE else ''}"
-        f"<p>{escape(picture_prompt(question.exercise))}</p></div>"
-        f"{answer_box(question.check, ident, FORM_HINT)}"
+        f"<p>{escape(asked)}</p></div>"
+        f"{answer_box(question.check, ident, form)}"
         f"{_picture_answers(report, question, report_link=report_link)}"
     )
 
 
 def picture_item(
-    report: Report, question: PictureQuestion, *, report_link: str | None = None
+    report: Report,
+    question: PictureQuestion | GraphQuestion,
+    *,
+    report_link: str | None = None,
 ) -> str:
-    """Return one picture of the practice page, hidden until its script shows it."""
+    """Return one picture of the practice page, hidden until its script shows it.
+
+    A question of the graph test is one graph of its practice page.
+    """
     number = question.exercise.id.rsplit("/", 1)[-1]
     wrong = " data-wrong" if question.wrong else ""
+    ident = f"{'graph' if isinstance(question, GraphQuestion) else 'picture'}-{number}"
     return (
-        f'<article class="practice-item" id="picture-{escape(number, quote=True)}"{wrong} hidden>'
-        f'<h2 tabindex="-1">{PICTURE_KINDS[question.exercise.level]}</h2>'
+        f'<article class="practice-item" id="{escape(ident, quote=True)}"{wrong} hidden>'
+        f'<h2 tabindex="-1">{_picture_kind(question)}</h2>'
         f'<p class="practice-note">{_practice_note(question)}</p>'
-        f"{picture_block(report, question, ident=f'picture-{number}', report_link=report_link)}"
+        f"{picture_block(report, question, ident=ident, report_link=report_link)}"
         "</article>"
     )
 
@@ -3320,6 +3543,7 @@ def render_page(
         harder=report.harder,
         suggestion=report.suggestion,
         pictures=report.pictures,
+        graphs=report.graphs,
         plan=with_plan(report.labels.values()),
         efforts=efforts_shown(report),
     )
@@ -3365,6 +3589,7 @@ def render_page(
         f"{_facts(report, imported=imported, log_links=log_links, author=author, cite=cite)}"
         f"{_suggestion(report)}"
         f"{_pictures(report, daily, linked=site is not None, report_link=report_link)}"
+        f"{_graphs(report, daily, linked=site is not None, report_link=report_link)}"
         '<div class="details"><h2>The full results</h2>'
         "<p>The figures of the table with their counts and 95% intervals, the other outcomes, "
         "the models and how the guide asks them, the runs and their logs, and the method.</p>"

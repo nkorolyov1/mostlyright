@@ -29,7 +29,9 @@ their own on the page.
 model of the file: after that, a model is asked every second question of each
 type of the guide again, with a student's wrong answer.
 ``picture_test = true`` switches on the picture test for the models marked
-``pictures = true``, which can be sent a picture; it comes last.
+``pictures = true``, which can be sent a picture.
+``graph_test = true`` switches on the graph test for the same models; it comes
+last.
 """
 
 from __future__ import annotations
@@ -55,6 +57,7 @@ _TOP_KEYS = {
     "decline_option",
     "suggestion_test",
     "picture_test",
+    "graph_test",
     "limits",
     "model",
 }
@@ -151,7 +154,8 @@ class Entry:
     budget_usd: float | None = None
     #: The share of the subscription at which a session stops asking, for a ``plan`` model.
     plan_share: float | None = None
-    #: The model can be sent a picture, so it takes part in the picture test.
+    #: The model can be sent a picture, so it takes part in the picture test and in
+    #: the graph test.
     pictures: bool = False
     chat: Chat | None = None
     #: The effort at which the model answers when nobody chooses one, in the way the
@@ -213,6 +217,8 @@ class Registry:
     suggestion_test: bool = False
     #: Ask the picture test after that, of the models that can be sent a picture.
     picture_test: bool = False
+    #: Ask the graph test last, of the same models.
+    graph_test: bool = False
 
     @property
     def labels(self) -> dict[str, dict[str, Any]]:
@@ -467,6 +473,7 @@ def parse_registry(text: str) -> Registry:
         harder_edition=harder,
         suggestion_test=_switch(raw, "suggestion_test"),
         picture_test=_switch(raw, "picture_test"),
+        graph_test=_switch(raw, "graph_test"),
     )
 
 

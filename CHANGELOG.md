@@ -16,7 +16,7 @@ The first release.
   reference answer by computation, with four outcomes: right, wrong, declined
   and invalid.
 - Tasks for Inspect: the questions of the guide, the harder questions, the
-  wrong-suggestion test and the picture test.
+  wrong-suggestion test, the picture test and the graph test.
 - A runner that asks several models inside the limits of their providers, in
   parts, and joins the parts.
 - A report with two rules fixed in advance (a warning and a leading group),

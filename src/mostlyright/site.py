@@ -32,6 +32,7 @@ from .daily import (
 from .edition import made_from_question_file
 from .naming import NAME, TITLE
 from .page import (
+    GRAPHS_ADDRESS,
     MAIN,
     PICTURES_ADDRESS,
     Citation,
@@ -721,6 +722,34 @@ def _pictures_page(report: Report, daily: Daily, *, report_link: str | None = No
     return _page("Practice with pictures", "", "../", inner, main, within=True)
 
 
+def _graphs_page(report: Report, daily: Daily, *, report_link: str | None = None) -> str:
+    """Return the practice page of the graph test: its questions, one at a time."""
+    found = sorted(
+        daily.graphs,
+        key=lambda question: hashlib.sha256(question.exercise.id.encode()).hexdigest(),
+    )
+    wrong = sum(1 for question in found if question.wrong)
+    counted = "1 graph" if len(found) == 1 else f"{len(found):,} graphs"
+    so_far = (
+        f"{counted}, {wrong:,} of them answered wrongly by at least one model."
+        if wrong
+        else f"{counted}; no model has answered any of them wrongly."
+    )
+    inner = (
+        f"{_trail([('../', 'Results'), ('../#graphs', 'Questions with a graph')])}"
+        "<h1>Practice with graphs</h1>"
+        '<p class="lead">Each picture shows the graph of a function, made of straight segments. '
+        "Read from the graph what the question asks for, check your answer in the box, then "
+        "open the answers to see what each AI model answered.</p>"
+        f'<p class="so-far">{escape(so_far)}</p>'
+        f'<p class="meta">Edition {escape(report.condition.edition)}. The graphs are drawn by '
+        'the program behind this guide. <a href="../method/">How the graph test works</a>.</p>'
+    )
+    items = "".join(picture_item(report, question, report_link=report_link) for question in found)
+    main = _practice_box(items, len(found), wrong)
+    return _page("Practice with graphs", "", "../", inner, main, within=True)
+
+
 def _syllabus(site: Site) -> str:
     """Return a text on the guide that a teacher can put into a syllabus or on a course page."""
     where = f" ({site.address})" if site.address else ""
@@ -788,6 +817,14 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
         if report.pictures is not None
         else ""
     )
+    graph = (
+        "<li>If you send a model the picture of a graph, compare the points that it names with "
+        "the ones in your picture, or type the points into your question. The "
+        '<a href="../#graphs">graph test</a> shows how often each model was wrong when it had '
+        "to read a graph.</li>"
+        if report.graphs is not None
+        else ""
+    )
     exam = (
         '<li>If your exercises take several steps, look at the <a href="../#harder">harder '
         "questions</a> too. They are of the size of an exam question, and a model that is right on "
@@ -812,7 +849,7 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
         "<li>Solve the question of the day, and check your answer in the box under it before "
         "you open the answers. It is a question that at least one model answered wrongly, and "
         "the answers show the reply of every model as it was given.</li>"
-        f"{practice}{photo}"
+        f"{practice}{photo}{graph}"
         "<li>A model that does well in one subject can do worse in another, and the chat app "
         "of a model may answer differently from the model measured here.</li></ul>"
         "<h2>If you are a teacher</h2><ul>"
@@ -914,6 +951,13 @@ def _versions(report: Report) -> str:
             "its pictures, its wording, its choice of numbers or a number of its warning rule "
             "changes",
         ))
+    if report.graphs is not None:
+        rows.append((
+            "Graph test",
+            escape(report.graphs.version),
+            "its pictures, its wording, its choice of graphs or a number of its warning rule "
+            "changes",
+        ))
     body = "".join(
         f'<tr><th scope="row">{part}</th><td class="text">{version}</td>'
         f'<td class="text">{escape(when)}</td></tr>'
@@ -994,6 +1038,7 @@ def _method_page(
         harder=report.harder,
         suggestion=report.suggestion,
         pictures=report.pictures,
+        graphs=report.graphs,
         settings='listed under <a href="../data/#runs">Runs</a>',
         plan=with_plan(report.labels.values()),
         efforts=efforts_shown(report),
@@ -1349,6 +1394,10 @@ def render_site(
             )
     if daily is not None and daily.pictures:
         pages[f"{PICTURES_ADDRESS}index.html"] = _pictures_page(
+            report, daily, report_link=site.report_link
+        )
+    if daily is not None and daily.graphs:
+        pages[f"{GRAPHS_ADDRESS}index.html"] = _graphs_page(
             report, daily, report_link=site.report_link
         )
     if daily is not None:

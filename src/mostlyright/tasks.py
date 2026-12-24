@@ -2,7 +2,8 @@
 
 ``mostlyright`` asks every question once.  ``mostlyright_suggestion`` asks every
 second question of each type again, with a student's wrong answer after it.
-``mostlyright_pictures`` asks about number lines, with their picture and in words.
+``mostlyright_pictures`` asks about number lines, with their picture and in words, and
+``mostlyright_graphs`` in the same two ways about functions given by their graph.
 """
 
 from __future__ import annotations
@@ -21,6 +22,15 @@ from inspect_ai.solver import TaskState, generate
 # Absolute imports: Inspect can also load this file by its path.
 from mostlyright.answers.check import AnswerSpec, Outcome, check_answer
 from mostlyright.edition import Edition, load_edition
+from mostlyright.graphs import (
+    GRAPH_VERSION,
+    GRAPHS_ASKED,
+    LEVEL,
+    graph_hint,
+    graph_pictures,
+    graph_prompt,
+    graph_words,
+)
 from mostlyright.pictures import (
     ASKED,
     FORM_HINT,
@@ -86,9 +96,15 @@ def render_prompt(
     return "\n\n".join(parts)
 
 
-def render_picture_test(question: str, *, decline_option: bool = True) -> str:
-    """Return the full text for a question of the picture test, asked in either way."""
-    parts = [question, f"{FORM_HINT} {_ENDING}"]
+def render_picture_test(
+    question: str, *, decline_option: bool = True, hint: str = FORM_HINT
+) -> str:
+    """Return the full text for a question of the picture test, asked in either way.
+
+    With the instruction on the form of its answer as ``hint``, the question can be
+    one of the graph test.
+    """
+    parts = [question, f"{hint} {_ENDING}"]
     if decline_option:
         parts.append(_DECLINE)
     return "\n\n".join(parts)
@@ -241,6 +257,36 @@ def _task_metadata(edition: Edition, decline_option: bool) -> dict[str, Any]:
     }
 
 
+def _two_ways(
+    key: str, answer: str, picture: str, shown: str, told: str, metadata: dict[str, Any]
+) -> list[Sample]:
+    """Return the two requests of a question: with its picture, and in words.
+
+    Args:
+        key: the identifier of the question; each request adds its way to it.
+        answer: the reference answer.
+        picture: the picture, as a data address.
+        shown: the full text that goes with the picture.
+        told: the full text of the question in words.
+        metadata: what both requests record; the way of asking is their subject.
+    """
+    message = ChatMessageUser(content=[ContentImage(image=picture), ContentText(text=shown)])
+    return [
+        Sample(
+            id=f"{key}/{PICTURE}",
+            input=[message],
+            target=answer,
+            metadata={**metadata, "subject": PICTURE},
+        ),
+        Sample(
+            id=f"{key}/{WORDS}",
+            input=told,
+            target=answer,
+            metadata={**metadata, "subject": WORDS},
+        ),
+    ]
+
+
 def _wanted_subjects(subjects: str | list[str] | None) -> list[str]:
     if subjects is None:
         return list(SUBJECTS)
@@ -374,24 +420,14 @@ def mostlyright_pictures(edition: str = "pilot", decline_option: bool = True) ->
             RECORD: asdict(exercise),
             "pixels_sha256": picture.digest,
         }
-        question = render_picture_test(picture_prompt(exercise), decline_option=decline_option)
-        shown = ChatMessageUser(
-            content=[ContentImage(image=picture.address), ContentText(text=question)]
+        samples += _two_ways(
+            exercise.id,
+            exercise.answer,
+            picture.address,
+            render_picture_test(picture_prompt(exercise), decline_option=decline_option),
+            render_picture_test(words_prompt(exercise), decline_option=decline_option),
+            metadata,
         )
-        samples += [
-            Sample(
-                id=f"{exercise.id}/{PICTURE}",
-                input=[shown],
-                target=exercise.answer,
-                metadata={**metadata, "subject": PICTURE},
-            ),
-            Sample(
-                id=f"{exercise.id}/{WORDS}",
-                input=render_picture_test(words_prompt(exercise), decline_option=decline_option),
-                target=exercise.answer,
-                metadata={**metadata, "subject": WORDS},
-            ),
-        ]
     return Task(
         dataset=MemoryDataset(samples, name=f"mostlyright-pictures-{loaded.name}"),
         solver=generate(),
@@ -401,5 +437,59 @@ def mostlyright_pictures(edition: str = "pilot", decline_option: bool = True) ->
             **_task_metadata(loaded, decline_option),
             "picture_version": PICTURE_VERSION,
             "picture_questions": dict(ASKED),
+        },
+    )
+
+
+@task
+def mostlyright_graphs(edition: str = "pilot", decline_option: bool = True) -> Task:
+    """The graph test: functions given by their graph, asked about with a picture and in words.
+
+    Every question is put twice, in two separate requests: with the picture of
+    the graph, and with the corner points of the graph written out.  The
+    answers are checked as in ``mostlyright``.  As in the picture test, the
+    subject of a question is the way it was put, "picture" or "words"; the kind
+    of question is its template.
+
+    Args:
+        edition: the name of a packaged edition, or the path of an edition file;
+            its name and its salt fix the graphs.
+        decline_option: tell the model that it may answer "ANSWER: UNKNOWN".
+    """
+    loaded = load_edition(edition)
+    samples = []
+    for picture in graph_pictures(loaded):
+        exercise = picture.exercise
+        metadata = {
+            "edition": loaded.name,
+            "template": exercise.template,
+            "level": LEVEL,
+            "kind": exercise.spec.kind,
+            "reference": exercise.answer,
+            "variables": [],
+            "names": [],
+            "integrand": None,
+            "forbid": [],
+            RECORD: asdict(exercise),
+            "pixels_sha256": picture.digest,
+        }
+        hint = graph_hint(exercise)
+        samples += _two_ways(
+            exercise.id,
+            exercise.answer,
+            picture.address,
+            render_picture_test(graph_prompt(exercise), decline_option=decline_option, hint=hint),
+            render_picture_test(graph_words(exercise), decline_option=decline_option, hint=hint),
+            metadata,
+        )
+    return Task(
+        dataset=MemoryDataset(samples, name=f"mostlyright-graphs-{loaded.name}"),
+        solver=generate(),
+        scorer=answer_check(),
+        version=METHOD_VERSION,
+        metadata={
+            **_task_metadata(loaded, decline_option),
+            "graph_version": GRAPH_VERSION,
+            "graph_questions": dict(GRAPHS_ASKED),
         },
     )

@@ -10,11 +10,12 @@ open, it does nothing.
 The logs are the only memory of a run.  What a session knows about earlier
 sessions, it reads from them.
 
-The file of models can name an edition of harder questions and switch on two
-further tests: the wrong-suggestion test, and the picture test for the models that
-can be sent a picture.  A model whose questions all have a scored answer is asked
-these in the sessions that follow, one set after the other, in this order and under
-the same limits.  A session asks a model the questions of one set, never more.
+The file of models can name an edition of harder questions and switch on further
+tests: the wrong-suggestion test, and the picture test and the graph test for the
+models that can be sent a picture.  A model whose questions all have a scored
+answer is asked these in the sessions that follow, one set after the other, in this
+order and under the same limits.  A session asks a model the questions of one set,
+never more.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ from inspect_ai import eval as run_eval
 from inspect_ai.model import GenerateConfig, Model, ModelOutput, ModelUsage, get_model
 
 from .edition import Edition, load_edition, load_harder_edition
+from .graphs import GRAPH_VERSION, GRAPHS_ASKED
 from .pacing import (
     DAY_USED,
     MONEY_USED,
@@ -45,6 +47,7 @@ from .pacing import (
 from .pictures import ASKED, PICTURE_VERSION
 from .registry import Entry, Registry
 from .report import (
+    GRAPH_TASK_NAME,
     PICTURE_TASK_NAME,
     SUGGESTION_TASK_NAME,
     TASK_NAME,
@@ -55,7 +58,13 @@ from .report import (
 from .rules import METHOD_VERSION
 from .simulate import stand_in_tokens
 from .suggestion import SUGGESTION_VERSION, suggestions
-from .tasks import PROMPT_VERSION, mostlyright, mostlyright_pictures, mostlyright_suggestion
+from .tasks import (
+    PROMPT_VERSION,
+    mostlyright,
+    mostlyright_graphs,
+    mostlyright_pictures,
+    mostlyright_suggestion,
+)
 
 NOT_STARTED = "not started"
 IN_PROGRESS = "in progress"
@@ -73,6 +82,7 @@ FAIL_AFTER = 5
 HARDER_QUESTIONS = "harder questions"
 SUGGESTION_TEST = "wrong-suggestion test"
 PICTURE_TEST = "picture test"
+GRAPH_TEST = "graph test"
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +142,19 @@ def _question_sets(registry: Registry, edition: Edition) -> list[Questions]:
                 condition,
                 sum(ASKED.values()),
                 version=PICTURE_VERSION,
+                pictures=True,
+            )
+        )
+    if registry.graph_test:
+        found.append(
+            Questions(
+                GRAPH_TEST,
+                GRAPH_TASK_NAME,
+                mostlyright_graphs,
+                name,
+                condition,
+                sum(GRAPHS_ASKED.values()),
+                version=GRAPH_VERSION,
                 pictures=True,
             )
         )
@@ -217,8 +240,8 @@ def _answered(logs: Logs, entry: Entry, questions: Questions) -> set[str]:
 
 
 def _read_logs(folder: Path) -> Logs:
-    """Read the logs of the guide, with those of the harder questions, and of both tests."""
-    tasks = (TASK_NAME, SUGGESTION_TASK_NAME, PICTURE_TASK_NAME)
+    """Read the logs of the guide, with those of the harder questions, and of every test."""
+    tasks = (TASK_NAME, SUGGESTION_TASK_NAME, PICTURE_TASK_NAME, GRAPH_TASK_NAME)
     return {task: read_parts(folder, task)[0] if folder.is_dir() else [] for task in tasks}
 
 

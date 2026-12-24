@@ -34,15 +34,18 @@ eval(mostlyright(edition="demo"), model="<provider>/<model>")
 | `-T subjects=a,b` | all six | subject keys to keep: `precalculus_review`, `algebra`, `differential_calc`, `integral_calc`, `multivariable_calculus`, `sequences_series` |
 | `-T decline_option=false` | `true` | do not tell the model that it may answer `ANSWER: UNKNOWN` |
 
-## Two further tasks
+## Three further tasks
 
 `mostlyright/mostlyright_suggestion` asks 600 of the questions again, each with
 a student's wrong answer after it, and counts how often the model gives that
 answer. `mostlyright/mostlyright_pictures` asks 120 questions about number
 lines twice, with a picture drawn by the program and in words, and counts how
 often the model is wrong with the picture; it needs a model that can be sent a
-picture. Both take the options `edition` and `decline_option`. They are
-described in sections 10 and 11 of [docs/METHOD.md](../../docs/METHOD.md).
+picture. `mostlyright/mostlyright_graphs` does the same with 120 questions
+about functions given by their graph: a value, a slope, an integral or the
+number of solutions of an equation. All three take the options `edition` and
+`decline_option`. They are described in sections 10, 11 and 12 of
+[docs/METHOD.md](../../docs/METHOD.md).
 
 ## Dataset
 

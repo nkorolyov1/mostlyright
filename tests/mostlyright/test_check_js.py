@@ -17,6 +17,7 @@ import pytest
 
 from mostlyright.answers.check import AnswerSpec, browser_check, check_answer
 from mostlyright.edition import load_edition
+from mostlyright.graphs import KINDS, graph_exercises
 from mostlyright.page import CHECK_SCRIPT
 
 NODE = shutil.which("node")
@@ -116,6 +117,38 @@ def test_the_box_judges_typed_answers_as_the_checker_does(tmp_path: Path) -> Non
     ]
     assert not differ
     assert {"equal", "different", "approx", "count", "forbidden"} <= set(said)
+
+
+def test_the_box_judges_answers_about_a_graph_as_the_checker_does(tmp_path: Path) -> None:
+    """Eight questions of each kind of the graph test, each with many typed answers."""
+    exercises = graph_exercises(load_edition("pilot"))
+    cases, expected = [], []
+    for x in (x for kind in KINDS for x in [x for x in exercises if x.kind == kind][:8]):
+        found = browser_check(x.spec)
+        assert found is not None, x.id
+        right = Fraction(x.answer)
+        texts = _typed(x.answer, x.answer, found, False)
+        texts += [f"{x.answer} solutions", f"f = {x.answer}", str(right + 1), str(-right - 1)]
+        if right.denominator > 1:
+            whole, rest = divmod(abs(right), 1)
+            texts.append(f"{'-' if right < 0 else ''}{whole} {rest}")
+        for text in dict.fromkeys(texts):
+            cases.append((text, found))
+            expected.append((x.id, text, check_answer(f"ANSWER: {text}", x.spec).outcome))
+    said = _judge(cases, tmp_path)
+    differ = [
+        (key, text, outcome.value, result)
+        for (key, text, outcome), result in zip(expected, said, strict=True)
+        if result not in AGREES[outcome.value]
+    ]
+    assert not differ
+    assert {"equal", "different", "approx"} <= set(said)
+    # A fraction is right as a mixed number and in its exact decimal form, in the box too.
+    outcomes = {(key, text): outcome.value for key, text, outcome in expected}
+    key = "pilot/graph_value/000"
+    for text in ("-3/2", "-1.5", "-1 1/2"):
+        assert outcomes[key, text] == "correct", text
+    assert outcomes[key, "-1/2"] == "incorrect"
 
 
 SEVEN_THIRDS = AnswerSpec("number", "7/3", points_key="n")

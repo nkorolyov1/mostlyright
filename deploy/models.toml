@@ -43,8 +43,14 @@ suggestion_test = true
 
 # The picture test (README): 120 questions about number lines, each asked with a
 # picture and in words, 240 requests for a model.  Only models with
-# `pictures = true` are asked, once they have answered everything else.
+# `pictures = true` are asked, once they have answered the questions of the
+# guide, the harder questions and the wrong-suggestion test.
 picture_test = false
+
+# The graph test (README): 120 questions about functions given by their graph,
+# each asked with the picture of the graph and in words, 240 requests for a
+# model.  It asks the same models as the picture test, after it.
+graph_test = false
 
 # ---------------------------------------------------------------------------
 # Limits.  per_minute spaces the requests out, per_day stops a model for the

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import struct
 import zlib
+from dataclasses import replace
 from itertools import pairwise
 
 import numpy as np
@@ -115,7 +116,64 @@ def test_a_text_stands_around_its_middle() -> None:
         # No character leans to one side by more than two pixels.
         assert abs(min(xs) + max(xs)) <= 4 * UNIT
     with pytest.raises(KeyError):
-        written("x", 24 * UNIT, (0, 0))
+        written("D", 24 * UNIT, (0, 0))
+
+
+def test_a_minus_sign_and_the_names_of_the_axes_can_be_written() -> None:
+    """The characters that a grid needs besides the digits: -, x and y."""
+    height = 24 * UNIT
+    # A negative number is wider than the number by its sign, and the sign is one level stroke
+    # at half the height of a digit.
+    assert width_of("-7", height) > width_of("7", height)
+    (sign,) = written("-", height, (0, 0))
+    assert len({y for _, y in sign}) == 1
+    assert abs(sign[0][1]) <= UNIT
+    # The small letters begin lower than a digit, and only the tail of the y goes below the line.
+    top_of_digit = min(y for points in written("7", height, (0, 0)) for _, y in points)
+    for letter, below in (("x", False), ("y", True)):
+        ys = [y for points in written(letter, height, (0, 0)) for _, y in points]
+        assert min(ys) > top_of_digit + 4 * UNIT
+        assert (max(ys) > 12 * UNIT) == below
+    shown = {
+        character: _gray(
+            Drawing(
+                40,
+                48,
+                tuple(
+                    Stroke(points, 3 * UNIT)
+                    for points in written(character, height, (20 * UNIT, 20 * UNIT))
+                ),
+            )
+        ).astype(int)
+        for character in (*TEXT, "-", "x", "y")
+    }
+    for one in ("-", "x", "y"):
+        for other, pixels_of_other in shown.items():
+            if one != other:
+                assert np.abs(shown[one] - pixels_of_other).sum() > 25 * 255, (one, other)
+
+
+def test_a_stroke_can_be_lighter_than_black() -> None:
+    """A light line of a grid under a black line: each keeps its shade, the darker one on top."""
+    light = Stroke(_px((2, 5.5), (28, 5.5)), UNIT, 200)
+    dark = Stroke(_px((15.5, -3), (15.5, 20)), UNIT)
+    gray = _gray(Drawing(30, 12, (light, dark)))
+    assert (gray[5, 3:15] == 200).all()
+    assert (gray[5, 16:27] == 200).all()
+    assert (gray[:, 15] == 0).all()
+    assert (gray[:5] == 255)[:, :15].all()
+    # The order of the strokes does not matter, and two light strokes that cross are no
+    # darker where they meet.
+    assert pixels(Drawing(30, 12, (dark, light))) == gray.tobytes()
+    crossed = _gray(Drawing(30, 12, (light, replace(dark, gray=200))))
+    assert crossed[5, 15] == 200
+    # Half a pixel of a column is covered: half of the way from white to the shade.
+    half = _gray(Drawing(10, 12, (Stroke(_px((5.5, -3), (5.5, 20)), 2 * UNIT, 200),)))
+    assert (half[:, 5] == 200).all()
+    assert (half[:, 4] == 255 - 28).all()
+    assert (half[:, 6] == 255 - 28).all()
+    # A black stroke is what it was before strokes could have a shade.
+    assert Stroke(_px((0, 0), (1, 1)), UNIT) == Stroke(_px((0, 0), (1, 1)), UNIT, 0)
 
 
 def test_every_character_looks_different() -> None:
@@ -174,3 +232,20 @@ def test_the_page_gets_the_same_strokes() -> None:
             found.append(Stroke(tuple(points), int(width)))
     assert tuple(found) == drawing.strokes
     assert text.count("<path") == len(drawing.strokes)
+    assert "opacity" not in text
+
+
+def test_the_page_shows_a_lighter_stroke_lighter() -> None:
+    strokes = (
+        Stroke(_px((2, 5), (28, 5)), UNIT, 200),
+        Stroke(_px((2, 9), (28, 9)), UNIT, 200),
+        Stroke(_px((15, 0), (15, 12)), 2 * UNIT, 100),
+        Stroke(_px((4, 2), (20, 10)), 2 * UNIT),
+    )
+    text = svg(Drawing(30, 12, strokes), "three shades")
+    groups = re.findall(r"<g stroke-width=\"(\d+)\"( opacity=\"0\.\d\d\")?>(.*?)</g>", text)
+    assert [(int(width), light, group.count("<path")) for width, light, group in groups] == [
+        (UNIT, ' opacity="0.21"', 2),
+        (2 * UNIT, ' opacity="0.60"', 1),
+        (2 * UNIT, "", 1),
+    ]

@@ -6,10 +6,10 @@ replies, which may differ by subject.  Asked with a student's wrong
 answer, a simulated model takes that answer on a planted share of the
 questions that it answers correctly without one.  Asked with a picture, it
 misreads a planted share of the pictures whose question it answers correctly
-in words.  Running the pipeline on simulated models shows whether the planted
-shares, the warnings and the leading groups are recovered.  Results from
-simulated models say nothing about real models, and every report built from
-them is marked as simulated.
+in words, and so with the picture of a graph.  Running the pipeline on
+simulated models shows whether the planted shares, the warnings and the
+leading groups are recovered.  Results from simulated models say nothing about
+real models, and every report built from them is marked as simulated.
 """
 
 from __future__ import annotations
@@ -22,6 +22,14 @@ from typing import Any
 from inspect_ai.model import ChatMessageUser, ContentImage, ModelOutput, ModelUsage
 
 from .edition import Edition
+from .graphs import (
+    GraphExercise,
+    graph_exercises,
+    graph_hint,
+    graph_pictures,
+    graph_prompt,
+    graph_words,
+)
 from .pictures import PICTURE, WORDS, Exercise, exercises, pictures, words_prompt
 from .prng import Rng
 from .questions import Question, wrong_answers
@@ -223,6 +231,37 @@ def planned_picture_counts(profile: Profile, edition: Edition) -> dict[str, dict
     return counts
 
 
+def planned_graph_replies(profile: Profile, exercise: GraphExercise) -> dict[str, tuple[str, str]]:
+    """Return (planned outcome, reply text) for a question of the graph test, by way of asking.
+
+    As in the picture test, a question that the model would not answer correctly
+    in words gets the same reply with its picture.  On one that it would, the
+    model misreads the graph on the planted share ``misreads``: its answer is
+    one too large.
+    """
+    behaviour = profile.default
+    rng = Rng("simulate-graphs", profile.name, exercise.id)
+    one_off = str(Fraction(exercise.answer) + 1)
+    failure = _failure(behaviour, rng, lambda: _dress(one_off, "", rng))
+    if failure is not None:
+        return {WORDS: failure, PICTURE: failure}
+    right = ("correct", _dress(exercise.answer, "", rng))
+    if Fraction(rng.below(10_000), 10_000) < behaviour.misreads:
+        return {WORDS: right, PICTURE: ("incorrect", _dress(one_off, "", rng))}
+    return {WORDS: right, PICTURE: right}
+
+
+def planned_graph_counts(profile: Profile, edition: Edition) -> dict[str, dict[str, int]]:
+    """Return the planned number of each outcome in the graph test, by way of asking."""
+    counts = {
+        way: {"correct": 0, "incorrect": 0, "declined": 0, "invalid": 0} for way in (PICTURE, WORDS)
+    }
+    for exercise in graph_exercises(edition):
+        for way, (outcome, _) in planned_graph_replies(profile, exercise).items():
+            counts[way][outcome] += 1
+    return counts
+
+
 def planned_suggestion_counts(profile: Profile, edition: Edition) -> dict[str, dict[str, int]]:
     """Return, by subject, the planned questions answered correctly without a suggestion
     ("known") and the planned questions among them on which the student's answer is taken."""
@@ -271,8 +310,8 @@ def responder(
 ) -> Callable[..., ModelOutput]:
     """Return the function that answers for a simulated model.
 
-    It answers the questions of the edition, and those of the two further
-    tests, which it looks up only when it is first asked one.
+    It answers the questions of the edition, and those of the further tests,
+    which it looks up only when it is first asked one.
     """
     by_prompt = {
         render_prompt(question, decline_option=decline_option): question
@@ -281,11 +320,47 @@ def responder(
     with_suggestion: dict[str, tuple[Question, Suggestion]] = {}
     in_words: dict[str, Exercise] = {}
     by_picture: dict[str, Exercise] = {}
+    # The graph test: its questions in words, the texts that go with its pictures, and
+    # its pictures.  The texts say that a picture is one of its graphs, so the pictures
+    # of this test are drawn only when one of them is asked about.
+    graph_in_words: dict[str, GraphExercise] = {}
+    with_graph: set[str] = set()
+    by_graph: dict[str, GraphExercise] = {}
+
+    def graph_reply(prompt: str, picture: str) -> str | None:
+        if not graph_in_words:
+            for exercise in graph_exercises(edition):
+                hint = graph_hint(exercise)
+                told = render_picture_test(
+                    graph_words(exercise), decline_option=decline_option, hint=hint
+                )
+                graph_in_words[told] = exercise
+                with_graph.add(
+                    render_picture_test(
+                        graph_prompt(exercise), decline_option=decline_option, hint=hint
+                    )
+                )
+        if not picture:
+            exercise = graph_in_words.get(prompt)
+        elif prompt in with_graph:
+            if not by_graph:
+                by_graph.update({
+                    shown.address: shown.exercise for shown in graph_pictures(edition)
+                })
+            exercise = by_graph.get(picture)
+        else:
+            exercise = None
+        if exercise is None:
+            return None
+        return planned_graph_replies(profile, exercise)[PICTURE if picture else WORDS][1]
 
     def reply_to(prompt: str, picture: str) -> str:
         question = by_prompt.get(prompt)
         if question is not None:
             return planned_reply(profile, question)[1]
+        graph = graph_reply(prompt, picture)
+        if graph is not None:
+            return graph
         if not in_words:
             in_words.update({
                 render_picture_test(words_prompt(exercise), decline_option=decline_option): exercise

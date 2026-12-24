@@ -468,11 +468,30 @@ can be given a picture: a model without that line is not asked. Look up first
 whether the provider takes pictures for the model, and what it counts for one;
 a picture can use more of a limit on tokens than a question in words.
 
-It adds 240 requests for a model, after everything else: 120 questions about
-number lines, each with a picture and in words. The page shows the results in
+It adds 240 requests for a model, after the questions of the guide, the harder
+questions and the wrong-suggestion test: 120 questions about number lines,
+each with a picture and in words. The page shows the results in
 a section of its own, with a page of all the pictures for practice. Results that
 were made on another computer (above) are shown whether the test is on here or
 not.
+
+## The graph test
+
+The guide can also count how often a model misreads the graph of a function.
+The file of models of this bundle leaves it off. To switch it on, write `true`
+in the line `graph_test = false`. It asks the same models as the picture test,
+those with `pictures = true` in their block, and needs nothing else: the
+picture test can stay off.
+
+It adds 240 requests for a model, after everything else: 120 questions about
+functions given by their graph, each with the picture of the graph and in
+words. The page shows the results in a section of its own, with a page of all
+the graphs for practice. Results that were made on another computer are shown
+whether the test is on here or not.
+
+A program of the guide from before the graph test does not know the line
+`graph_test` and refuses a file of models that has it. Install the program
+first, then the file.
 
 ## A teacher's own questions
 
