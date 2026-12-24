@@ -87,7 +87,11 @@ def test_a_file_is_read() -> None:
         "name": "Some Model",
         "where": "The free plan of an assistant.",
         "cost": "free",
+        "asks": {"max_tokens": 20000, "temperature": 0.0},
+        "enabled": True,
     }
+    # A model that is switched off says so: the pages expect no new run of it.
+    assert registry.labels["openai/another-model"]["enabled"] is False
 
 
 def test_settings_are_compared_as_inspect_records_them() -> None:
@@ -96,6 +100,21 @@ def test_settings_are_compared_as_inspect_records_them() -> None:
     assert first.settings == {"max_tokens": 20000, "temperature": 0.0}
     assert first.settings_key == '{"max_tokens": 20000, "temperature": 0.0}'
     assert second.settings == {"model_args": {"service_tier": "default"}}
+
+
+def test_the_default_effort_of_a_model_is_read() -> None:
+    text = FREE + 'default_effort = "Medium"\n[model.generate]\nreasoning_effort = "high"\n'
+    [entry] = parse_registry(text).models
+    assert entry.default_effort == "medium"
+    assert entry.label["default_effort"] == "medium"
+    # The label says with which settings the model is asked now: a run with others has ended.
+    assert entry.label["asks"] == entry.settings == {"reasoning_effort": "high"}
+    [plain] = parse_registry(FREE).models
+    assert not plain.default_effort and "default_effort" not in plain.label
+    assert plain.label["asks"] == {}
+    for wrong in ("default_effort = 3\n", 'default_effort = " "\n'):
+        with pytest.raises(RegistryError, match="default_effort must be a text"):
+            parse_registry(FREE + wrong)
 
 
 def test_defaults() -> None:

@@ -167,8 +167,8 @@ plan_share = 0.80                          # a session stops when 80% of a limit
 pictures = true                            # it can be given a picture, for the picture test
 
 [model.generate]                           # both are needed, and no other setting is possible
-max_tokens = 16000
-effort = "medium"
+max_tokens = 64000
+effort = "max"                             # the highest level; a run at another effort is a new run
 
 [model.args]
 claude_code_version = "2.1.355"            # another version begins a new run
@@ -217,7 +217,11 @@ their apps often, so look again before each edition.
 The key itself never goes into the file of models. Settings of a model go
 into `[model.generate]` (the fields of Inspect's `GenerateConfig`, for
 example `max_tokens`); they are part of what is measured, so changing them
-begins a new run. To measure a model again with the same settings, move its
+begins a new run. When only the effort changes (`effort` or
+`reasoning_effort`, with `max_tokens`), the pages show the earlier run beside
+the new one, each under its effort; `default_effort` names the effort at
+which the model answers when nobody chooses one, so that the pages can say
+which run that is. To measure a model again with the same settings, move its
 logs to another folder first.
 
 A model whose identifier begins with `claude-code/` needs no key: it is asked
@@ -491,9 +495,9 @@ uv run knownanswer build-edition hard-2027-02 --harder --per-template 40 --out h
 ## Limits
 
 The guide measures computational exercises with one exact answer, four
-question types per subject, in English, one run per model. It does not
-measure proofs, explanations or teaching quality, and a subject here is not a
-whole course. The full list is in [docs/METHOD.md](docs/METHOD.md#8-limits).
+question types per subject, in English, one run per model and effort. It does
+not measure proofs, explanations or teaching quality, and a subject here is not
+a whole course. The full list is in [docs/METHOD.md](docs/METHOD.md#8-limits).
 
 ## Development
 

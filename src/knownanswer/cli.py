@@ -330,7 +330,7 @@ def write_report(
     if daily is not None:
         _write(out / "feed.xml", render_feed(report, daily, author=author))
     _write(out / "index.html", page)
-    models, warnings = len(report.models), len(report.warnings)
+    models, warnings = len({model.model for model in report.models}), len(report.warnings)
     tests = "".join(
         f", {len(test.warnings)} warning{'s' * (len(test.warnings) != 1)} of the {name}"
         for name, test in (

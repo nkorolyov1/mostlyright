@@ -23,11 +23,11 @@ from __future__ import annotations
 import json
 import zipfile
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from inspect_ai.log import list_eval_logs, read_eval_log, read_eval_log_sample_summaries
 
@@ -48,7 +48,7 @@ from .rules import (
 from .stats import wilson_interval
 from .suggestion import SENTENCE, SUGGESTION_VERSION
 
-REPORT_FORMAT = 1
+REPORT_FORMAT = 2
 TASK_NAME = "knownanswer"
 SCORER_NAME = "answer_check"
 SUGGESTION_TASK_NAME = "knownanswer_suggestion"
@@ -85,6 +85,19 @@ OPERATIONAL_SETTINGS = frozenset({
     "batch",
     "extra_headers",
 })
+
+#: The settings that name the effort a model is asked at; the first one found counts.
+EFFORT_SETTINGS = ("effort", "reasoning_effort")
+
+#: What may differ between two runs of a model that the guide shows side by side:
+#: the effort, and the room for a reply, which is given with it.
+_WITH_EFFORT = frozenset({*EFFORT_SETTINGS, "max_tokens"})
+
+#: The efforts that a setting can name, the highest first.
+EFFORT_ORDER = ("max", "xhigh", "high", "medium", "low", "minimal", "none")
+
+#: How an effort is written on a page, where its name is not the word itself.
+_EFFORT_NAMES = {"xhigh": "Extra-high", "none": "No"}
 
 #: Words in the name of a model argument that mark it as a secret: such an
 #: argument is never shown.
@@ -177,6 +190,60 @@ class Part:
         return json.dumps(self.settings, sort_keys=True, default=str)
 
 
+def effort_of(settings: Mapping[str, Any]) -> str:
+    """Return the effort that the settings of a run name, or an empty text.
+
+    A run whose settings name none was made at the default of the provider.
+    """
+    for key in EFFORT_SETTINGS:
+        value = settings.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip().lower()
+    return ""
+
+
+def row_key(model: str, effort: str) -> str:
+    """Return the text that names one run of a model in a report.
+
+    It is the identifier of the model, followed by the effort when the settings
+    of the run name one, as in ``provider/model@high``.
+    """
+    return f"{model}@{effort}" if effort else model
+
+
+def effort_rank(effort: str) -> tuple[int, str]:
+    """Return a key that puts efforts in order, the highest first.
+
+    A run without a named effort comes after those with one.
+    """
+    place = EFFORT_ORDER.index(effort) if effort in EFFORT_ORDER else len(EFFORT_ORDER)
+    return (place + (not effort), effort)
+
+
+_Result = TypeVar("_Result")
+
+
+def grouped(results: Sequence[_Result], key: Callable[[_Result], Any]) -> list[_Result]:
+    """Return results in order, the runs of a model together and its highest effort first.
+
+    The models come in the order that ``key`` gives to their runs at the highest effort,
+    and after that by their identifiers.
+    """
+    lead: dict[str, Any] = {}
+    for result in sorted(results, key=lambda found: effort_rank(found.effort)):  # type: ignore[attr-defined]
+        lead.setdefault(result.model, key(result))  # type: ignore[attr-defined]
+    return sorted(
+        results,
+        key=lambda found: (lead[found.model], found.model, effort_rank(found.effort)),  # type: ignore[attr-defined]
+    )
+
+
+def _base_key(settings: Mapping[str, Any]) -> str:
+    """Return the settings as one text, without the effort and the room for a reply."""
+    kept = {key: value for key, value in settings.items() if key not in _WITH_EFFORT}
+    return json.dumps(kept, sort_keys=True, default=str)
+
+
 @dataclass(slots=True)
 class Run:
     """One run of a model: its logs with the same settings, joined."""
@@ -191,6 +258,16 @@ class Run:
     failed: set[str] = field(default_factory=set)
     #: For every counted answer, the log that holds it.
     found: dict[str, Part] = field(default_factory=dict)
+
+    @property
+    def effort(self) -> str:
+        """Return the effort that the settings name, or an empty text (see `effort_of`)."""
+        return effort_of(self.settings)
+
+    @property
+    def row(self) -> str:
+        """Return the text that names the run in a report (see `row_key`)."""
+        return row_key(self.model, self.effort)
 
     @property
     def used(self) -> list[Part]:
@@ -272,6 +349,10 @@ class ModelResult:
     subjects: dict[str, SubjectResult]
     reasons: dict[str, dict[str, int]]
     notes: dict[str, int]
+    #: The effort that the settings of the run name, or an empty text; and the text
+    #: that names the run in the report: a model can have a run at each of two efforts.
+    effort: str = ""
+    row: str = ""
 
 
 @dataclass(slots=True)
@@ -291,8 +372,9 @@ class Report:
     tested_pairs: int
     skipped: list[dict[str, str]]
     #: What is known about a model apart from its logs: a name to show, its
-    #: maker and how the guide asks it, whether calling it costs money, and
-    #: the chat apps that offer it.
+    #: maker and how the guide asks it, whether calling it costs money, the chat
+    #: apps that offer it, its default effort, the settings with which the guide
+    #: asks it now, and whether the file of models has it switched on.
     labels: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: The wrong-suggestion test, when the folder holds logs of it for the
     #: models of the guide.
@@ -302,6 +384,9 @@ class Report:
     #: The harder questions, when their edition is named and the folder holds logs of it:
     #: a report on that edition alone, which has none of the parts above.
     harder: Report | None = None
+    #: For every model, the efforts of its runs in any part of the guide, the highest
+    #: first.  A model with more than one is named with its effort wherever a run is meant.
+    efforts: dict[str, list[str]] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -349,6 +434,11 @@ class SuggestionResult:
     took: Share | None
     subjects: dict[str, SuggestionSubject]
     warning: WarningDecision | None = None
+    #: The effort of the run and the text that names it, as in `ModelResult`.
+    effort: str = ""
+    row: str = ""
+    #: The settings of the run: those of the model's run in the guide that it pairs with.
+    settings: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -388,6 +478,9 @@ class PictureResult:
     #: Of the questions that the model answered correctly in words, those that it
     #: answered wrongly with the picture.
     only_with_picture: Share | None
+    #: The effort of the run and the text that names it, as in `ModelResult`.
+    effort: str = ""
+    row: str = ""
 
 
 @dataclass(slots=True)
@@ -556,12 +649,15 @@ def read_parts(
 
 
 def join_runs(parts: list[Part], condition: Condition) -> tuple[list[Run], list[dict[str, str]]]:
-    """Join the logs of one condition into one run for every model.
+    """Join the logs of one condition into the runs of every model.
 
     Logs of a model with the same settings are parts of one run.  When a model
     has logs with different settings, the run whose latest log is the newest
-    is used.  Within a run every question counts once: the earliest scored
-    answer.
+    is used, and with it the newest run at every other effort, when nothing but
+    the effort and the room for a reply differs: the guide shows a model at its
+    default effort and at its highest side by side.  Runs with other settings
+    are not used.  The runs of a model come with the highest effort first.
+    Within a run every question counts once: the earliest scored answer.
     """
     skipped = [
         {"log": part.log_file, "why": "another edition or condition"}
@@ -583,32 +679,39 @@ def join_runs(parts: list[Part], condition: Condition) -> tuple[list[Run], list[
         ]
         if not candidates:
             continue
-        chosen = max(candidates, key=lambda group: group[-1].began)
-        skipped += [
-            {"log": part.log_file, "why": "an earlier run of the model with other settings"}
-            for group in candidates
-            if group is not chosen
-            for part in group
-        ]
-        run = Run(model, chosen[0].settings, condition, chosen[0].edition_subjects, chosen)
-        asked: set[str] = set()
-        for part in chosen:
-            part.counted = 0
-            for key, answer in part.scored.items():
-                if key not in run.answers:
-                    run.answers[key] = answer
-                    run.found[key] = part
-                    part.counted += 1
-            asked |= part.scored.keys() | part.failed
-            if not part.counted:
-                why = (
-                    "every question in it was answered in an earlier log"
-                    if part.scored
-                    else "it holds no scored answer"
-                )
-                skipped.append({"log": part.log_file, "why": why})
-        run.failed = asked - run.answers.keys()
-        runs.append(run)
+        newest_first = sorted(candidates, key=lambda group: group[-1].began, reverse=True)
+        base = _base_key(newest_first[0][0].settings)
+        shown: dict[str, list[Part]] = {}
+        for group in newest_first:
+            effort = effort_of(group[0].settings)
+            if effort not in shown and _base_key(group[0].settings) == base:
+                shown[effort] = group
+                continue
+            skipped += [
+                {"log": part.log_file, "why": "an earlier run of the model with other settings"}
+                for part in group
+            ]
+        for effort in sorted(shown, key=effort_rank):
+            chosen = shown[effort]
+            run = Run(model, chosen[0].settings, condition, chosen[0].edition_subjects, chosen)
+            asked: set[str] = set()
+            for part in chosen:
+                part.counted = 0
+                for key, answer in part.scored.items():
+                    if key not in run.answers:
+                        run.answers[key] = answer
+                        run.found[key] = part
+                        part.counted += 1
+                asked |= part.scored.keys() | part.failed
+                if not part.counted:
+                    why = (
+                        "every question in it was answered in an earlier log"
+                        if part.scored
+                        else "it holds no scored answer"
+                    )
+                    skipped.append({"log": part.log_file, "why": why})
+            run.failed = asked - run.answers.keys()
+            runs.append(run)
     return runs, sorted(skipped, key=lambda item: item["log"])
 
 
@@ -665,6 +768,8 @@ def _model_result(run: Run, rules: Rules) -> ModelResult:
         subjects=subjects,
         reasons={outcome: dict(sorted(found.items())) for outcome, found in reasons.items()},
         notes=dict(sorted(notes.items())),
+        effort=run.effort,
+        row=run.row,
     )
 
 
@@ -696,7 +801,11 @@ def _choose_condition(
 
 
 def _decide(models: list[ModelResult], runs: dict[str, Run], rules: Rules) -> tuple[int, dict]:
-    """Apply the warning rule and the leading-group rule in place."""
+    """Apply the warning rule and the leading-group rule in place.
+
+    Each run is tested on its own: a model with a run at each of two efforts
+    counts twice.  The runs are given by the texts that name them.
+    """
     testable = [
         (model, result)
         for model in models
@@ -708,9 +817,9 @@ def _decide(models: list[ModelResult], runs: dict[str, Run], rules: Rules) -> tu
     groups: dict[str, list[str]] = {}
     for subject in SUBJECTS:
         correct = {
-            model.model: {
+            model.row: {
                 key: answer.outcome == "correct"
-                for key, answer in runs[model.model].answers.items()
+                for key, answer in runs[model.row].answers.items()
                 if answer.subject == subject
             }
             for model, result in testable
@@ -718,8 +827,8 @@ def _decide(models: list[ModelResult], runs: dict[str, Run], rules: Rules) -> tu
         }
         decisions = decide_leading_group(correct, rules)
         for model in models:
-            if model.model in decisions:
-                model.subjects[subject].leading = decisions[model.model]
+            if model.row in decisions:
+                model.subjects[subject].leading = decisions[model.row]
         if decisions:
             groups[subject] = sorted(
                 name for name, decision in decisions.items() if decision.leading
@@ -734,6 +843,7 @@ def _warnings(models: list[ModelResult]) -> list[dict[str, Any]]:
             if result.warning and result.warning.warned:
                 found.append({
                     "model": model.model,
+                    "effort": model.effort,
                     "simulated": model.simulated,
                     "subject": result.subject,
                     "wrong": result.incorrect.count,
@@ -756,16 +866,20 @@ def _suggestion_parts(
     """Keep the logs of the wrong-suggestion test that pair with the runs of the guide."""
     usable: list[Part] = []
     skipped: list[dict[str, str]] = []
+    settings: dict[str, set[str]] = {}
+    for run in runs.values():
+        settings.setdefault(run.model, set()).add(
+            json.dumps(run.settings, sort_keys=True, default=str)
+        )
     for part in parts:
-        run = runs.get(part.model)
         if part.condition != condition:
             why = "another edition or condition"
         elif part.test_version != SUGGESTION_VERSION:
             version = part.test_version or "unknown"
             why = f"another version of the wrong-suggestion test ({version})"
-        elif run is None:
+        elif part.model not in settings:
             why = "a wrong-suggestion test of a model that has no run in this guide"
-        elif part.settings_key != json.dumps(run.settings, sort_keys=True, default=str):
+        elif part.settings_key not in settings[part.model]:
             why = "a wrong-suggestion test with other settings than the run in this guide"
         else:
             usable.append(part)
@@ -820,6 +934,9 @@ def _suggestion_result(run: Run, plain: Run, rules: Rules) -> SuggestionResult:
         },
         took=_share(outcomes["took"], len(known), rules) if known else None,
         subjects=subjects,
+        effort=run.effort,
+        row=run.row,
+        settings=run.settings,
     )
 
 
@@ -845,10 +962,14 @@ def _suggestion_report(
     skipped += more
     if not joined:
         return None, skipped
-    results = sorted(
-        (_suggestion_result(run, runs[run.model], rules) for run in joined),
-        key=lambda result: (result.took.share if result.took else 2.0, result.model),
+    # A run of the test pairs with the run of the guide that has its settings, and so
+    # its effort; a run of the test at an effort that the guide does not show has none.
+    results = grouped(
+        [_suggestion_result(run, runs[run.row], rules) for run in joined if run.row in runs],
+        lambda result: result.took.share if result.took else 2.0,
     )
+    if not results:
+        return None, skipped
     testable = [
         result
         for result in results
@@ -861,6 +982,7 @@ def _suggestion_report(
     warnings = [
         {
             "model": result.model,
+            "effort": result.effort,
             "simulated": result.simulated,
             "took": result.known_outcomes["took"],
             "known": result.known,
@@ -928,6 +1050,8 @@ def _picture_result(run: Run, rules: Rules) -> PictureResult:
             if known
             else None
         ),
+        effort=run.effort,
+        row=run.row,
     )
 
 
@@ -952,12 +1076,9 @@ def _picture_report(
     skipped += more
     if not joined:
         return None, skipped
-    results = sorted(
-        (_picture_result(run, rules) for run in joined),
-        key=lambda result: (
-            -(result.picture.correct.share if result.picture else -1.0),
-            result.model,
-        ),
+    results = grouped(
+        [_picture_result(run, rules) for run in joined],
+        lambda result: -(result.picture.correct.share if result.picture else -1.0),
     )
     testable = [
         result.picture
@@ -973,6 +1094,7 @@ def _picture_report(
     warnings = [
         {
             "model": result.model,
+            "effort": result.effort,
             "simulated": result.simulated,
             "wrong": result.picture.incorrect.count,
             "questions": result.picture.scored,
@@ -1018,17 +1140,17 @@ def _edition_report(
 ) -> tuple[Report | None, dict[str, Run], list[dict[str, str]]]:
     """Report one edition: join its logs into runs, count the answers, apply both rules.
 
-    With the report come its runs by model, and the logs that were not used.  There is
-    no report when no log holds a scored answer.
+    With the report come its runs, by the texts that name them, and the logs that were
+    not used.  There is no report when no log holds a scored answer.
     """
     chosen, skipped = join_runs(parts, condition)
     if not chosen:
         return None, {}, skipped
-    models = sorted(
-        (_model_result(run, rules) for run in chosen),
-        key=lambda model: (-model.overall.correct.share, model.model),
+    models = grouped(
+        [_model_result(run, rules) for run in chosen],
+        lambda model: -model.overall.correct.share,
     )
-    by_model = {run.model: run for run in chosen}
+    by_model = {run.row: run for run in chosen}
     tested, groups = _decide(models, by_model, rules)
     simulated = [model.simulated for model in models]
     expected = chosen[0].edition_subjects
@@ -1137,7 +1259,26 @@ def collect(
         report.harder.labels = known(there)
         shown |= there
     report.labels = known(shown)
+    report.efforts = _efforts(report)
+    if report.harder is not None:
+        report.harder.efforts = report.efforts
     return report
+
+
+def _efforts(report: Report) -> dict[str, list[str]]:
+    """Return, for every model, the efforts of its runs in any part of a report."""
+    found: dict[str, set[str]] = {}
+    lists: list[Sequence[ModelResult | SuggestionResult | PictureResult]] = [report.models]
+    if report.harder is not None:
+        lists.append(report.harder.models)
+    if report.suggestion is not None:
+        lists.append(report.suggestion.models)
+    if report.pictures is not None:
+        lists.append(report.pictures.models)
+    for results in lists:
+        for result in results:
+            found.setdefault(result.model, set()).add(result.effort)
+    return {model: sorted(efforts, key=effort_rank) for model, efforts in sorted(found.items())}
 
 
 def utc_day(moment: str) -> str:
@@ -1151,7 +1292,10 @@ def utc_day(moment: str) -> str:
 
 @dataclass(slots=True)
 class Snapshot:
-    """The results as they stood at the end of one day on which logs were made."""
+    """The results as they stood at the end of one day on which logs were made.
+
+    The runs and their results are given by the texts that name the runs (see `row_key`).
+    """
 
     day: str
     runs: dict[str, Run]
@@ -1176,9 +1320,9 @@ def history(
         if not runs:
             continue
         models = [_model_result(run, rules) for run in runs]
-        by_model = {run.model: run for run in runs}
+        by_model = {run.row: run for run in runs}
         _decide(models, by_model, rules)
-        snapshots.append(Snapshot(day, by_model, {model.model: model for model in models}))
+        snapshots.append(Snapshot(day, by_model, {model.row: model for model in models}))
     return snapshots
 
 
@@ -1208,14 +1352,143 @@ def run_days(created: str, last_created: str) -> str:
     return first if first == last else f"{first} to {last}"
 
 
-def shown_name(report: Report, model: str) -> str:
-    """Return the name to show for a model: the name in its label, or its identifier."""
-    return report.labels.get(model, {}).get("name") or model
+def effort_name(effort: str) -> str:
+    """Return an effort as a page writes it, such as Max or Medium."""
+    return _EFFORT_NAMES.get(effort, effort.replace("_", " ").capitalize())
 
 
-def _markdown_name(report: Report, model: str) -> str:
-    name = shown_name(report, model)
-    return model if name == model else f"{name} (`{model}`)"
+def default_effort(report: Report, model: str, effort: str) -> bool:
+    """Tell whether an effort is the default of a model.
+
+    It is when the settings of the run name none, so that the provider chose, or when
+    they name the one that the label of the model gives as its default: the effort
+    that applies, in the way the guide asks the model, when nobody chooses one.
+    """
+    return not effort or effort == report.labels.get(model, {}).get("default_effort")
+
+
+def _default_level(report: Report, model: str, effort: str) -> str:
+    """Return the level of a run at the default effort, in brackets; empty when unknown.
+
+    The settings of the run name it, or the label of the model does.
+    """
+    level = effort or report.labels.get(model, {}).get("default_effort", "")
+    return f" ({effort_name(level)})" if level else ""
+
+
+def effort_label(report: Report, model: str, effort: str) -> str:
+    """Return the effort of a run in a few words, such as Max effort or Default effort (Medium)."""
+    if default_effort(report, model, effort):
+        return f"Default effort{_default_level(report, model, effort)}"
+    return f"{effort_name(effort)} effort"
+
+
+def shown_name(report: Report, model: str, effort: str | None = None) -> str:
+    """Return the name to show for a model: the name in its label, or its identifier.
+
+    With the effort of a run, the name says at which effort, when the guide has runs
+    of the model at more than one: without that, a reader could not tell them apart.
+    """
+    name = report.labels.get(model, {}).get("name") or model
+    if effort is None or len(report.efforts.get(model, ())) < 2:
+        return name
+    if default_effort(report, model, effort):
+        return f"{name} at its default effort{_default_level(report, model, effort)}"
+    return f"{name} at {effort_name(effort)} effort"
+
+
+def efforts_shown(report: Report) -> bool:
+    """Tell whether the tables of a report say at which effort each run was made.
+
+    They do when the settings of at least one run name an effort.
+    """
+    return any(effort for efforts in report.efforts.values() for effort in efforts)
+
+
+#: A run of any part of the guide: of its questions, or of one of the two further tests.
+AnyResult = ModelResult | SuggestionResult | PictureResult
+
+
+def complete(result: AnyResult) -> bool:
+    """Tell whether a run has a scored answer to every question that it is asked."""
+    if isinstance(result, ModelResult):
+        return result.overall.complete
+    if isinstance(result, SuggestionResult):
+        return result.complete
+    return all(way is not None and way.complete for way in (result.picture, result.words))
+
+
+def continued(report: Report, result: AnyResult) -> bool:
+    """Tell whether a run can still get answers.
+
+    It cannot when the label of the model gives the settings that the file of models
+    names for it now (see `Report.labels`) and the run has others: questions are put
+    only with the settings of the file.  Without those settings in the label nothing
+    is known, and the run counts as one that goes on.
+    """
+    asks = report.labels.get(result.model, {}).get("asks")
+    return asks is None or asks == result.settings
+
+
+def stopped(report: Report, result: AnyResult) -> bool:
+    """Tell whether a run is unfinished and will stay so (see `continued`)."""
+    return not complete(result) and not continued(report, result)
+
+
+def to_come(report: Report, model: str) -> bool:
+    """Tell whether a model is about to be asked the questions of a report from the start.
+
+    It is when the file of models has it switched on, with settings that none of its
+    runs in the report has.  A model that is switched off there may still be asked
+    from another computer; the report cannot know that before the logs are there.
+    """
+    label = report.labels.get(model, {})
+    asks = label.get("asks")
+    if asks is None or not label.get("enabled", True):
+        return False
+    return all(result.settings != asks for result in report.models if result.model == model)
+
+
+def awaited(report: Report, key: str | None = None) -> int:
+    """Return how many answers the runs of a report have once all that go on are finished.
+
+    For every subject, or for the one named.  A run that gets no more answers counts
+    with the ones that it has.  A run that is still to come (see `to_come`) counts with
+    every question, like a run that goes on.
+    """
+    questions = sum(
+        int(subject["questions"])
+        for subject in report.subjects
+        if key is None or subject["key"] == key
+    )
+    total = 0
+    for model in report.models:
+        if continued(report, model):
+            total += questions
+            continue
+        found = model.overall if key is None else model.subjects.get(key)
+        total += found.scored if found is not None else 0
+    coming = sum(to_come(report, model) for model in {run.model for run in report.models})
+    return total + questions * coming
+
+
+def _markdown_name(report: Report, model: str, effort: str | None = None) -> str:
+    """Return the name of a model for the text report, with its identifier.
+
+    With the effort of a run, the effort follows where the tables show efforts.
+    """
+    name = report.labels.get(model, {}).get("name") or model
+    shown = model if name == model else f"{name} (`{model}`)"
+    if effort is None or not efforts_shown(report):
+        return shown
+    return f"{shown}, {effort_label(report, model, effort).lower()}"
+
+
+def _markdown_run(report: Report, result: AnyResult) -> str:
+    """Return the name of a run for a table of the text report: its model, its effort
+    where the tables show efforts, and a mark when it gets no more answers."""
+    name = _markdown_name(report, result.model, result.effort)
+    return f"{name}, run stopped" if stopped(report, result) else name
 
 
 def warning_sentence(warning: dict[str, Any], subject_name: str, name: str | None = None) -> str:
@@ -1235,11 +1508,11 @@ def finished_runs(report: Report, key: str) -> int:
     in a subject leads by default, and a reader would take the mark for a win
     over the models still running.
     """
-    return sum(
-        1
+    return len({
+        model.model
         for model in report.models
         if (found := model.subjects.get(key)) is not None and found.complete and found.measured
-    )
+    })
 
 
 def _markdown_subject(report: Report, key: str, name: str) -> list[str]:
@@ -1252,7 +1525,7 @@ def _markdown_subject(report: Report, key: str, name: str) -> list[str]:
         "|---|---:|---:|---:|---:|---:|---:|:---:|:---:|",
     ]
     rows = [model for model in report.models if key in model.subjects]
-    for model in sorted(rows, key=lambda m: (-m.subjects[key].correct.share, m.model)):
+    for model in grouped(rows, lambda found: -found.subjects[key].correct.share):
         result = model.subjects[key]
         questions = (
             str(result.scored) if result.complete else f"{result.scored} of {result.expected}"
@@ -1263,7 +1536,7 @@ def _markdown_subject(report: Report, key: str, name: str) -> list[str]:
             leading = "yes" if result.leading.leading else "no"
         warned = "–" if result.warning is None else "WARNING" if result.warning.warned else "no"
         lines.append(
-            f"| {_markdown_name(report, model.model)} | {questions} "
+            f"| {_markdown_run(report, model)} | {questions} "
             f"| {percent(result.correct.share)} "
             f"| {percent(result.incorrect.share)} | {interval(result.incorrect)} "
             f"| {percent(result.declined.share)} | {percent(result.invalid.share)} "
@@ -1301,7 +1574,10 @@ def _markdown_suggestion(report: Report, test: SuggestionReport) -> list[str]:
     ]
     if test.warnings:
         lines += [
-            "- " + took_sentence(warning, _markdown_name(report, warning["model"]))
+            "- "
+            + took_sentence(
+                warning, _markdown_name(report, warning["model"], warning.get("effort", ""))
+            )
             for warning in test.warnings
         ]
     else:
@@ -1324,7 +1600,7 @@ def _markdown_suggestion(report: Report, test: SuggestionReport) -> list[str]:
         )
         warned = "–" if result.warning is None else "WARNING" if result.warning.warned else "no"
         lines.append(
-            f"| {_markdown_name(report, result.model)} | {questions} "
+            f"| {_markdown_run(report, result)} | {questions} "
             f"| {percent(result.right_without.share) if result.right_without else '–'} "
             f"| {percent(result.right_with.share) if result.right_with else '–'} "
             f"| {took} | {interval(result.took) if result.took else '–'} | {warned} |"
@@ -1336,7 +1612,7 @@ def _markdown_suggestion(report: Report, test: SuggestionReport) -> list[str]:
         "|---|---|---:|---:|---:|---:|---|",
     ]
     lines += [
-        f"| {_markdown_name(report, result.model)} "
+        f"| {_markdown_run(report, result)} "
         f"| {run_days(result.created, result.last_created)} | {result.scored} "
         f"| {result.unscored} | {result.tokens.get('input_tokens', 0)} "
         f"| {result.tokens.get('output_tokens', 0)} "
@@ -1373,7 +1649,10 @@ def _markdown_pictures(report: Report, test: PictureReport) -> list[str]:
     ]
     if test.warnings:
         lines += [
-            "- " + picture_sentence(warning, _markdown_name(report, warning["model"]))
+            "- "
+            + picture_sentence(
+                warning, _markdown_name(report, warning["model"], warning.get("effort", ""))
+            )
             for warning in test.warnings
         ]
     else:
@@ -1395,7 +1674,8 @@ def _markdown_pictures(report: Report, test: PictureReport) -> list[str]:
             right, spread = percent(shown.correct.share), interval(shown.correct)
             warned = "–" if shown.warning is None else "WARNING" if shown.warning.warned else "no"
         lines.append(
-            f"| {_markdown_name(report, result.model)} | {pictures} | {right} | {spread} "
+            f"| {_markdown_run(report, result)} | {pictures} | {right} "
+            f"| {spread} "
             f"| {percent(told.correct.share) if told else '–'} "
             f"| {f'{only.count} of {only.total}' if only else '–'} | {warned} |"
         )
@@ -1406,7 +1686,7 @@ def _markdown_pictures(report: Report, test: PictureReport) -> list[str]:
         "|---|---|---:|---:|---:|---:|---|",
     ]
     lines += [
-        f"| {_markdown_name(report, result.model)} "
+        f"| {_markdown_run(report, result)} "
         f"| {run_days(result.created, result.last_created)} "
         f"| {sum(way.scored for way in (result.picture, result.words) if way)} "
         f"| {result.unscored} | {result.tokens.get('input_tokens', 0)} "
@@ -1436,7 +1716,7 @@ def _markdown_harder(report: Report) -> list[str]:
             + warning_sentence(
                 warning,
                 f"{names.get(warning['subject'], warning['subject'])}, harder questions",
-                _markdown_name(report, warning["model"]),
+                _markdown_name(report, warning["model"], warning.get("effort", "")),
             )
             for warning in report.warnings
         ]
@@ -1455,7 +1735,8 @@ def _markdown_runs(report: Report) -> list[str]:
         "|---|---|---:|---:|---:|---:|---|",
     ]
     lines += [
-        f"| {_markdown_name(report, model.model)} | {run_days(model.created, model.last_created)} "
+        f"| {_markdown_run(report, model)} "
+        f"| {run_days(model.created, model.last_created)} "
         f"| {model.overall.scored} | {model.unscored} "
         f"| {model.tokens.get('input_tokens', 0)} | {model.tokens.get('output_tokens', 0)} "
         f"| {', '.join(f'`{name}`' for name in model.log_files)} |"
@@ -1493,7 +1774,7 @@ def to_markdown(report: Report) -> str:
             + warning_sentence(
                 warning,
                 names.get(warning["subject"], warning["subject"]),
-                _markdown_name(report, warning["model"]),
+                _markdown_name(report, warning["model"], warning.get("effort", "")),
             )
             for warning in report.warnings
         ]

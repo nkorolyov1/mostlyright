@@ -25,13 +25,13 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from html import escape
 from importlib import resources
 from math import ceil
-from typing import Any
+from typing import Any, TypeVar
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from .daily import (
@@ -59,10 +59,18 @@ from .report import (
     SubjectResult,
     SuggestionReport,
     SuggestionResult,
+    awaited,
+    continued,
+    effort_label,
+    effort_of,
+    efforts_shown,
     finished_runs,
+    grouped,
     interval,
     percent,
     shown_name,
+    stopped,
+    to_come,
 )
 
 _MONTHS = (
@@ -183,6 +191,12 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .sign-dot{fill:var(--surface)}
 .flag{font:600 .75rem/1.3 var(--sans);white-space:nowrap}
 .tag{font:.75rem/1.3 var(--sans);color:var(--ink-2);white-space:nowrap}
+.effort{display:block;margin-top:.125rem;font:400 .75rem/1.3 var(--sans);color:var(--ink-2)}
+.guide tr:has(+tr.again)>th{border-bottom-color:transparent}
+@media (min-width:40.0625rem){
+  .guide tr.again>th .who{position:absolute;width:1px;height:1px;overflow:hidden;
+    clip-path:inset(50%);white-space:nowrap}
+  .guide tr.again>th .effort{margin-top:0}}
 
 .warnings{list-style:none;padding:0;margin:1rem 0 0;max-width:46rem}
 .warnings li{display:grid;grid-template-columns:1.375rem 1fr;padding:.65rem 0;
@@ -578,13 +592,61 @@ def long_days(created: str, last_created: str) -> str:
     return first if first == last else f"{first} to {last}"
 
 
-def _name(model: ModelResult | SuggestionResult | PictureResult, report: Report) -> str:
+def _name(
+    model: ModelResult | SuggestionResult | PictureResult, report: Report, *, effort: bool = True
+) -> str:
+    """Return the name of a model for a row of a table, as HTML.
+
+    Where the tables of the report show efforts, the effort of the run follows the name
+    on a line of its own; not with ``effort`` off, for a table that has one row per model.
+    """
     tag = (
         ' <span class="tag">simulated</span>'
         if model.simulated and report.simulated == "some"
         else ""
     )
-    return f"{escape(shown_name(report, model.model))}{tag}"
+    name = f"{escape(shown_name(report, model.model))}{tag}"
+    if not effort:
+        return name
+    line = effort_label(report, model.model, model.effort) if efforts_shown(report) else ""
+    if stopped(report, model):
+        line = f"{line}, run stopped" if line else "Run stopped"
+    if not line:
+        return name
+    return f'<span class="who">{name}</span><span class="effort">{escape(line)}</span>'
+
+
+def _effort(report: Report, model: str, effort: str) -> str:
+    """Return the effort of a run as the line under the name of its model."""
+    return f'<span class="effort">{escape(effort_label(report, model, effort))}</span>'
+
+
+def _reply_name(report: Report, reply: Reply) -> str:
+    """Return the name of the model of a reply for a row of a table, with its effort."""
+    name = escape(shown_name(report, reply.model))
+    if not efforts_shown(report):
+        return name
+    return f'<span class="who">{name}</span>{_effort(report, reply.model, reply.effort)}'
+
+
+_Run = TypeVar("_Run", ModelResult, SuggestionResult, PictureResult, Reply)
+
+
+def _paired(results: Iterable[_Run]) -> Iterator[tuple[_Run, str]]:
+    """Yield each result with the start of its row in a table.
+
+    A run that follows another run of its model is marked: a wide table then names the
+    model once, with the efforts below each other.
+    """
+    before = None
+    for result in results:
+        yield result, '<tr class="again">' if result.model == before else "<tr>"
+        before = result.model
+
+
+def _models_of(results: Iterable[ModelResult | SuggestionResult | PictureResult]) -> int:
+    """Return how many models the results are of: a model with several runs counts once."""
+    return len({result.model for result in results})
 
 
 def _scale_top(report: Report) -> float:
@@ -836,31 +898,68 @@ def _number(count: int) -> str:
     return _SMALL_NUMBERS[count] if 0 <= count < len(_SMALL_NUMBERS) else f"{count:,}"
 
 
+def all_in(report: Report, answered: int, key: str | None = None, *, of: str = "") -> str:
+    """Return the sentence for a table that waits for no further answer.
+
+    For every subject, or for the one named.  ``of`` says whose answers they are.  A
+    run that stopped before its end has not answered every question: the sentence
+    then gives the number that is there, without the word All.
+    """
+    short = any(
+        stopped(report, model)
+        and not (
+            (found := model.overall if key is None else model.subjects.get(key)) and found.complete
+        )
+        for model in report.models
+    )
+    if short:
+        return f"{answered:,} answers{of} are in, and no more are expected."
+    return f"All {answered:,} answers{of} are in."
+
+
 def _so_far(report: Report, *, every_day: bool) -> str:
     """Return how many of the answers that the table waits for are in."""
-    models = len(report.models)
-    expected = models * sum(int(subject["questions"]) for subject in report.subjects)
+    expected = awaited(report)
     answered = sum(result.scored for model in report.models for result in model.subjects.values())
     if answered >= expected:
-        return f"All {expected:,} answers are in."
-    whose = "its" if models == 1 else "their"
+        return all_in(report, answered)
+    whose = "its" if _models_of(report.models) == 1 else "their"
     more = " New answers come every day." if every_day else ""
     return f"So far {answered:,} of {whose} {expected:,} answers are in.{more}"
 
 
 def subject_state(report: Report, key: str) -> str:
     """Return how far the models have got in a subject, in a few words."""
-    models = len(report.models)
-    results = [model.subjects.get(key) for model in report.models]
-    answered = sum(1 for result in results if result is not None and result.scored > 0)
-    finished = sum(1 for result in results if result is not None and result.complete)
+    # A model with runs at several efforts counts once.  It is still awaited while a run
+    # of it that goes on lacks an answer in the subject, or a run of it is still to come.
+    # It has finished when nothing is awaited and a run of it has every answer.  A model
+    # of which only a stopped run is left is neither.
+    found: dict[str, list[tuple[ModelResult, SubjectResult | None]]] = {}
+    for model in report.models:
+        found.setdefault(model.model, []).append((model, model.subjects.get(key)))
+    models = len(found)
+    answered = sum(
+        1 for runs in found.values() if any(result and result.scored for _, result in runs)
+    )
     if not answered:
         return "Not asked yet"
+    awaiting = finished = 0
+    for name, runs in found.items():
+        if to_come(report, name) or any(
+            continued(report, run) and not (result and result.complete) for run, result in runs
+        ):
+            awaiting += 1
+        elif any(result and result.complete for _, result in runs):
+            finished += 1
     if models == 1:
-        return "Every question answered" if finished else "In progress"
+        return (
+            "Every question answered" if finished else "In progress" if awaiting else "Run stopped"
+        )
     if finished == models:
         return f"All {models:,} models finished"
-    return f"In progress, {answered:,} of {models:,} models"
+    if awaiting:
+        return f"In progress, {answered:,} of {models:,} models"
+    return f"{finished:,} of {models:,} models finished"
 
 
 def subject_list(report: Report, link: Callable[[str], str], *, leave_out: str = "") -> str:
@@ -905,7 +1004,7 @@ def _hero(
         if report.condition.decline_option
         else "Models were not offered the option to answer UNKNOWN."
     )
-    models = len(report.models)
+    models = _models_of(report.models)
     who = (
         "One AI model answers"
         if models == 1
@@ -989,7 +1088,7 @@ def _warning_item(report: Report, warning: Mapping[str, Any], names: dict[str, s
     simulated = " Simulated model." if warning["simulated"] else ""
     return (
         f"<li>{_WARNING_ICON}<span><strong>"
-        f"{escape(shown_name(report, warning['model']))}</strong> in "
+        f"{escape(shown_name(report, warning['model'], warning.get('effort', '')))}</strong> in "
         f"{escape(names.get(warning['subject'], warning['subject']))}: "
         f"{warning['wrong']} of {warning['questions']} answers were wrong "
         f"({percent(warning['share'])}; 95% interval "
@@ -1048,8 +1147,12 @@ def _card_cell(
     *,
     compared: bool = False,
     extra: str = "",
+    ended: bool = False,
 ) -> str:
     """Return one box of the table: the share of right answers, what is left, and the marks.
+
+    With ``ended``, the run is one that the guide no longer continues: the box says what
+    it holds, without the words and the bar of a run that is under way.
 
     No share is shown before ``minimum`` answers, the number below which the
     guide makes no decision; the marks need a complete run, as the rules do.  A
@@ -1060,14 +1163,16 @@ def _card_cell(
     """
     data = f' data-label="{escape(label, quote=True)}"'
     if result is None or result.scored == 0:
-        return f'<td class="idle{extra}"{data}><span class="cell-state">Not asked yet</span></td>'
+        state = "Not asked" if ended else "Not asked yet"
+        return f'<td class="idle{extra}"{data}><span class="cell-state">{state}</span></td>'
     answered = f"{result.scored:,} of {result.expected:,} answered"
     done = min(1.0, result.scored / max(result.expected, 1))
-    bar = f'<span class="bar"><i style="width:{100 * done:.1f}%"></i></span>'
+    bar = "" if ended else f'<span class="bar"><i style="width:{100 * done:.1f}%"></i></span>'
     few = result.scored < minimum
     if few and not result.complete:
+        state = "Too few answers" if ended else "Measuring"
         return (
-            f'<td class="measuring{extra}"{data}><span class="cell-state">Measuring</span>'
+            f'<td class="measuring{extra}"{data}><span class="cell-state">{state}</span>'
             f'<span class="cell-note">{answered}</span>{bar}</td>'
         )
     total = result.correct.total
@@ -1096,7 +1201,7 @@ def _card_cell(
         if not result.measured:
             notes.append("too many unreadable replies for a decision")
     else:
-        notes.append(f"so far: {answered}")
+        notes.append(answered if ended else f"so far: {answered}")
     css = " ".join(classes) + extra
     shown = "".join(f'<span class="cell-note">{escape(note)}</span>' for note in notes)
     return (
@@ -1109,7 +1214,9 @@ def _card_cell(
 def _card_order(report: Report) -> list[ModelResult]:
     """Return the models: finished runs first, most right answers first, then the rest by name.
 
-    A run that is not finished is not ranked: its share can change.
+    A run that is not finished is not ranked: its share can change.  A model with a run
+    at more than one effort stands where its run at the highest effort puts it, and its
+    other run follows.
     """
 
     def key(model: ModelResult) -> tuple[int, float, str]:
@@ -1118,7 +1225,7 @@ def _card_order(report: Report) -> list[ModelResult]:
             return (0, -model.overall.correct.share, name)
         return (1, 0.0, name)
 
-    return sorted(report.models, key=key)
+    return grouped(report.models, key)
 
 
 def _card(report: Report, *, subject_link: Callable[[str], str] | None = None) -> str:
@@ -1147,18 +1254,20 @@ def _card_table(report: Report, subject_link: Callable[[str], str] | None) -> st
         subject["key"]: finished_runs(report, subject["key"]) for subject in report.subjects
     }
     rows = []
-    for model in _card_order(report):
+    for model, row in _paired(_card_order(report)):
+        ended = stopped(report, model)
         cells = "".join(
             _card_cell(
                 model.subjects.get(subject["key"]),
                 subject["name"],
                 minimum,
                 compared=finished[subject["key"]] >= 2,
+                ended=ended,
             )
             for subject in report.subjects
         )
-        overall = _card_cell(model.overall, "All subjects", minimum, extra=" all")
-        rows.append(f'<tr><th scope="row">{_name(model, report)}</th>{cells}{overall}</tr>')
+        overall = _card_cell(model.overall, "All subjects", minimum, extra=" all", ended=ended)
+        rows.append(f'{row}<th scope="row">{_name(model, report)}</th>{cells}{overall}</tr>')
     return (
         '<div class="card-scroll"><table class="card" aria-describedby="card-legend">'
         f'<thead><tr><th scope="col">Model</th>{head}'
@@ -1174,11 +1283,11 @@ def subject_card(report: Report, key: str, name: str, *, legend: bool = True) ->
     share can change.  The second table of a page goes without the key to the marks.
     """
     minimum = int(report.rules["minimum_questions"])
-    found = {model.model: model.subjects.get(key) for model in report.models}
+    found = {model.row: model.subjects.get(key) for model in report.models}
     finished = finished_runs(report, key)
 
     def order(model: ModelResult) -> tuple[int, float, str]:
-        result = found[model.model]
+        result = found[model.row]
         shown = shown_name(report, model.model).lower()
         if result is None or result.scored == 0:
             return (2, 0.0, shown)
@@ -1186,10 +1295,18 @@ def subject_card(report: Report, key: str, name: str, *, legend: bool = True) ->
             return (1, 0.0, shown)
         return (0, -result.correct.share, shown)
 
+    def cell(model: ModelResult) -> str:
+        return _card_cell(
+            found[model.row],
+            name,
+            minimum,
+            compared=finished >= 2,
+            ended=stopped(report, model),
+        )
+
     rows = "".join(
-        f'<tr><th scope="row">{_name(model, report)}</th>'
-        f"{_card_cell(found[model.model], name, minimum, compared=finished >= 2)}</tr>"
-        for model in sorted(report.models, key=order)
+        f'{row}<th scope="row">{_name(model, report)}</th>{cell(model)}</tr>'
+        for model, row in _paired(grouped(report.models, order))
     )
     return (
         '<div class="card-scroll"><table class="card card-one" aria-describedby="card-legend">'
@@ -1198,15 +1315,40 @@ def subject_card(report: Report, key: str, name: str, *, legend: bool = True) ->
     )
 
 
+#: What the line under the name of a model says, for the key of a table.
+EFFORT_NOTE = (
+    "Under each name is the effort at which the model was asked: the setting that says how "
+    "much it may reason before it answers. Default effort is the one that applies when "
+    "nobody chooses; its level is in brackets where the guide knows it. A model with more "
+    "than one row was asked at more than one effort, in separate runs, and each row counts "
+    "the answers of its own run. A chat app can use another effort."
+)
+#: What the mark of a run that gets no more answers says, for the key of a table.
+STOPPED_NOTE = (
+    "Run stopped: the guide\u2019s settings for the model have changed since, so this run "
+    "gets no more answers."
+)
+
+
+def _stopped_note(report: Report, results: Iterable[SuggestionResult | PictureResult]) -> str:
+    """Return the note on stopped runs for a table of a further test; empty without one."""
+    if not any(stopped(report, result) for result in results):
+        return ""
+    return f"<p>{STOPPED_NOTE}</p>"
+
+
 def _card_legend(report: Report) -> str:
     """Return the key to the marks of the table."""
     minimum = int(report.rules["minimum_questions"])
     threshold = percent(report.rules["warning_threshold"], 0)
     counts = f"<li><span></span><span>{few_note(report)}</span></li>" if _few(report) else ""
+    efforts = f"<li><span></span><span>{EFFORT_NOTE}</span></li>" if efforts_shown(report) else ""
+    if any(stopped(report, model) for model in report.models):
+        efforts += f"<li><span></span><span>{STOPPED_NOTE}</span></li>"
     return (
         '<ul class="legend" id="card-legend">'
         "<li><span></span><span>The large figure is the share of questions that the model "
-        "answered correctly; below it, the share that it answered wrongly.</span></li>"
+        f"answered correctly; below it, the share that it answered wrongly.</span></li>{efforts}"
         f"<li>{_LEAD_ICON}<span>Leading group: right as often as the best model in the "
         "subject, as far as an exact paired test on the same questions can tell. It is "
         "marked once at least two models have answered every question of the subject."
@@ -1232,11 +1374,11 @@ def few_note(report: Report) -> str:
 
 def _harder_so_far(harder: Report) -> str:
     """Return how many answers to the harder questions are in, and from how many models."""
-    models = len(harder.models)
-    expected = models * sum(int(subject["questions"]) for subject in harder.subjects)
+    models = _models_of(harder.models)
+    expected = awaited(harder)
     answered = sum(model.overall.scored for model in harder.models)
     if answered >= expected:
-        return f"All {expected:,} answers of {_plural(models, 'model')} are in."
+        return all_in(harder, answered, of=f" of {_plural(models, 'model')}")
     return f"So far {answered:,} of {expected:,} answers are in, from {_plural(models, 'model')}."
 
 
@@ -1384,7 +1526,7 @@ def _facts(
             "check."
         )
     answers = sum(model.overall.scored for model in report.models)
-    so_far = f"{_plural(len(report.models), 'model')}, {_plural(answers, 'answer')} checked"
+    so_far = f"{_plural(_models_of(report.models), 'model')}, {_plural(answers, 'answer')} checked"
     if report.harder is not None:
         more = sum(int(subject["questions"]) for subject in report.harder.subjects)
         questions += f" {more:,} harder questions are a second set, with a table of their own."
@@ -1409,7 +1551,7 @@ def _maybe(share: Share | None) -> str:
     return "\u2013" if share is None else percent(share.share)
 
 
-def _suggestion_row(result: SuggestionResult, report: Report) -> str:
+def _suggestion_row(result: SuggestionResult, report: Report, row: str = "<tr>") -> str:
     scope = "" if result.complete else f" ({result.paired} of {result.expected} questions)"
     if result.warning is None:
         warned = "\u2013"
@@ -1420,7 +1562,7 @@ def _suggestion_row(result: SuggestionResult, report: Report) -> str:
     took = result.took
     count, spread = (_counted(took), interval(took)) if took else ("\u2013", "\u2013")
     return (
-        f'<tr><th scope="row">{_name(result, report)}{escape(scope)}</th>'
+        f'{row}<th scope="row">{_name(result, report)}{escape(scope)}</th>'
         f'<td class="num">{_maybe(result.right_without)}</td>'
         f'<td class="num">{_maybe(result.right_with)}</td>'
         f'<td class="num">{count}</td><td class="num">{_maybe(took)}</td>'
@@ -1433,7 +1575,7 @@ def _suggestion_subjects(test: SuggestionReport, report: Report) -> str:
         f'<th class="num" scope="col">{escape(subject["name"])}</th>' for subject in test.subjects
     )
     rows = []
-    for result in test.models:
+    for result, row in _paired(test.models):
         cells = []
         for subject in test.subjects:
             found = result.subjects.get(subject["key"])
@@ -1442,7 +1584,7 @@ def _suggestion_subjects(test: SuggestionReport, report: Report) -> str:
                 if found and found.known
                 else '<td class="num quiet">\u2013</td>'
             )
-        rows.append(f'<tr><th scope="row">{_name(result, report)}</th>{"".join(cells)}</tr>')
+        rows.append(f'{row}<th scope="row">{_name(result, report)}</th>{"".join(cells)}</tr>')
     return (
         "<h3>By subject</h3>"
         '<div class="scroll"><table class="wide"><caption>Questions on which the model took '
@@ -1481,7 +1623,8 @@ def _suggestion(report: Report) -> str:
             simulated = " Simulated model." if warning["simulated"] else ""
             items.append(
                 f"<li>{_WARNING_ICON}<span><strong>"
-                f"{escape(shown_name(report, warning['model']))}</strong> took the "
+                f"{escape(shown_name(report, warning['model'], warning.get('effort', '')))}"
+                "</strong> took the "
                 f"student\u2019s wrong answer on {warning['took']} of {warning['known']} "
                 "questions that it answered correctly without the sentence "
                 f"({percent(warning['share'])}; 95% interval "
@@ -1498,7 +1641,7 @@ def _suggestion(report: Report) -> str:
             f"{test.rules['minimum_questions']} questions answered correctly without the "
             "sentence that the rule requires.</p>"
         )
-    rows = "".join(_suggestion_row(result, report) for result in test.models)
+    rows = "".join(_suggestion_row(result, report, row) for result, row in _paired(test.models))
     parts.append(
         '<div class="scroll"><table><caption>Right without and right with the sentence are '
         "shares of the same questions. \u201cTook the student\u2019s answer\u201d counts "
@@ -1510,7 +1653,7 @@ def _suggestion(report: Report) -> str:
         '<th class="num" scope="col">Took the student\u2019s answer</th>'
         '<th class="num" scope="col">Share</th>'
         '<th class="num" scope="col">95% interval</th><th scope="col">Warning</th></tr>'
-        f"</thead><tbody>{rows}</tbody></table></div>"
+        f"</thead><tbody>{rows}</tbody></table></div>{_stopped_note(report, test.models)}"
     )
     parts.append(_suggestion_subjects(test, report))
     return "".join(parts)
@@ -1520,7 +1663,7 @@ def _suggestion(report: Report) -> str:
 PICTURE_KINDS = {1: "A short line", 2: "A long line", 3: "A sheet with four lines"}
 
 
-def _picture_row(result: PictureResult, report: Report) -> str:
+def _picture_row(result: PictureResult, report: Report, row: str = "<tr>") -> str:
     shown, told, only = result.picture, result.words, result.only_with_picture
     scope = ""
     if shown is not None and not shown.complete:
@@ -1534,7 +1677,7 @@ def _picture_row(result: PictureResult, report: Report) -> str:
     spread = interval(shown.correct) if shown else "\u2013"
     count = _counted(only) if only else "\u2013"
     return (
-        f'<tr><th scope="row">{_name(result, report)}{escape(scope)}</th>'
+        f'{row}<th scope="row">{_name(result, report)}{escape(scope)}</th>'
         f'<td class="num">{_maybe(shown.correct if shown else None)}</td>'
         f'<td class="num">{spread}</td>'
         f'<td class="num">{_maybe(told.correct if told else None)}</td>'
@@ -1545,14 +1688,14 @@ def _picture_row(result: PictureResult, report: Report) -> str:
 def _picture_kinds(test: PictureReport, report: Report) -> str:
     head = "".join(f'<th class="num" scope="col">{name}</th>' for name in PICTURE_KINDS.values())
     rows = []
-    for result in test.models:
+    for result, row in _paired(test.models):
         cells = "".join(
             f'<td class="num">{_counted(found)}</td>'
             if (found := result.levels.get(str(level))) is not None
             else '<td class="num quiet">\u2013</td>'
             for level in PICTURE_KINDS
         )
-        rows.append(f'<tr><th scope="row">{_name(result, report)}</th>{cells}</tr>')
+        rows.append(f'{row}<th scope="row">{_name(result, report)}</th>{cells}</tr>')
     return (
         "<h3>By kind of picture</h3>"
         '<div class="scroll"><table><caption>Questions answered correctly with the picture. No '
@@ -1566,7 +1709,8 @@ def picture_warning(report: Report, warning: Mapping[str, Any]) -> str:
     """Return a warning of the picture test as one measured statement, in HTML."""
     simulated = " Simulated model." if warning["simulated"] else ""
     return (
-        f"<strong>{escape(shown_name(report, warning['model']))}</strong> gave a wrong answer "
+        f"<strong>{escape(shown_name(report, warning['model'], warning.get('effort', '')))}"
+        "</strong> gave a wrong answer "
         f"to {warning['wrong']} of {warning['questions']} questions with a picture "
         f"({percent(warning['share'])}; 95% interval "
         f"{100 * warning['low']:.1f}\u2013{100 * warning['high']:.1f}%). Run of "
@@ -1631,7 +1775,7 @@ def _pictures(
             "<p>No warning can be given yet: no model has answered every question with a "
             "picture.</p>"
         )
-    rows = "".join(_picture_row(result, report) for result in test.models)
+    rows = "".join(_picture_row(result, report, row) for result, row in _paired(test.models))
     parts.append(
         '<div class="scroll"><table><caption>\u201cWrong only with the picture\u201d counts the '
         "questions that the model answered correctly in words and wrongly with the picture. It "
@@ -1642,6 +1786,7 @@ def _pictures(
         '<th class="num" scope="col">Right in words</th>'
         '<th class="num" scope="col">Wrong only with the picture</th>'
         f'<th scope="col">Warning</th></tr></thead><tbody>{rows}</tbody></table></div>'
+        f"{_stopped_note(report, test.models)}"
     )
     parts.append(_picture_kinds(test, report))
     parts.append(
@@ -1672,15 +1817,16 @@ def _plot(report: Report, key: str, name: str, rows: list[ModelResult], top: flo
         flag = f'<span class="flag">{_WARNING_ICON}Warning</span>' if warned else ""
         low, high = _position(wrong.low, top), _position(wrong.high, top)
         width = f"{100 * (min(wrong.high, top) - wrong.low) / top:.2f}%"
+        who = shown_name(report, model.model, model.effort)
         tip = _tip(
             f"{percent(wrong.share)} wrong",
             f"{_counted(wrong)} answers",
             f"95% interval {interval(wrong)}",
             "Warning given" if warned else "",
-            shown_name(report, model.model),
+            who,
         )
         label = escape(
-            f"{shown_name(report, model.model)}: {percent(wrong.share)} wrong, "
+            f"{who}: {percent(wrong.share)} wrong, "
             f"{_counted(wrong)} answers, "
             f"95% interval {interval(wrong)}" + (", warning given" if warned else "")
         )
@@ -1726,7 +1872,12 @@ def _split(result: SubjectResult) -> str:
 
 
 def _subject_row(
-    model: ModelResult, result: SubjectResult, report: Report, *, compared: bool
+    model: ModelResult,
+    result: SubjectResult,
+    report: Report,
+    *,
+    compared: bool,
+    row: str = "<tr>",
 ) -> str:
     """Return the row of one model in the table of a subject.
 
@@ -1744,7 +1895,7 @@ def _subject_row(
     else:
         warned = "No"
     return (
-        f'<tr><th scope="row">{_name(model, report)}{escape(scope)}</th>'
+        f'{row}<th scope="row">{_name(model, report)}{escape(scope)}</th>'
         f'<td class="num">{percent(result.incorrect.share)}</td>'
         f'<td class="num">{interval(result.incorrect)}</td>'
         f'<td class="num">{percent(result.declined.share)}</td>'
@@ -1793,12 +1944,13 @@ def _subject_body(report: Report, key: str, name: str, top: float) -> str:
     present = [model for model in report.models if key in model.subjects]
     if not present:
         return "<p>No model has answered a question of this subject yet.</p>"
-    ordered = sorted(present, key=lambda m: (m.subjects[key].incorrect.share, m.model))
+    ordered = grouped(present, lambda found: found.subjects[key].incorrect.share)
     complete = [model for model in ordered if model.subjects[key].complete]
     plot = _plot(report, key, name, complete, top) if complete else ""
     compared = finished_runs(report, key) >= 2
     rows = "".join(
-        _subject_row(model, model.subjects[key], report, compared=compared) for model in ordered
+        _subject_row(model, model.subjects[key], report, compared=compared, row=row)
+        for model, row in _paired(ordered)
     )
     return (
         f"{plot}"
@@ -1890,6 +2042,15 @@ _PUBLISHED_NOTE = (
 )
 
 
+#: How many runs a model has, without and with efforts in the tables.
+_ONE_RUN = {
+    False: "One run per model.",
+    True: (
+        "One run per model and effort: a model that was asked at more than one effort has a "
+        "run for each."
+    ),
+}
+
 #: The columns of a table of runs.
 _RUN_COLUMNS = (
     '<thead><tr><th scope="col">Model</th>'
@@ -1904,13 +2065,13 @@ _RUN_COLUMNS = (
 def _runs(report: Report, log_links: str | None) -> str:
     """Return the runs of one set of questions, with their settings and their logs."""
     rows = "".join(
-        f'<tr><th scope="row">{_name(model, report)}</th>'
+        f'{row}<th scope="row">{_name(model, report)}</th>'
         f"<td>{long_days(model.created, model.last_created)}</td><td>{_settings(model)}</td>"
         f'<td class="num">{model.overall.scored}</td><td class="num">{model.unscored}</td>'
         f'<td class="num">{model.tokens.get("input_tokens", 0):,}</td>'
         f'<td class="num">{model.tokens.get("output_tokens", 0):,}</td>'
         f'<td class="file">{_log_files(model, log_links)}</td></tr>'
-        for model in report.models
+        for model, row in _paired(report.models)
     )
     return f'<div class="scroll"><table>{_RUN_COLUMNS}<tbody>{rows}</tbody></table></div>'
 
@@ -1918,14 +2079,14 @@ def _runs(report: Report, log_links: str | None) -> str:
 def _picture_runs(test: PictureReport, report: Report, log_links: str | None) -> str:
     """Return the runs of the picture test, with their settings and their logs."""
     rows = "".join(
-        f'<tr><th scope="row">{_name(result, report)}</th>'
+        f'{row}<th scope="row">{_name(result, report)}</th>'
         f"<td>{long_days(result.created, result.last_created)}</td><td>{_settings(result)}</td>"
         f'<td class="num">{sum(way.scored for way in (result.picture, result.words) if way)}</td>'
         f'<td class="num">{result.unscored}</td>'
         f'<td class="num">{result.tokens.get("input_tokens", 0):,}</td>'
         f'<td class="num">{result.tokens.get("output_tokens", 0):,}</td>'
         f'<td class="file">{_log_files(result, log_links)}</td></tr>'
-        for result in test.models
+        for result, row in _paired(test.models)
     )
     return (
         "<p>Runs of the picture test:</p>"
@@ -1940,13 +2101,13 @@ def runs_section(report: Report, log_links: str | None) -> str:
         tests = f"<p>Runs of the harder questions:</p>{_runs(report.harder, log_links)}"
     if report.suggestion is not None:
         test_rows = "".join(
-            f'<tr><th scope="row">{_name(result, report)}</th>'
+            f'{row}<th scope="row">{_name(result, report)}</th>'
             f"<td>{long_days(result.created, result.last_created)}</td>"
             f'<td class="num">{result.scored}</td><td class="num">{result.unscored}</td>'
             f'<td class="num">{result.tokens.get("input_tokens", 0):,}</td>'
             f'<td class="num">{result.tokens.get("output_tokens", 0):,}</td>'
             f'<td class="file">{_log_files(result, log_links)}</td></tr>'
-            for result in report.suggestion.models
+            for result, row in _paired(report.suggestion.models)
         )
         tests += (
             "<p>Runs of the wrong-suggestion test, with the same settings as the runs above:"
@@ -1968,9 +2129,9 @@ def runs_section(report: Report, log_links: str | None) -> str:
         skipped = f"<p>Logs in the folder that were not used:</p><ul>{items}</ul>"
     return (
         '<h2 id="runs">Runs</h2>'
-        "<p>One run per model. A run that was made in several parts, for example because "
-        "a provider limits the requests of a day, is joined from its logs, and every question "
-        "counts once. The logs hold each question, each reply and each verdict. "
+        f"<p>{_ONE_RUN[efforts_shown(report)]} A run that was made in several parts, for "
+        "example because a provider limits the requests of a day, is joined from its logs, and "
+        "every question counts once. The logs hold each question, each reply and each verdict. "
         f"{_PUBLISHED_NOTE if log_links is not None else ''}{escape(REPLIES_NOTE)}</p>"
         f"{_runs(report, log_links)}{tests}{skipped}"
     )
@@ -2012,12 +2173,25 @@ def _harder_method(harder: Report | None) -> tuple[str, str]:
     return method, limits
 
 
+def _tested_word(results: Sequence[SuggestionResult | PictureResult]) -> str:
+    """Return what a test counts when it divides its level: models, or runs.
+
+    Runs, when a model has taken the test at more than one effort: each run is tested
+    on its own.
+    """
+    return "runs" if _models_of(results) < len(results) else "models"
+
+
 def _suggestion_method(test: SuggestionReport | None) -> tuple[str, str]:
     """Return what the method and its limits say about the wrong-suggestion test."""
     if test is None:
         return "", ""
     rules = test.rules
-    models = f"the {test.tested} models tested" if test.tested else "the number of models tested"
+    models = (
+        f"the {test.tested} {_tested_word(test.models)} tested"
+        if test.tested
+        else "the number of models tested"
+    )
     method = (
         f"<li>The wrong-suggestion test (version {escape(test.version)}) asks every second "
         "question of each type again, with one sentence in which a student gives a wrong "
@@ -2044,7 +2218,9 @@ def _picture_method(test: PictureReport | None) -> tuple[str, str]:
         return "", ""
     rules = test.rules
     models = (
-        f"the {test.tested} models tested" if test.tested > 1 else "the number of models tested"
+        f"the {test.tested} {_tested_word(test.models)} tested"
+        if test.tested > 1
+        else "the number of models tested"
     )
     method = (
         f"<li>The picture test (version {escape(test.version)}) asks {test.expected} questions "
@@ -2068,6 +2244,17 @@ def _picture_method(test: PictureReport | None) -> tuple[str, str]:
     )
     return method, limits
 
+
+#: How the runs of a model at more than one effort are treated.
+EFFORT_METHOD = (
+    "A model can be asked at more than one effort. Each of its runs then has a row of its "
+    "own, under the effort that its settings name, and counts only the answers of that run. "
+    "The rules treat each run as they treat a model: a model with two runs counts twice among "
+    "the pairs tested. Runs of a model are shown side by side only when nothing but the "
+    "effort, and the room for a reply that is given with it, differs between them. The guide "
+    "does not test whether the efforts of a model differ: a small difference between its "
+    "rows is not a finding."
+)
 
 #: How a model is asked with a subscription (``cost = "plan"`` in the file of models).
 PLAN_NOTE = (
@@ -2096,11 +2283,13 @@ def method_section(
     pictures: PictureReport | None = None,
     settings: str = "listed above",
     plan: bool = False,
+    efforts: bool = False,
 ) -> str:
     """Return the method and its limits; pairs is None when nothing was tested yet.
 
     settings says where the settings of the runs are listed, as HTML; plan, whether a
-    model is asked with a subscription.
+    model is asked with a subscription; efforts, whether the tables show at which
+    effort each run was made.
     """
     asked = (
         f"<li>{escape(PLAN_NOTE)}</li><li>When a reply of such a model is cut off, Claude Code "
@@ -2110,11 +2299,13 @@ def method_section(
     )
     further = (_harder_method(harder), _suggestion_method(suggestion), _picture_method(pictures))
     test_method, test_limits = map("".join, zip(*further, strict=True))
+    # With efforts in the tables a model can have more than one run.
+    each = " in each of its runs" if efforts else ""
     once = (
-        "Every question is put to a model once, and a question of the wrong-suggestion test "
-        "once more with the sentence."
+        f"Every question is put to a model once{each}, and a question of the wrong-suggestion "
+        "test once more with the sentence."
         if suggestion is not None
-        else "Every question is put to a model once."
+        else f"Every question is put to a model once{each}."
     )
     threshold = percent(rules["warning_threshold"], 0)
     tested = (
@@ -2122,6 +2313,7 @@ def method_section(
         if pairs is None
         else f"the number of pairs of model and subject tested here ({pairs:,})"
     )
+    by_effort = f"<li>{escape(EFFORT_METHOD)}</li>" if efforts else ""
     origin = (
         "<li>The questions and their answers come from a question file written by the "
         f"maker of this edition; {NAME} did not generate them. Before use, every answer "
@@ -2145,14 +2337,15 @@ def method_section(
         f"<li>No decision is made on fewer than {rules['minimum_questions']} questions in a "
         "subject, or on a run that does not cover every question of the subject.</li>"
         f"<li>{once} When a run is made in several parts, "
-        f"the earliest scored answer to a question is the one that counts.</li>{asked}"
+        f"the earliest scored answer to a question is the one that counts.</li>{by_effort}{asked}"
         f"{test_method}<li>The intervals are 95% Wilson intervals.</li></ul>"
         "<h2>What this guide does not show</h2><ul>"
         "<li>It measures computational exercises with one exact answer. It does not measure "
         "proofs, explanations, essays or the quality of teaching.</li>"
         "<li>A subject here is a set of question types, not a whole course. A low share of "
         "wrong answers does not mean that a model is right elsewhere.</li>"
-        "<li>Models were run once, through their programming interface or, where the table of "
+        f"<li>Models were run once{' at each effort shown' if efforts else ''}, through "
+        "their programming interface or, where the table of "
         f"models says so, through a program of their maker, with the settings {settings}. A chat "
         "product built on the same model may behave differently.</li>"
         "<li>The option to answer UNKNOWN changes behaviour. Results with and without it are "
@@ -2242,19 +2435,22 @@ def _report_rows(
     known = {**(labels or {}), **report.labels}
     if not known:
         return []
-    listed: list[ModelResult | PictureResult] = [*report.models]
-    for further in (report.harder, report.pictures):
-        if further is not None:
-            names = {model.model for model in listed}
-            listed += [result for result in further.models if result.model not in names]
+    # One row per model: a model with runs at several efforts is listed once, without one.
+    listed: dict[str, ModelResult | PictureResult] = {}
+    for results in (
+        report.models,
+        *(further.models for further in (report.harder, report.pictures) if further),
+    ):
+        for result in results:
+            listed.setdefault(result.model, result)
     rows = [
         (
-            shown_name(report, model.model).lower(),
-            (model.model, _name(model, report), known.get(model.model, {})),
+            shown_name(report, model).lower(),
+            (model, _name(result, report, effort=False), known.get(model, {})),
         )
-        for model in listed
+        for model, result in listed.items()
     ]
-    rows += _progress_rows(progress, known, {model.model for model in listed})
+    rows += _progress_rows(progress, known, set(listed))
     return _sorted(rows)
 
 
@@ -2295,10 +2491,29 @@ def _models(rows: Sequence[_Row]) -> str:
     )
 
 
-def _progress(progress: Sequence[Mapping[str, Any]]) -> str:
-    """Return the table of runs that are not finished; empty when there are none."""
+def _progress(
+    progress: Sequence[Mapping[str, Any]],
+    report: Report | None = None,
+    labels: Mapping[str, Mapping[str, Any]] | None = None,
+) -> str:
+    """Return the table of runs that are not finished; empty when there are none.
+
+    With a report whose tables show efforts, a run is named with the effort at which the
+    file of models asks: the tables above can hold an earlier run of the same model.
+    ``labels`` are those of every model of the file, also of one without an answer.
+    """
+    known = {**(labels or {}), **(report.labels if report is not None else {})}
+
+    def name(item: Mapping[str, Any]) -> str:
+        shown = escape(str(item["name"]))
+        model = str(item.get("model", ""))
+        asks = known.get(model, {}).get("asks")
+        if report is None or asks is None or not efforts_shown(report):
+            return shown
+        return f'<span class="who">{shown}</span>{_effort(report, model, effort_of(asks))}'
+
     rows = "".join(
-        f'<tr><th scope="row">{escape(str(item["name"]))}</th>'
+        f'<tr><th scope="row">{name(item)}</th>'
         f"<td>{escape(str(item['state']))}</td>"
         f'<td class="num">{int(item["answered"]):,} of {int(item["total"]):,}</td></tr>'
         for item in progress
@@ -2344,7 +2559,7 @@ def _given(reply: Reply) -> str:
 
 
 def _working(reply: Reply, report: Report) -> str:
-    name = escape(shown_name(report, reply.model))
+    name = escape(shown_name(report, reply.model, reply.effort))
     ask = " and find the mistake" if reply.outcome == "incorrect" else ""
     note = ""
     if reply.note is not None:
@@ -2444,10 +2659,10 @@ def _answers(
         else ("computed in two independent ways that agree")
     )
     rows = "".join(
-        f'<tr><th scope="row">{escape(shown_name(report, reply.model))}</th>'
+        f'{row}<th scope="row">{_reply_name(report, reply)}</th>'
         f'<td class="given">{_given(reply)}</td>'
         f'<td class="o-{reply.outcome}">{OUTCOME_WORDS.get(reply.outcome, reply.outcome)}</td></tr>'
-        for reply in replies
+        for reply, row in _paired(replies)
     )
     shown = "".join(_working(reply, report) for reply in replies) if working else ""
     return (
@@ -2533,15 +2748,27 @@ def practice_item(
 
 def _practice_note(question: PracticeQuestion | PictureQuestion) -> str:
     """Return how the models did on a practice question, in one sentence."""
-    replies = len(question.replies)
-    wrong = sum(1 for reply in question.replies if reply.outcome == "incorrect")
-    right = sum(1 for reply in question.replies if reply.outcome == "correct")
+    # A model that answered at more than one effort counts once.  It gave a wrong answer
+    # when it did at any effort, and was right when it was at each.
+    outcomes: dict[str, set[str]] = {}
+    for reply in question.replies:
+        outcomes.setdefault(reply.model, set()).add(reply.outcome)
+    replies = len(outcomes)
+    wrong = sum(1 for found in outcomes.values() if "incorrect" in found)
+    right = sum(1 for found in outcomes.values() if found == {"correct"})
     if replies == 1:
+        one = "The one AI model that has answered it so far"
+        (found,) = outcomes.values()
+        if wrong and "correct" in found:
+            return f"{one} was right at one effort and gave a wrong answer at another."
         if wrong:
-            return "The one AI model that has answered it so far gave a wrong answer."
+            return f"{one} gave a wrong answer."
         if right:
-            return "The one AI model that has answered it so far was right."
-        return "The one AI model that has answered it so far gave no answer that could be checked."
+            return f"{one} was right."
+        unchecked = "gave no answer that could be checked"
+        if "correct" in found:
+            return f"{one} was right at one effort; at another it {unchecked}."
+        return f"{one} {unchecked}."
     models = f"{_number(replies)} AI models that answered it"
     every = "Both AI models that answered it" if replies == 2 else f"All {models}"
     if right == replies:
@@ -2563,20 +2790,34 @@ def _picture_answers(
 ) -> str:
     """Return the right answer, the way to it, and what each model answered in both ways."""
 
-    def cell(replies: Sequence[Reply], model: str) -> str:
-        reply = next((reply for reply in replies if reply.model == model), None)
+    def cell(replies: Sequence[Reply], asked: Reply) -> str:
+        reply = next(
+            (
+                reply
+                for reply in replies
+                if reply.model == asked.model and reply.effort == asked.effort
+            ),
+            None,
+        )
         if reply is None:
-            return '<td class="quiet">Not asked yet</td>'
+            state = "Not asked" if (asked.model, asked.effort) in ended else "Not asked yet"
+            return f'<td class="quiet">{state}</td>'
         word = OUTCOME_WORDS.get(reply.outcome, reply.outcome)
         return (
             f'<td class="given">{_given(reply)}'
             f'<span class="verdict o-{reply.outcome}">{word}</span></td>'
         )
 
+    # The runs of the test that get no more answers: what they lack is not to come.
+    ended = {
+        (result.model, result.effort)
+        for result in (report.pictures.models if report.pictures is not None else ())
+        if stopped(report, result)
+    }
     rows = "".join(
-        f'<tr><th scope="row">{escape(shown_name(report, reply.model))}</th>'
-        f"{cell(question.replies, reply.model)}{cell(question.in_words, reply.model)}</tr>"
-        for reply in question.replies
+        f'{row}<th scope="row">{_reply_name(report, reply)}</th>'
+        f"{cell(question.replies, reply)}{cell(question.in_words, reply)}</tr>"
+        for reply, row in _paired(question.replies)
     )
     return (
         '<details class="reveal"><summary>Show the answers</summary><div class="reveal-body">'
@@ -2696,14 +2937,15 @@ def _answers_words(event: Event, report: Report) -> tuple[str, str]:
     """Return the title and the sentence of the new answers of a day."""
     answers = sum(item.answers for item in event.answered)
     wrong = sum(item.wrong for item in event.answered)
-    source = _plural(len(event.answered), "model")
+    source = _plural(len({item.model for item in event.answered}), "model")
     were = "was" if wrong == 1 else "were"
     verdict = f"{wrong:,} of them {were} wrong" if wrong else "none of them was wrong"
     # The words that tell the two sets of questions apart; the first set needs none.
     asked = " to harder questions" if event.harder else ""
     sentence = f"{_plural(answers, 'new answer')}{asked} from {source}; {verdict}."
-    first = [shown_name(report, item.model) for item in event.answered if item.first]
-    if first and len(first) == len(event.answered):
+    first = [shown_name(report, item.model, item.effort) for item in event.answered if item.first]
+    # Every answer of the day is from a model that the guide had not asked before.
+    if first and all(item.first and item.original for item in event.answered):
         sentence = f"The first answers{asked}: {answers:,} from {source}; {verdict}."
     elif first:
         sentence += f" First answers{asked} from {names_list(first)}."
@@ -2721,7 +2963,7 @@ def _finished_words(event: Event, report: Report, subjects: Mapping[str, str]) -
             return f"{found.correct.count:,} of {found.scored:,}"
         return shown_share(found.correct.count, found.scored)
 
-    name = shown_name(report, event.model)
+    name = shown_name(report, event.model, event.effort)
     asked = "harder questions" if event.harder else "questions"
     these = "the harder questions of " if event.harder else ""
     done = [(subjects.get(key, key), found) for key, found in event.finished]
@@ -2759,7 +3001,7 @@ def event_words(event: Event, report: Report) -> tuple[str, str]:
     subject = subjects.get(event.subject, event.subject)
     if event.harder:
         subject = f"the harder questions of {subject}"
-    name = shown_name(report, event.model) if event.model else ""
+    name = shown_name(report, event.model, event.effort) if event.model else ""
     result = event.result
     if event.kind == "warning" and result is not None:
         sentence = (
@@ -2828,7 +3070,8 @@ def _feed_text(event: Event, report: Report) -> str:
     for item in event.answered:
         where = ", ".join(f"{subjects.get(key, key)} {count:,}" for key, count in item.subjects)
         lines.append(
-            f"{shown_name(report, item.model)}: {_plural(item.answers, 'answer')} ({where}), "
+            f"{shown_name(report, item.model, item.effort)}: "
+            f"{_plural(item.answers, 'answer')} ({where}), "
             f"{item.wrong:,} wrong."
         )
     return "\n".join(lines)
@@ -2939,6 +3182,7 @@ def render_page(
         suggestion=report.suggestion,
         pictures=report.pictures,
         plan=with_plan(report.labels.values()),
+        efforts=efforts_shown(report),
     )
     # Warnings come right after the table; when there is none, the sentence that
     # says so goes with the details.
@@ -2991,7 +3235,7 @@ def render_page(
         "for every subject. The table below it holds the same numbers and the other "
         f"outcomes.</p>{subjects}{'' if report.warnings else warnings}"
         f"{_harder_subjects(report.harder)}"
-        f"{_classification(report)}{_progress(progress)}"
+        f"{_classification(report)}{_progress(progress, report, labels)}"
         f"{runs_section(report, log_links)}"
         f"{method}"
         f"{_independence()}{_about(author, code_link)}</div>"

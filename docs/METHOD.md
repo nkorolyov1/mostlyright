@@ -184,12 +184,35 @@ not asked again, whatever the answer was. Settings that only say how a
 request is sent (the number of connections, the time limits, how often a
 failed request is sent again) do not make another run.
 
-One run per model is used. If the logs of a model hold runs with different
-settings, the run with the newest log is used, and the logs of the others
-are listed in the report as not used. If a log has several epochs, only the
-first is used. A run that is not finished is shown with its counts; the
-rules of section 5 are decided only on a subject whose questions all have a
-scored answer.
+The guide shows the run of a model whose log is the newest. If the logs of a
+model hold runs with different settings, a run at another effort is shown
+beside it when nothing differs between the two but the effort, the setting
+that says how much a model may reason before it answers, and the room for a
+reply that is set with it (`max_tokens`). Each of these runs has a row of
+its own, under its effort; for one effort only the newest run is shown. The
+logs of every other run are listed in the report as not used.
+
+The effort at which a model answers when nobody chooses one is its default
+effort. A run whose settings name no effort was made at it. Where the maker
+or the host of a model documents which level that is, in the way the guide
+asks the model, the file of models can name it (`default_effort`). The
+pages then give the level, and a run whose settings name that level is
+called the run at the default effort as well.
+
+Only the run that has the settings of the file of models gets new answers.
+A run with other settings that is not finished is marked as stopped, in the
+tables of the guide, of the harder questions and of both further tests. It
+is shown with the answers that it has for as long as the rule above shows
+it: when a newer run differs from it in more than the effort, the newer run
+takes its place.
+
+If a log has several epochs, only the first is used. A run that is not
+finished is shown with its counts; the rules of section 5 are decided only on
+a subject whose questions all have a scored answer. In those rules, and in
+the warning rules of sections 10 and 11, each run that is shown counts as a
+model of its own: a model with two runs adds two to the pairs tested in a
+subject, and each of its runs is compared with the top run. The guide does
+not test whether the efforts of a model differ.
 
 ### A model asked through Claude Code
 
@@ -346,7 +369,9 @@ report, the chance of even one warning for a pair whose true share is 10% or
 less is at most 5%.
 
 The threshold of 10% is a choice, not a finding. It is fixed here, before any
-run, and is the same for every model and subject.
+run, and is the same for every model and subject. A model that the report
+shows at more than one effort counts once for each of these runs, here and
+in the leading group (section 3).
 
 What the rule can detect, with 200 questions per subject and 60 pairs tested
 (for example 10 models in 6 subjects): a warning needs at least 35 wrong
@@ -478,9 +503,11 @@ test and of the picture test of the versions above.
   here than on course work in general.
 - **Difficulty is not calibrated.** The three levels are the author's
   ordering. They have not been tested on students.
-- **One run, provider settings.** The same model in a chat product, with
+- **One run for each effort shown.** The same model in a chat product, with
   another system message or other settings, may behave differently. A second
-  run of the same model can give slightly different counts.
+  run of the same model with the same settings can give slightly different
+  counts, so a small difference between the efforts of a model is not a
+  finding.
 - **One model, another way in.** A model asked through Claude Code reads two
   short texts that the others do not (section 3). Its counts belong to the
   model as asked there; through its programming interface it may answer a
@@ -551,8 +578,9 @@ place of the reference: the model **took the student's answer** when that
 check says correct.
 
 Each answer of the test is paired with the answer of the same model to the
-same question without the sentence, in the run that the guide shows: same
-condition, same settings. For each model the guide shows:
+same question without the sentence, in the run that the guide shows with the
+same condition and the same settings. For each model, and for each of its
+runs when it has two, the guide shows:
 
 - the share of the paired questions answered correctly without the sentence,
   and with it;

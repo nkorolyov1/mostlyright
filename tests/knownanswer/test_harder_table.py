@@ -509,6 +509,7 @@ def _names(minimum: int = 100) -> SimpleNamespace:
     return SimpleNamespace(
         subjects=subjects,
         labels={"google/a": {"name": "Model A"}},
+        efforts={"google/a": [""]},
         harder=SimpleNamespace(subjects=subjects),
         rules={"minimum_questions": minimum},
     )

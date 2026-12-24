@@ -33,6 +33,7 @@ from .report import (
     SubjectResult,
     history,
     join_runs,
+    row_key,
     utc_day,
 )
 from .rules import DEFAULT_RULES, Rules
@@ -201,6 +202,8 @@ class Reply:
     #: The reply as the model wrote it, without the accounts of providers.
     text: str
     note: Note | None = None
+    #: The effort of the run that gave the answer, or an empty text (see report.effort_of).
+    effort: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,6 +290,10 @@ class Answered:
     first: bool
     #: The answers in each subject, in the order of the subjects.
     subjects: tuple[tuple[str, int], ...]
+    #: The effort of the run that gave them, or an empty text.
+    effort: str = ""
+    #: Whether that run is the first one that the guide had of its model.
+    original: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -312,11 +319,17 @@ class Event:
     finished: tuple[tuple[str, SubjectResult], ...] = ()
     #: Whether the change is one of the results of the harder questions.
     harder: bool = False
+    #: The effort of the run that the change is about, or an empty text.
+    effort: str = ""
+    #: Whether that run is the first one that the guide had of its model.  The key of
+    #: such a change names the model alone, as it did before the model had a second run.
+    original: bool = True
 
     @property
     def key(self) -> str:
         """Return a text that names the event and stays the same in every new page."""
-        text = f"{self.day}/{self.kind}/{self.model}/{self.subject}"
+        who = self.model if self.original else row_key(self.model, self.effort)
+        text = f"{self.day}/{self.kind}/{who}/{self.subject}"
         return f"harder/{text}" if self.harder else text
 
 
@@ -518,13 +531,20 @@ def _question(
     allowed = _allowed(report)
     replies, sample = [], None
     for model in report.models:
-        run = next((run for run in runs if run.model == model.model), None)
+        run = next((run for run in runs if run.row == model.row), None)
         if run is None or key not in run.answers or not allowed(run.model):
             continue
         answer = run.answers[key]
         text, sample = _sample_text(run.found[key], key)
         replies.append(
-            Reply(run.model, answer.outcome, answer.given, text, _note(notes, key, run.model, text))
+            Reply(
+                run.model,
+                answer.outcome,
+                answer.given,
+                text,
+                _note(notes, key, run.model, text),
+                effort=run.effort,
+            )
         )
     question = None
     if edition is not None and edition.sha256 == report.condition.edition_sha256:
@@ -590,13 +610,13 @@ def practice_questions(
     allowed = _allowed(report)
     chosen = []
     for model in report.models:
-        run = next((run for run in runs if run.model == model.model), None)
+        run = next((run for run in runs if run.row == model.row), None)
         if run is not None and allowed(run.model):
             chosen.append(run)
     found = []
     for question in edition.questions:
         replies = tuple(
-            Reply(run.model, answer.outcome, answer.given, "")
+            Reply(run.model, answer.outcome, answer.given, "", effort=run.effort)
             for run in chosen
             if (answer := run.answers.get(question.id)) is not None
         )
@@ -627,17 +647,19 @@ def picture_questions(report: Report, parts: list[Part]) -> tuple[PictureQuestio
     allowed = _allowed(report)
     version = report.pictures.version
     counted = [part for part in parts if part.test_version == version and allowed(part.model)]
-    runs = {run.model: run for run in join_runs(counted, report.condition)[0]}
+    runs = {run.row: run for run in join_runs(counted, report.condition)[0]}
     replies: dict[str, dict[str, list[Reply]]] = {}
     found: dict[str, Exercise] = {}
-    for model in (result.model for result in report.pictures.models if result.model in runs):
-        for answer in runs[model].answers.values():
+    for run in (runs[result.row] for result in report.pictures.models if result.row in runs):
+        for answer in run.answers.values():
             if answer.exercise is None:
                 continue
             exercise = Exercise.from_record(answer.exercise)
             found[exercise.id] = exercise
             ways = replies.setdefault(exercise.id, {PICTURE: [], WORDS: []})
-            ways[answer.subject].append(Reply(model, answer.outcome, answer.given, ""))
+            ways[answer.subject].append(
+                Reply(run.model, answer.outcome, answer.given, "", effort=run.effort)
+            )
     return tuple(
         PictureQuestion(
             exercise=exercise,
@@ -684,10 +706,21 @@ def events(snapshots: list[Snapshot], subjects: list[str], *, harder: bool = Fal
     """
     found: list[Event] = []
     before: Snapshot | None = None
+    # The first run that the guide had of each model, by the text that names the run.
+    original: dict[str, str] = {}
+
+    def about(row: str, snapshot: Snapshot, earlier: Snapshot | None) -> dict[str, Any]:
+        """Return the model and the effort of a run, and whether it is its model's first."""
+        result = snapshot.models.get(row) or (earlier.models.get(row) if earlier else None)
+        model, effort = (result.model, result.effort) if result is not None else (row, "")
+        return {"model": model, "effort": effort, "original": original.get(model, row) == row}
+
     for snapshot in snapshots:
         day, when = snapshot.day, _when(snapshot)
+        for row, run in sorted(snapshot.runs.items(), key=lambda item: item[1].parts[0].began):
+            original.setdefault(run.model, row)
         answered = []
-        for model, run in sorted(snapshot.runs.items()):
+        for row, run in sorted(snapshot.runs.items()):
             new = [
                 answer
                 for key, answer in run.answers.items()
@@ -698,11 +731,13 @@ def events(snapshots: list[Snapshot], subjects: list[str], *, harder: bool = Fal
             counts = Counter(answer.subject for answer in new)
             answered.append(
                 Answered(
-                    model=model,
+                    model=run.model,
                     answers=len(new),
                     wrong=sum(answer.outcome == "incorrect" for answer in new),
-                    first=before is None or model not in before.runs,
+                    first=before is None or row not in before.runs,
                     subjects=tuple((key, counts[key]) for key in subjects if counts[key]),
+                    effort=run.effort,
+                    original=original.get(run.model, row) == row,
                 )
             )
         # Within a day: the answers, then the warnings, then the subjects finished.
@@ -710,8 +745,8 @@ def events(snapshots: list[Snapshot], subjects: list[str], *, harder: bool = Fal
         if answered:
             today.append(Event(day, when, "answers", answered=tuple(answered)))
         finished: list[Event] = []
-        for model, result in sorted(snapshot.models.items()):
-            earlier = before.models.get(model) if before is not None else None
+        for row, result in sorted(snapshot.models.items()):
+            earlier = before.models.get(row) if before is not None else None
             done = []
             for subject in subjects:
                 found_now = result.subjects.get(subject)
@@ -719,22 +754,43 @@ def events(snapshots: list[Snapshot], subjects: list[str], *, harder: bool = Fal
                 if found_now is not None and found_now.complete and not (was and was.complete):
                     done.append((subject, found_now))
             if done:
-                finished.append(Event(day, when, "finished", model, finished=tuple(done)))
+                finished.append(
+                    Event(
+                        day, when, "finished", finished=tuple(done), **about(row, snapshot, before)
+                    )
+                )
         now, then = _warned(snapshot), _warned(before)
-        for model, subject in sorted(now - then):
-            result = snapshot.models[model].subjects[subject]
-            today.append(Event(day, when, "warning", model, subject, result))
-        for model, subject in sorted(then - now):
-            result = (
-                snapshot.models[model].subjects.get(subject) if model in snapshot.models else None
+        for row, subject in sorted(now - then):
+            result = snapshot.models[row].subjects[subject]
+            today.append(
+                Event(
+                    day,
+                    when,
+                    "warning",
+                    subject=subject,
+                    result=result,
+                    **about(row, snapshot, before),
+                )
             )
+        for row, subject in sorted(then - now):
+            result = snapshot.models[row].subjects.get(subject) if row in snapshot.models else None
             pairs = sum(
                 1
                 for found_model in snapshot.models.values()
                 for found_subject in found_model.subjects.values()
                 if found_subject.warning is not None
             )
-            today.append(Event(day, when, "withdrawn", model, subject, result, pairs=pairs))
+            today.append(
+                Event(
+                    day,
+                    when,
+                    "withdrawn",
+                    subject=subject,
+                    result=result,
+                    pairs=pairs,
+                    **about(row, snapshot, before),
+                )
+            )
         today.extend(finished)
         found.extend(reversed(today))
         before = snapshot

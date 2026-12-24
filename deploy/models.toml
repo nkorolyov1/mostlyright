@@ -14,6 +14,21 @@
 # the guide shows them beside the model.  `checked` without offers means
 # that none was found that day; a model without [model.chat] was not looked
 # up.  Makers change their apps often: look again before a new edition.
+#
+# Effort.  Since 24 December 2026 a model is asked at the highest effort that
+# its maker or its host offers, and the level is written out in
+# [model.generate], so that the report shows it.  A run at another effort is
+# a new run: every question is asked again, and the logs of the earlier run
+# stay in the folder.  The pages show the earlier run beside the new one, each
+# under its effort, when nothing but the effort and max_tokens differs between
+# them; the earlier run gets no more answers.  Entries that are switched off
+# and are not Claude models still have the settings they were given earlier;
+# they get the highest level before they are switched on.
+#
+# default_effort names the effort at which a model answers when nobody
+# chooses one, in the way this file asks it.  It asks nothing: the pages call
+# a run at that effort the run at the model's default effort.  A run whose
+# settings name no effort is at the default of the provider in any case.
 
 edition = "pilot"
 
@@ -76,6 +91,10 @@ per_day = 80
 # Models that cost nothing to call.
 # ---------------------------------------------------------------------------
 
+# Gemma 4 thinks at Google's interface without any setting: the replies in
+# the logs carry reasoning tokens.  That interface offers thinking for Gemma 4
+# only as on or off (Google's page on Gemma at its interface, read 24 December
+# 2026), so no level is written for the two Gemma models below.
 [[model]]
 id = "google/gemma-4-31b-it"
 name = "Gemma 4 31B"
@@ -130,8 +149,17 @@ id = "google/gemini-3.5-flash-lite"
 name = "Gemini 3.5 Flash-Lite"
 where = "Model by Google, called through the free tier of Google's interface."
 cost = "free"
+default_effort = "minimal"
 key = "GOOGLE_API_KEY"
 limit = "google-flash-lite"
+
+# The thinking level is High, the highest that Google's page on thinking lists
+# for this model; without a setting the model thinks at the level Minimal (read
+# 24 December 2026), which default_effort above names.  The first run, until
+# 24 December 2026, was made without a setting; its logs stay in the folder
+# of logs.
+[model.generate]
+reasoning_effort = "high"
 
 # Google's page on the model (read 21 December 2026) says that it can be
 # tried in AI Studio, and lists a free tier.  The plans of the Gemini app
@@ -154,8 +182,12 @@ limit = "groq-gpt-oss-120b"
 
 # Groq refuses a request whose prompt and room for the reply together pass
 # its limit of 8,000 tokens a minute, so the room for the reply is set here.
+# The effort is High, the highest that Groq's page on reasoning lists for this
+# model (read 24 December 2026).  The first run, until 24 December 2026, was
+# made without this setting; its logs stay in the folder of logs.
 [model.generate]
 max_tokens = 6000
+reasoning_effort = "high"
 
 # The playground describes itself as a demo of OpenAI's open-weight models
 # for developers (read 21 December 2026).
@@ -175,8 +207,12 @@ cost = "free"
 key = "GROQ_API_KEY"
 limit = "groq-qwen"
 
+# The effort is High, the highest that Groq's page on reasoning lists for this
+# model (read 24 December 2026).  The first run, until 24 December 2026, was
+# made without this setting; its logs stay in the folder of logs.
 [model.generate]
 max_tokens = 6000
+reasoning_effort = "high"
 
 # Alibaba's card of the model (read 21 December 2026) names only its
 # programming interface, Qwen Cloud.  The list of models that Qwen Chat
@@ -381,16 +417,21 @@ max_tokens = 16000
 provider = { only = ["deepinfra/fp8"], allow_fallbacks = false }
 
 # Models called at their maker directly: Anthropic's three current models,
-# the ones that the Claude apps offer.  Medium is the effort at which the
-# apps answer by default (Anthropic's page on Sonnet 5.5, read 21 December
-# 2026).  It is written out, so that the report shows it; a run at another
-# effort is a new run.
+# the ones that the Claude apps offer.  They are asked at Max, the highest
+# effort, as every Claude model of this file since 24 December 2026; the apps
+# answer at Medium by default (Anthropic's page on Sonnet 5.5, read 21
+# December 2026).  The effort is written out, so that the report shows it; a
+# run at another effort is a new run.  max_tokens stays at 16,000 for these
+# three: it bounds what one paid reply can cost.  default_effort is the
+# default of each model in this interface: High for Sonnet 5.5, Medium for
+# Opus 5.5 and Haiku 5.5 (Anthropic's page on effort, read 24 December 2026).
 
 [[model]]
 id = "anthropic/claude-sonnet-5-5"
 name = "Claude Sonnet 5.5"
 where = "Model by Anthropic, called through Anthropic's paid interface."
 cost = "paid"
+default_effort = "high"
 key = "ANTHROPIC_API_KEY"
 connections = 4
 # Switched on 21 December 2026 with a first spending limit; raising budget_usd lets the run go on.
@@ -400,7 +441,7 @@ budget_usd = 3.00
 
 [model.generate]
 max_tokens = 16000
-effort = "medium"
+effort = "max"
 
 # Anthropic's page of plans (read 21 December 2026) lists Sonnet on the
 # Free plan and on every paid plan, and its page on choosing a model says
@@ -419,6 +460,7 @@ id = "anthropic/claude-opus-5-5"
 name = "Claude Opus 5.5"
 where = "Model by Anthropic, called through Anthropic's paid interface."
 cost = "paid"
+default_effort = "medium"
 key = "ANTHROPIC_API_KEY"
 connections = 4
 # Switched on 21 December 2026 with a first spending limit; raising budget_usd lets the run go on.
@@ -428,7 +470,7 @@ budget_usd = 5.00
 
 [model.generate]
 max_tokens = 16000
-effort = "medium"
+effort = "max"
 
 # Anthropic's page on choosing a model (read 21 December 2026): Opus is the
 # default model on the Pro, Max, Ultra and Team plans, and Free includes Haiku
@@ -446,6 +488,7 @@ id = "anthropic/claude-haiku-5-5"
 name = "Claude Haiku 5.5"
 where = "Model by Anthropic, called through Anthropic's paid interface."
 cost = "paid"
+default_effort = "medium"
 key = "ANTHROPIC_API_KEY"
 connections = 4
 # Switched on 21 December 2026 with a first spending limit; raising budget_usd lets the run go on.
@@ -456,7 +499,7 @@ budget_usd = 1.00
 
 [model.generate]
 max_tokens = 16000
-effort = "medium"
+effort = "max"
 
 # Anthropic's page of plans (read 21 December 2026) lists Haiku on the Free
 # plan and on every paid plan, and its page on choosing a model says that Free
@@ -475,21 +518,29 @@ source = "https://claude.com/pricing"
 # sign-in for them and never asks them.  Their sessions are held on the
 # computer of the subscriber, and the logs are copied to this server
 # (deploy/README.md, "Adding a run made on another computer").  The settings
-# below must be the ones of those logs.  The effort is Medium, the default of
-# both models; it is written out, so that the report shows it.
+# below must be the ones of those logs.  The effort is Max, the highest level,
+# with room for 64,000 tokens: the value that Anthropic's page on effort names
+# as the start for this level (read 24 December 2026).  Both are written out,
+# so that the report shows them.  Until 24 December 2026 the two models were
+# asked at Medium; the logs of those runs stay in the folder of logs, and the
+# pages show them beside the runs at Max.  default_effort is Medium for the
+# four models below: the effort at which Claude Code starts a session with
+# each of them when nobody chooses one (Claude Code's page on model
+# configuration, read 24 December 2026).
 [[model]]
 id = "claude-code/claude-opus-5-6"
 name = "Claude Opus 5.6 (Claude Code)"
 where = "Model by Anthropic, asked through Claude Code, its command-line program, in a new session for each question, with no tools."
 cost = "plan"
+default_effort = "medium"
 plan_share = 0.80
 connections = 4
 pictures = true
 enabled = false
 
 [model.generate]
-max_tokens = 16000
-effort = "medium"
+max_tokens = 64000
+effort = "max"
 
 [model.args]
 claude_code_version = "2.1.355"
@@ -510,14 +561,15 @@ id = "claude-code/claude-sonnet-5-6"
 name = "Claude Sonnet 5.6 (Claude Code)"
 where = "Model by Anthropic, asked through Claude Code, its command-line program, in a new session for each question, with no tools."
 cost = "plan"
+default_effort = "medium"
 plan_share = 0.80
 connections = 4
 pictures = true
 enabled = false
 
 [model.generate]
-max_tokens = 16000
-effort = "medium"
+max_tokens = 64000
+effort = "max"
 
 [model.args]
 claude_code_version = "2.1.355"
@@ -532,21 +584,25 @@ app = "Claude (web, desktop and mobile apps)"
 plans = "Every plan; the default model on Free"
 source = "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6"
 
-# Claude Fable 5.2, asked through Claude Code in the same way.  The effort is
-# High, the default of this model (Anthropic's page on effort, read 24 December
-# 2026); it is written out, so that the report shows it.
+# Claude Fable 5.2, asked through Claude Code in the same way and at the same
+# effort.  Its first run, on 24 December 2026, was made at High: the default
+# of this model in Anthropic's programming interface (its page on effort, read
+# that day), but not in Claude Code, which starts a session with it at Medium.
+# The pages therefore call that run by its effort, High, and show it beside
+# the run at Max; its logs stay in the folder of logs.
 [[model]]
 id = "claude-code/claude-fable-5-2"
 name = "Claude Fable 5.2 (Claude Code)"
 where = "Model by Anthropic, asked through Claude Code, its command-line program, in a new session for each question, with no tools."
 cost = "plan"
+default_effort = "medium"
 plan_share = 0.80
 connections = 4
 enabled = false
 
 [model.generate]
-max_tokens = 16000
-effort = "high"
+max_tokens = 64000
+effort = "max"
 
 [model.args]
 claude_code_version = "2.1.355"
@@ -562,22 +618,23 @@ app = "Claude (web, desktop and mobile apps)"
 plans = "Max and Ultra, for up to half of the weekly limit; on Pro paid for with usage credits; not on Free"
 source = "https://claude.com/pricing"
 
-# Claude Haiku 5.5, asked through Claude Code in the same way, but only for the
-# picture test.  The entry above asks the same model the questions of the guide,
+# Claude Haiku 5.5, asked through Claude Code in the same way and at the same
+# effort, but only for the picture test.  The entry above asks the same model the questions of the guide,
 # through Anthropic's paid interface.
 [[model]]
 id = "claude-code/claude-haiku-5-5"
 name = "Claude Haiku 5.5 (Claude Code)"
 where = "Model by Anthropic, asked through Claude Code, its command-line program, in a new session for each question, with no tools. It was asked the picture questions only."
 cost = "plan"
+default_effort = "medium"
 plan_share = 0.80
 connections = 4
 pictures = true
 enabled = false
 
 [model.generate]
-max_tokens = 16000
-effort = "medium"
+max_tokens = 64000
+effort = "max"
 
 [model.args]
 claude_code_version = "2.1.355"
@@ -599,7 +656,10 @@ source = "https://claude.com/pricing"
 # interface.  The effort here is Medium, the interface's default for GPT-6
 # Luna (OpenAI's page on reasoning, read the same day); its page on GPT-6.2
 # Sol names no default.  It is written out, so that the report shows it; a
-# run at another effort is a new run.
+# run at another effort is a new run.  Before these two are switched on, the
+# effort is to be raised to the highest level that the interface accepts for
+# each model, as for the Claude models: OpenAI's page on reasoning (read 24
+# December 2026) says that the levels depend on the model and the interface.
 #
 # OpenAI's Services Agreement (section 10) allows neither party, without the
 # other's written permission, to put the other's name on its websites or to

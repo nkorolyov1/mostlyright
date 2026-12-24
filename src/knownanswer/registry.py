@@ -15,6 +15,13 @@ A model can also name the chat apps that offer it, with the day on which
 that was read and the page that says so.  The page of the guide shows them
 beside the model; the guide does not measure the apps.
 
+``default_effort`` names the effort at which a model answers when nobody
+chooses one, in the way the guide asks it, such as ``"medium"``: the default
+that its maker documents for that way.  It asks nothing: a run whose settings
+name that effort is shown as the model's run at its default effort, beside its
+run at the effort of ``generate``.  A run whose settings name no effort is at
+the default of the provider in any case.
+
 ``harder_edition`` names an edition of harder questions.  Once a model has
 answered every question of the guide, it is asked these; they have a table of
 their own on the page.
@@ -71,6 +78,7 @@ _MODEL_KEYS = {
     "plan_share",
     "pictures",
     "chat",
+    "default_effort",
 }
 _PRICE_KEYS = {"input", "output"}
 _CHAT_KEYS = {"checked", "offers"}
@@ -149,6 +157,9 @@ class Entry:
     #: The model can be sent a picture, so it takes part in the picture test.
     pictures: bool = False
     chat: Chat | None = None
+    #: The effort at which the model answers when nobody chooses one, in the way the
+    #: guide asks it, or an empty text.
+    default_effort: str = ""
 
     @property
     def simulated(self) -> bool:
@@ -182,6 +193,12 @@ class Entry:
         label: dict[str, Any] = {"name": self.name, "where": self.where, "cost": self.cost}
         if self.chat is not None:
             label["chat"] = self.chat.record()
+        if self.default_effort:
+            label["default_effort"] = self.default_effort
+        # A run with other settings than these gets no further answer: the pages say so.
+        # A model that is switched on gets a run with these settings, if it has none.
+        label["asks"] = self.settings
+        label["enabled"] = self.enabled
         return label
 
 
@@ -413,6 +430,11 @@ def _entry(raw: Any, limits: dict[str, Limit]) -> Entry:
         plan_share=plan_share,
         pictures=_switch(raw, "pictures", f"{where}: "),
         chat=_chat(raw["chat"], where) if "chat" in raw else None,
+        default_effort=(
+            _text(raw["default_effort"], f"{where}: default_effort").lower()
+            if "default_effort" in raw
+            else ""
+        ),
     )
 
 

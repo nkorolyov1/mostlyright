@@ -455,7 +455,8 @@ def test_the_guide_is_the_same_with_and_without_the_test(
     alone = collect(tmp_path)
     assert alone.pictures is None
     assert "pictures" not in json.loads(to_json(alone))
-    ignore = {"pictures", "labels"}
+    # The labels and the efforts cover the models of every part, the picture test included.
+    ignore = {"pictures", "labels", "efforts"}
     first = {key: value for key, value in asdict(alone).items() if key not in ignore}
     assert first == {key: value for key, value in asdict(report).items() if key not in ignore}
     page = render_page(alone)

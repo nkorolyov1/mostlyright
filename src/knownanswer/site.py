@@ -33,6 +33,7 @@ from .page import (
     PICTURES_ADDRESS,
     Citation,
     Site,
+    all_in,
     band,
     citation,
     cite_body,
@@ -62,7 +63,7 @@ from .page import (
     version_day,
     with_plan,
 )
-from .report import INDEPENDENCE_NOTE, REPLIES_NOTE, Report, percent
+from .report import INDEPENDENCE_NOTE, REPLIES_NOTE, Report, awaited, efforts_shown, percent
 
 #: The licence of the questions, the reports and the logs.
 LICENCE = "Creative Commons Attribution 4.0 International licence (CC BY 4.0)"
@@ -433,15 +434,21 @@ def _subject_page(report: Report, daily: Daily | None, key: str, name: str) -> s
     """Return the page of one subject: how each model did in it, and its past questions."""
     root = "../" * str(subject_address(key)).count("/")
     questions = next(int(found["questions"]) for found in report.subjects if found["key"] == key)
-    models = len(report.models)
+    # A model with runs at several efforts counts once as a model; each of its runs
+    # answers every question.
+    models = len({model.model for model in report.models})
     results = [model.subjects.get(key) for model in report.models]
     answered = sum(result.scored for result in results if result is not None)
-    asked = sum(1 for result in results if result is not None and result.scored > 0)
-    expected = models * questions
+    asked = len({
+        model.model
+        for model in report.models
+        if (found := model.subjects.get(key)) is not None and found.scored > 0
+    })
+    expected = awaited(report, key)
     if not answered:
         so_far = "No model has answered a question of this subject yet."
     elif answered >= expected:
-        so_far = f"All {expected:,} answers are in."
+        so_far = all_in(report, answered, key)
     elif models == 1:
         so_far = f"So far {answered:,} of {expected:,} answers are in."
     else:
@@ -869,6 +876,7 @@ def _method_page(report: Report, *, report_link: str | None = None) -> str:
         pictures=report.pictures,
         settings='listed under <a href="../data/#runs">Runs</a>',
         plan=with_plan(report.labels.values()),
+        efforts=efforts_shown(report),
     )
     harder = (
         "<li>The harder question of the day is chosen in the same way among the harder questions. "
