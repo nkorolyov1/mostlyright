@@ -548,7 +548,7 @@ def test_every_page_of_the_site_leads_to_physics_and_chemistry(
     assert '<th scope="row">Physics and chemistry</th>' in text("method")
     assert f"generator {UNITS_GENERATOR_VERSION}" in text("method")
     assert "<li>The physics and chemistry questions are a set of their own" in text("method")
-    assert "<p>Runs of the physics and chemistry questions:</p>" in text("data")
+    assert '<p class="runs-name">Runs of the physics and chemistry questions:</p>' in text("data")
     # The record of the data names the two subjects with the others.
     record = text("data").split('<script type="application/ld+json">', 1)[1].split("</script>")[0]
     facts = json.loads(record)

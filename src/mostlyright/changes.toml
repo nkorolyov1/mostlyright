@@ -9,6 +9,19 @@
 [[change]]
 date = 2026-12-25
 part = "pages"
+text = """The pages behind the main page have new layouts. The page of a subject opens with the \
+drawing of the subject and its table of right answers. On the page of a subject, on Method and \
+on Data and logs, a bar under the top of the page leads to its parts. A practice question and a \
+question of the day lie on a sheet, as on the main page; the page of a question also shows the \
+marks of the models’ answers with their count, by the rule of the main page. A list of past \
+questions has one row for each day. The rules of Method in brief stand in named groups, and What \
+changed writes a day once. On the page Cite a button copies each citation and each BibTeX entry. \
+On a phone the table of versions and the tables of runs are lists. No sentence, table or \
+question of a page was changed or left out, and no rule of the method changed."""
+
+[[change]]
+date = 2026-12-25
+part = "pages"
 text = """The main page opens with a part named What the guide has found so far: up to three \
 results of the tables, each in a sentence with its counts and a link to its table. Each is \
 chosen by a rule fixed in the program, not by hand. The first is the largest difference in \

@@ -9,6 +9,11 @@ and a trail at the top of the page leads to them.  Each subject has a page of
 its own as well, in a folder named after its key: how each model did in it, in the
 questions of the guide, in the harder ones and in those of the second edition, and its
 past questions.
+
+A page of text is made of parts, each with its heading in the margin (`_Part`); a long
+one has a bar under its top that leads to them.  A page with a question to solve shows
+it on a sheet beside what the page is about.  The style of these layouts is in
+`inner_style`.
 """
 
 from __future__ import annotations
@@ -44,9 +49,13 @@ from .page import (
     addressed,
     all_in,
     also_tables,
+    art,
     band,
+    banner,
+    card_legend,
     citation,
     cite_body,
+    column_label,
     document,
     few_note,
     framed,
@@ -55,7 +64,7 @@ from .page import (
     long_date,
     mail_link,
     menu,
-    method_section,
+    method_rules,
     names_list,
     other_kind,
     picture_item,
@@ -65,7 +74,7 @@ from .page import (
     question_address,
     question_block,
     report_address,
-    runs_section,
+    runs_parts,
     structured,
     subject_address,
     subject_card,
@@ -149,34 +158,112 @@ def _described(inner: str) -> str | None:
     return unescape(_TAG.sub("", found.group(1))) if found is not None else None
 
 
-def _page(
-    title: str,
-    current: str,
-    root: str,
-    inner: str,
-    main: str,
-    *,
-    within: bool = False,
-    after: str = "",
-    head: str = "",
-    described: str | None = None,
-) -> str:
-    """Return a page of the site: the band with the menu, then the main part, then after.
+@dataclass(frozen=True, slots=True)
+class _Page:
+    """What a page of the site shows; `_written` makes the page of it."""
 
-    The description of the page for search engines and link previews is described,
-    or else its lead; head holds more elements for the head of the page.
+    #: The title in the tab of the browser, as plain text.
+    title: str
+    #: The folder of the page in the menu, or of the part of the menu it belongs to.
+    current: str
+    #: The way from the page to the main page, such as "../".
+    root: str
+    #: The kind of the page, which its layout goes by.
+    kind: str
+    #: What the page is about: its title, its lead and the lines under them.
+    about: str
+    main: str
+    #: The page belongs to the part of the menu named by current, but is not its first page.
+    within: bool = False
+    #: The bar with the links to the parts of the page.
+    bar: str = ""
+    #: What the page is about stands beside its question, in the main part, not in the band.
+    desk: bool = False
+    after: str = ""
+    #: More elements for the head of the page.
+    head: str = ""
+    #: The description for search engines and link previews; by default the lead.
+    described: str | None = None
+
+
+def _written(page: _Page, note: str) -> str:
+    """Return a page of the site: the note, the band with the menu, the bar, the main part.
+
+    The note says that results are simulated; it is empty for real models.
     """
-    top = band(inner, menu=menu(current, root, within=within), home=root)
+    links = menu(page.current, page.root, within=page.within)
+    top = band("" if page.desk else page.about, menu=links, home=page.root)
+    main = f"{MAIN}{page.main}</main>"
+    if page.desk:
+        main = (
+            '<main id="content" class="desk"><div class="wrap desk-grid">'
+            f'<div class="desk-text">{page.about}</div>{page.main}</div></main>'
+        )
     return document(
-        f"{NAME}: {escape(title)}",
-        f"{top}{MAIN}{main}</main>{after}",
-        description=described or _described(inner),
-        head=head,
+        f"{NAME}: {escape(page.title)}",
+        f"{note}{top}{page.bar}{main}{page.after}",
+        description=page.described or _described(page.about),
+        head=page.head,
+        layout=f"inner k-{page.kind}{' has-bar' if page.bar else ''}",
     )
 
 
-def _month(day: str) -> str:
-    return long_date(day).split(" ", 1)[1]
+@dataclass(frozen=True, slots=True)
+class _Part:
+    """A part of a page: its heading in the margin, and beside it what it holds.  All HTML."""
+
+    title: str
+    #: The id that links lead to; a part of a page with a bar needs one.
+    name: str = ""
+    #: What stands under the heading, in the margin.
+    intro: str = ""
+    body: str = ""
+    #: What takes the whole width, under both.
+    wide: str = ""
+    #: The heading carries the id, not the part.
+    on_heading: bool = False
+    #: The part is a table of results of its own: this class, and a heading that names it.
+    table: str = ""
+    #: What the bar calls the part, when that is shorter than its title.
+    short: str = ""
+
+    def html(self) -> str:
+        """Return the part as it stands on the page."""
+        named = f' id="{self.name}"' if self.name else ""
+        heading, css = f"<h2{named if self.on_heading else ''}>", ""
+        if self.on_heading:
+            named = ""
+        if self.table:
+            title = f"{self.name}-title"
+            heading, css = f'<h2 class="card-head" id="{title}">', f" {self.table}"
+            named += f' aria-labelledby="{title}"'
+        body = f'<div class="part-body">{self.body}</div>' if self.body else ""
+        wide = f'<div class="part-wide">{self.wide}</div>' if self.wide else ""
+        return (
+            f'<section class="part{css}"{named}>'
+            f'<div class="part-head">{heading}{self.title}</h2>{self.intro}</div>'
+            f"{body}{wide}</section>"
+        )
+
+
+def _parts(parts: Sequence[_Part]) -> str:
+    return "".join(part.html() for part in parts)
+
+
+def _bar(parts: Sequence[_Part]) -> str:
+    """Return the bar of a long page: a link to each of its parts, in their order.
+
+    Empty for a page without parts.
+    """
+    if not parts:
+        return ""
+    items = "".join(
+        f'<li><a href="#{part.name}">{part.short or part.title}</a></li>' for part in parts
+    )
+    return (
+        '<nav class="onpage" aria-label="On this page"><div class="wrap">'
+        f'<p class="onpage-label" aria-hidden="true">On this page</p><ul>{items}</ul></div></nav>'
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,11 +316,11 @@ def _trail(links: list[tuple[str, str]]) -> str:
 
 
 def _dated(
-    report: Report, daily: Daily, shown: list[tuple[str, str]], root: str, *, level: int = 2
-) -> str:
+    report: Report, daily: Daily, shown: list[tuple[str, str]], root: str
+) -> list[tuple[str, str]]:
     """Return questions of the day by month, the newest first, each linked to its page.
 
-    The months are headings of the given level.
+    Each month comes with its name and the list of its days.
     """
     months: dict[str, list[str]] = {}
     for day, key in shown:
@@ -241,16 +328,19 @@ def _dated(
         folder = question_address(key)
         if question is None or folder is None:
             continue
-        months.setdefault(_month(day), []).append(
-            f'<li><time datetime="{escape(day)}">{long_date(day)}</time><span>'
+        number, month = long_date(day).split(" ", 1)
+        months.setdefault(month, []).append(
+            f'<li><time datetime="{escape(day)}"><span class="day">{number}</span> {month}</time>'
             f'<a href="{escape(root + folder, quote=True)}">'
             f"{escape(topic(report, question))}</a>"
-            f'<span class="qid">{escape(key)}</span></span></li>'
+            f'<span class="qid">{escape(key)}</span></li>'
         )
-    return "".join(
-        f'<h{level}>{escape(month)}</h{level}><ul class="dated">{"".join(items)}</ul>'
-        for month, items in months.items()
-    )
+    return [(month, f'<ul class="diary">{"".join(items)}</ul>') for month, items in months.items()]
+
+
+def _by_month(months: list[tuple[str, str]]) -> str:
+    """Return the months of a page of past questions, each as a part of it."""
+    return _parts([_Part(title=escape(month), body=days) for month, days in months])
 
 
 def _places(report: Report, daily: Daily | None) -> dict[str, _Place]:
@@ -261,7 +351,7 @@ def _places(report: Report, daily: Daily | None) -> dict[str, _Place]:
     return {key: place for key, place in found.items() if place is not None}
 
 
-def _archive(report: Report, daily: Daily | None) -> str:
+def _archive(report: Report, daily: Daily | None) -> _Page:
     """Return the list of the questions of the day, the newest first, by month."""
     inner = (
         "<h1>Questions of the day</h1>"
@@ -269,7 +359,7 @@ def _archive(report: Report, daily: Daily | None) -> str:
         "at least one AI model answered wrongly. Every question keeps its own page at an "
         "address that does not change, so a link to it can go on a worksheet.</p>"
     )
-    main = _dated(report, daily, list(daily.shown), "../") if daily is not None else ""
+    main = _by_month(_dated(report, daily, list(daily.shown), "../")) if daily is not None else ""
     if not main:
         main = (
             "<p>No question has been shown yet. The first comes as soon as a model answers a "
@@ -288,10 +378,10 @@ def _archive(report: Report, daily: Daily | None) -> str:
                 )
             ]
             inner += f'<p class="by-subject">By subject: {names_list(links)}.</p>'
-    return _page("Questions of the day", "questions/", "../", inner, main)
+    return _Page("Questions of the day", "questions/", "../", "questions", inner, main)
 
 
-def _listing(report: Report, daily: Daily, place: _Place, *, of_topic: bool) -> str:
+def _listing(report: Report, daily: Daily, place: _Place, *, of_topic: bool) -> _Page:
     """Return the past questions of a subject, or of one of its topics."""
     folder = place.topic_folder if of_topic else place.subject_folder
     root = "../" * (1 + folder.count("/"))
@@ -314,12 +404,13 @@ def _listing(report: Report, daily: Daily, place: _Place, *, of_topic: bool) -> 
         )
     shown = [(day, key) for day, key in daily.shown if key.startswith(folder)]
     heading = f"{place.subject}, {place.words}" if of_topic else place.subject
-    return _page(
+    return _Page(
         f"{heading}, past questions",
         "questions/",
         root,
+        "questions-topic" if of_topic else "questions-subject",
         inner,
-        _dated(report, daily, shown, root),
+        _by_month(_dated(report, daily, shown, root)),
         within=True,
     )
 
@@ -434,11 +525,14 @@ def _topics(templates: Mapping[str, Sequence[str]], key: str) -> str:
     return names_list(words) if words else ""
 
 
-def _counts(report: Report, key: str, name: str, *, others: str = "the other subjects") -> str:
-    """Return the plot and the table of one subject, after the words that explain them.
+def _counts(
+    report: Report, key: str, name: str, *, others: str = "the other subjects"
+) -> tuple[str, str, str] | None:
+    """Return the words that explain the figures of one subject, their plot and their table.
 
-    The plot shows only finished runs; until there is one, the words say why it is missing.
-    `others` names what else is drawn on the same scale.
+    The plot shows only finished runs; until there is one it is empty, and the words say
+    why it is missing.  None before the first answer.  `others` names what else is drawn on
+    the same scale.
     """
     results = [model.subjects.get(key) for model in report.models]
     if any(result is not None and result.complete for result in results):
@@ -454,51 +548,61 @@ def _counts(report: Report, key: str, name: str, *, others: str = "the other sub
             "of the subject.</p>"
         )
     else:
-        return ""
-    return f"{words}{subject_detail(report, key, name)}"
+        return None
+    return words, *subject_detail(report, key, name)
 
 
-def _other_part(report: Report, part: str, key: str, name: str) -> str:
-    """Return how the models did in a subject on the questions of another edition, or nothing.
+def _other_part(report: Report, part: str, key: str, name: str) -> _Part | None:
+    """Return how the models did in a subject on the questions of another edition, or None.
 
     `part` is the name of that edition's part of the report: harder or second.
     """
     other: Report | None = getattr(report, part)
     if other is None:
-        return ""
+        return None
     found = next((item for item in other.subjects if item["key"] == key), None)
     if found is None:
-        return ""
+        return None
     generated = not made_from_question_file(other.condition.generator_version)
     topics = _topics(HARDER_SUBJECT_TEMPLATES, key) if generated and part == "harder" else ""
     cover = f" They cover {escape(topics)}." if topics else ""
     few = int(found["questions"]) < int(other.rules["minimum_questions"])
     note = f" {few_note(other)}" if few else ""
-    words = OTHERS[part]
-    counts = _counts(other, key, name, others=f"{words.these} of the other subjects")
-    return (
-        f'<section class="{part}" id="{part}" aria-labelledby="{part}-title">'
-        f'<h2 class="card-head" id="{part}-title">{words.title} in {escape(name)}</h2>'
-        f"<p>{int(found['questions']):,} other questions, {escape(other_kind(part, other))}."
-        f"{cover} They are checked in the same way, and their results are never added to those "
-        f"above.{note}</p>"
-        f"{subject_card(other, key, name, legend=False)}{subject_warnings(other, key, level=3)}"
-        f"{f'<h3>Their counts and intervals</h3>{counts}' if counts else ''}</section>"
+    counts = _counts(other, key, name, others=f"{OTHERS[part].these} of the other subjects")
+    body = f"{subject_card(other, key, name)}{subject_warnings(other, key, level=3)}"
+    table = ""
+    if counts is not None:
+        words, plot, table = counts
+        body += f"<h3>Their counts and intervals</h3>{words}{plot}"
+    return _Part(
+        title=f"{OTHERS[part].title} in {escape(name)}",
+        name=part,
+        intro=(
+            f"<p>{int(found['questions']):,} other questions, {escape(other_kind(part, other))}."
+            f"{cover} They are checked in the same way, and their results are never added to "
+            f"those above.{note}</p>"
+        ),
+        body=body,
+        wide=table,
+        table=part,
+        short=OTHERS[part].title,
     )
 
 
-def _other_parts(report: Report, key: str, name: str) -> tuple[str, str]:
+def _other_parts(report: Report, key: str, name: str) -> tuple[list[_Part], str]:
     """Return the tables of the other editions for a subject, and the sentence that leads there."""
     found = {part: _other_part(report, part, key, name) for part, _ in editions(report)}
     # Only the editions that ask questions of this subject have a table on its page.
-    here = replace(report, **{part: None for part, text in found.items() if not text})
-    return "".join(found.values()), also_tables(here, " in this subject")
+    here = replace(report, **{part: None for part, shown in found.items() if shown is None})
+    return [part for part in found.values() if part is not None], also_tables(
+        here, " in this subject"
+    )
 
 
-def _past_questions(report: Report, daily: Daily | None, key: str, root: str) -> str:
-    """Return the latest questions of the day of a subject, under their heading."""
+def _past_questions(report: Report, daily: Daily | None, key: str, root: str) -> list[_Part]:
+    """Return the latest questions of the day of a subject as a part, or no part."""
     if daily is None:
-        return ""
+        return []
     shown = [
         (day, question)
         for day, question in daily.shown
@@ -509,8 +613,11 @@ def _past_questions(report: Report, daily: Daily | None, key: str, root: str) ->
             "<p>No question of this subject has been shown yet. The question of the day is "
             "one that at least one AI model answered wrongly.</p>"
         )
-        return f"<h2>Past questions of the day</h2>{past}"
-    past = _dated(report, daily, shown[:SUBJECT_QUESTIONS], root, level=3)
+        return [_Part("Past questions of the day", "past", body=past)]
+    past = "".join(
+        f"<h3>{escape(month)}</h3>{days}"
+        for month, days in _dated(report, daily, shown[:SUBJECT_QUESTIONS], root)
+    )
     folder = next(
         (place.subject_folder for place in _places(report, daily).values() if place.key == key),
         None,
@@ -520,7 +627,7 @@ def _past_questions(report: Report, daily: Daily | None, key: str, root: str) ->
             f'<p><a href="{root}questions/{escape(folder, quote=True)}">All '
             f"{len(shown):,} past questions of this subject</a></p>"
         )
-    return f"<h2>Past questions of the day</h2>{past}"
+    return [_Part("Past questions of the day", "past", body=past)]
 
 
 def _with_units() -> str:
@@ -542,15 +649,19 @@ def _further_list(report: Report, guide: Report | None, link: Callable[[str], st
     return subject_list(replace(report.units, subjects=further), link)
 
 
-def _subject_page(
-    report: Report, daily: Daily | None, key: str, name: str, *, guide: Report | None = None
+def _subject_about(
+    report: Report, daily: Daily | None, key: str, name: str, *, root: str, more: str, units: bool
 ) -> str:
-    """Return the page of one subject: how each model did in it, and its past questions.
+    """Return what the page of a subject is about, with the link to its practice questions.
 
-    For a subject of the physics and chemistry set, `report` is the report on that set and
-    `guide` the report of the guide, whose subjects the page lists as the other ones.
+    Args:
+        report: the report whose questions the page is about.
+        daily: the questions that can be practised.
+        key, name: the subject.
+        root: the way from the page to the main page.
+        more: the sentence that leads to the tables of the other editions.
+        units: the answers to its questions are numbers with units.
     """
-    root = "../" * str(subject_address(key)).count("/")
     questions = next(int(found["questions"]) for found in report.subjects if found["key"] == key)
     # A model with runs at several efforts counts once as a model; each of its runs
     # answers every question.
@@ -583,46 +694,71 @@ def _subject_page(
         if words
         else ""
     )
-    harder, more = _other_parts(report, key, name)
     source = " (from a question file)" if imported else ""
-    inner = (
-        f"{_trail([(root, 'Results')])}<h1>{escape(name)}</h1>"
+    practised = practice_count(daily, key)
+    practice = ""
+    if practised:
+        counted = "the question" if practised == 1 else f"the {practised:,} questions"
+        practice = (
+            f'<p class="go"><a href="practice/">Practice with {counted} answered so '
+            "far</a>, one at a time, and check your answers.</p>"
+        )
+    return (
+        f"{_trail([(root, 'Results')])}"
+        f'<div class="subject-title"><h1>{escape(name)}</h1>{art(key, "art hero-art")}</div>'
         f'<p class="lead">How often each AI model answered the {questions:,} questions of this '
         "subject right, wrong or not at all. Every answer is checked by computation, not by "
         f"another AI model.</p>{topics}"
-        f"{_with_units() if guide is not None else ''}"
+        f"{_with_units() if units else ''}{practice}"
         f'<p class="so-far">{escape(so_far)}{more}</p>'
         f'<p class="meta">Edition {escape(report.condition.edition)}{source}. '
         f"{latest_answers(report, daily)} "
         f'<a href="{root}method/">Method version {escape(report.method_version)}</a>.</p>'
     )
-    practised = practice_count(daily, key)
-    if practised:
-        counted = "the question" if practised == 1 else f"the {practised:,} questions"
-        inner += (
-            f'<p class="practice-link"><a href="practice/">Practice with {counted} answered so '
-            "far</a>, one at a time, and check your answers.</p>"
-        )
+
+
+def _subject_page(
+    report: Report, daily: Daily | None, key: str, name: str, *, guide: Report | None = None
+) -> _Page:
+    """Return the page of one subject: how each model did in it, and its past questions.
+
+    For a subject of the physics and chemistry set, `report` is the report on that set and
+    `guide` the report of the guide, whose subjects the page lists as the other ones.
+    """
+    root = "../" * str(subject_address(key)).count("/")
+    others, more = _other_parts(report, key, name)
+    text = _subject_about(report, daily, key, name, root=root, more=more, units=guide is not None)
+    inner = (
+        f'<div class="subject-hero"><div class="hero-text">{text}</div>'
+        '<section class="board" aria-labelledby="board-title">'
+        f'<h2 id="board-title" class="card-head">Right answers in {escape(name)}</h2>'
+        f"{subject_card(report, key, name)}</section></div>"
+    )
 
     def other(subject: str) -> str:
         return root + (subject_address(subject) or f"#{subject}")
 
+    parts = []
+    warned = subject_warnings(report, key)
+    if warned:
+        parts.append(_Part("Warnings", "warnings", body=warned))
     counts = _counts(report, key, name)
-    main = (
-        f'<h2 class="card-head">Right answers in {escape(name)}</h2>'
-        f"{subject_card(report, key, name)}{subject_warnings(report, key)}"
-        f"{f'<h2>Counts and intervals</h2>{counts}' if counts else ''}{harder}"
-        f"{_past_questions(report, daily, key, root)}"
-        f"<h2>Other subjects</h2>{subject_list(report, other, leave_out=key)}"
-        f"{_further_list(report, guide, other)}"
-    )
-    return _page(
+    if counts is not None:
+        words, plot, table = counts
+        parts.append(_Part("Counts and intervals", "counts", words, plot, table))
+    parts += [*others, *_past_questions(report, daily, key, root)]
+    listed = f"{subject_list(report, other, leave_out=key)}{_further_list(report, guide, other)}"
+    if listed:
+        parts.append(_Part("Other subjects", "others", body=listed))
+    return _Page(
         f"{name}, how each AI model did",
         "",
         root,
+        "subject",
         inner,
-        main,
+        f"{card_legend(report, 'legend notes')}{_parts(parts)}",
         within=True,
+        bar=_bar(parts),
         after='<div id="tip" role="tooltip"></div>',
     )
 
@@ -634,7 +770,7 @@ def _question_page(
     *,
     site: Site,
     author: str | None,
-) -> str:
+) -> _Page:
     """Return the page of one question: the question, the answers to it, and how to cite it."""
     root = "../" * (2 + question.id.count("/"))
     place = _place(report, question)
@@ -665,23 +801,38 @@ def _question_page(
     if folder is not None and practice_count(daily, question.subject):
         names = {subject["key"]: subject["name"] for subject in report.subjects}
         practice = (
-            f'<p class="practice-link"><a href="{root}{escape(folder, quote=True)}">Practice '
+            '<p class="practice-link"><a class="button button-main" '
+            f'href="{root}{escape(folder, quote=True)}">Practice '
             f"with more questions in {escape(names.get(question.subject, question.subject))}"
             "</a></p>"
         )
+    block = question_block(
+        report, question, ident="question", report_link=site.report_link, marks=True
+    )
     main = (
-        '<div class="item"><section class="today question" aria-label="The question">'
-        f"{question_block(report, question, ident='question', report_link=site.report_link)}"
+        '<section class="today question sheet-one" aria-label="The question">'
+        f'<p class="sheet-head"><span class="sheet-topic">{escape(topic(report, question))}</span>'
+        f'<span class="qid">{escape(question.id)}</span></p>{block}'
         '<p class="today-turns">The replies of models that answer this question later are '
         f"added here; the question stays the same.</p>{practice}</section>"
-        f"{_side(report, daily, question, place, root, found)}</div>"
+        f"{_side(report, daily, question, place, root, found)}"
     )
     title = f"{topic(report, question)}, question of {long_date(days[0])}"
     described = (
         f"{topic(report, question)}: a course question that at least one AI model answered "
         "wrongly. Solve it first, then read what each model replied."
     )
-    return _page(title, "questions/", root, inner, main, within=True, described=described)
+    return _Page(
+        title,
+        "questions/",
+        root,
+        "question",
+        inner,
+        main,
+        within=True,
+        desk=True,
+        described=described,
+    )
 
 
 def _practice_box(items: str, count: int, wrong: int) -> str:
@@ -698,7 +849,7 @@ def _practice_box(items: str, count: int, wrong: int) -> str:
             "wrongly</label>"
         )
     return (
-        '<div class="practice" data-practice>'
+        '<div class="practice pile" data-practice>'
         '<div class="practice-bar" hidden><p class="practice-position" aria-live="polite"></p>'
         f"{only}</div>{items}"
         '<p class="practice-steps" hidden><button type="button" class="practice-back">'
@@ -711,7 +862,7 @@ def _practice_box(items: str, count: int, wrong: int) -> str:
 
 def _practice_page(
     report: Report, daily: Daily, key: str, name: str, *, report_link: str | None = None
-) -> str:
+) -> _Page:
     """Return the practice page of a subject: every question answered so far, one at a time.
 
     The questions come in an order that mixes the topics and stays the same from
@@ -745,10 +896,11 @@ def _practice_page(
         for question in found
     )
     main = _practice_box(items, len(found), wrong)
-    return _page(f"Practice questions in {name}", "", root, inner, main, within=True)
+    title = f"Practice questions in {name}"
+    return _Page(title, "", root, "practice", inner, main, within=True, desk=True)
 
 
-def _pictures_page(report: Report, daily: Daily, *, report_link: str | None = None) -> str:
+def _pictures_page(report: Report, daily: Daily, *, report_link: str | None = None) -> _Page:
     """Return the practice page of the picture test: its questions, one at a time."""
     found = sorted(
         daily.pictures,
@@ -773,10 +925,11 @@ def _pictures_page(report: Report, daily: Daily, *, report_link: str | None = No
     )
     items = "".join(picture_item(report, question, report_link=report_link) for question in found)
     main = _practice_box(items, len(found), wrong)
-    return _page("Practice with pictures", "", "../", inner, main, within=True)
+    title = "Practice with pictures"
+    return _Page(title, "", "../", "pictures", inner, main, within=True, desk=True)
 
 
-def _graphs_page(report: Report, daily: Daily, *, report_link: str | None = None) -> str:
+def _graphs_page(report: Report, daily: Daily, *, report_link: str | None = None) -> _Page:
     """Return the practice page of the graph test: its questions, one at a time."""
     found = sorted(
         daily.graphs,
@@ -801,10 +954,11 @@ def _graphs_page(report: Report, daily: Daily, *, report_link: str | None = None
     )
     items = "".join(picture_item(report, question, report_link=report_link) for question in found)
     main = _practice_box(items, len(found), wrong)
-    return _page("Practice with graphs", "", "../", inner, main, within=True)
+    title = "Practice with graphs"
+    return _Page(title, "", "../", "graphs", inner, main, within=True, desk=True)
 
 
-def _syllabus(site: Site) -> str:
+def _syllabus(site: Site) -> _Part:
     """Return a text on the guide that a teacher can put into a syllabus or on a course page."""
     where = f" ({site.address})" if site.address else ""
     words = (
@@ -820,17 +974,23 @@ def _syllabus(site: Site) -> str:
         if site.contact
         else ""
     )
-    return (
-        '<h2 id="syllabus">A text for your syllabus</h2>'
-        "<p>You may copy this text into a syllabus or onto a course page and change it as you "
-        "like.</p>"
-        f'<pre class="prompt-words" id="syllabus-words">{escape(words)}</pre>'
-        '<button type="button" data-copy="syllabus-words" hidden>Copy the text</button>'
-        f"{write}"
+    return _Part(
+        "A text for your syllabus",
+        "syllabus",
+        intro=(
+            "<p>You may copy this text into a syllabus or onto a course page and change it as "
+            "you like.</p>"
+        ),
+        body=(
+            f'<pre class="prompt-words" id="syllabus-words">{escape(words)}</pre>'
+            '<button type="button" data-copy="syllabus-words" hidden>Copy the text</button>'
+            f"{write}"
+        ),
+        on_heading=True,
     )
 
 
-def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | None) -> str:
+def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | None) -> _Page:
     """Return the page on how students and teachers can use the guide."""
     threshold = percent(report.rules["warning_threshold"], 0)
     inner = (
@@ -894,7 +1054,7 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
         else ""
     )
     main = (
-        "<h2>If you are a student</h2><ul>"
+        '<div class="two"><section class="reader"><h2>If you are a student</h2><ul class="advice">'
         '<li>Before you ask a model about your course, find your subject in the <a href="../">'
         "table of results</a>. A model in the leading group was right as often as the best "
         "model there.</li>"
@@ -905,8 +1065,8 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
         "the answers show the reply of every model as it was given.</li>"
         f"{practice}{photo}{graph}"
         "<li>A model that does well in one subject can do worse in another, and the chat app "
-        "of a model may answer differently from the model measured here.</li></ul>"
-        "<h2>If you are a teacher</h2><ul>"
+        "of a model may answer differently from the model measured here.</li></ul></section>"
+        '<section class="reader"><h2>If you are a teacher</h2><ul class="advice">'
         "<li>Every question of the day keeps its own page at an address that does not change. "
         "You can put the link on a worksheet or a course page.</li>"
         '<li>The <a href="../questions/">past questions</a> are listed by date. Each one was '
@@ -914,22 +1074,19 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
         "look for.</li>"
         "<li>The table shows, subject by subject, which models were right most often and which "
         "ones were wrong often enough to need checking. You can use it to tell students which "
-        f"models to check with care.</li>{teach}{own}{feed}</ul>"
-        f"{_syllabus(site)}{_own_question(report)}"
+        f"models to check with care.</li>{teach}{own}{feed}</ul></section></div>"
+        f"{_parts([_syllabus(site), _own_question(report)])}"
     )
-    return _page("How to use it", "use/", "../", inner, main)
+    return _Page("How to use it", "use/", "../", "use", inner, main)
 
 
-def _own_question(report: Report) -> str:
+def _own_question(report: Report) -> _Part:
     """Return how a reader can use the results for a question of their own."""
     from .tasks import closing_instructions  # the pages are built after a run is read
 
     words = closing_instructions(decline_option=report.condition.decline_option)
     unknown = ", or one of them is UNKNOWN," if report.condition.decline_option else ""
-    return (
-        '<h2 id="own">Your own question</h2>'
-        "<p>The guide cannot check a question of your own: it measures the models on its own "
-        "questions, whose right answers are known. What it measured can still help you.</p><ol>"
+    steps = (
         '<li>In the <a href="../">table of results</a>, pick two models that were right most '
         "often in your subject and have no warning there.</li>"
         "<li>Ask each of them your question, in its chat app. So that each one ends with a "
@@ -938,7 +1095,17 @@ def _own_question(report: Report) -> str:
         '<button type="button" data-copy="own-words" hidden>Copy the instructions</button></li>'
         f"<li>Compare the two final answers. If they differ{unknown} rely on neither: check "
         "with your course notes or your teacher. If they agree, that is a good sign, not a "
-        "proof: two models can make the same mistake.</li></ol>"
+        "proof: two models can make the same mistake.</li>"
+    )
+    return _Part(
+        "Your own question",
+        "own",
+        intro=(
+            "<p>The guide cannot check a question of your own: it measures the models on its own "
+            "questions, whose right answers are known. What it measured can still help you.</p>"
+        ),
+        body=f'<ol class="steps">{steps}</ol>',
+        on_heading=True,
     )
 
 
@@ -951,7 +1118,11 @@ def _since(version: str, part: str) -> str:
     return f", since {long_date(day)}" if day else ""
 
 
-def _versions(report: Report) -> str:
+#: The columns of the table of versions.
+_VERSION_COLUMNS = ("Part", "In use", "A new version comes when")
+
+
+def _versions(report: Report) -> _Part:
     """Return the versions in use, which the logs give, and what would change each one."""
     condition = report.condition
     total = sum(int(subject["questions"]) for subject in report.subjects)
@@ -1014,55 +1185,65 @@ def _versions(report: Report) -> str:
             "its pictures, its wording, its choice of graphs or a number of its warning rule "
             "changes",
         ))
+    _, in_use, new_when = _VERSION_COLUMNS
     body = "".join(
-        f'<tr><th scope="row">{part}</th><td class="text">{version}</td>'
-        f'<td class="text">{escape(when)}</td></tr>'
+        f'<tr><th scope="row">{part}</th>'
+        f'<td{column_label(in_use)} class="text">{version}</td>'
+        f'<td{column_label(new_when)} class="text">{escape(when)}</td></tr>'
         for part, version, when in rows
     )
-    return (
-        '<h2 id="versions">Versions</h2>'
-        "<p>Results are compared only between runs with the same questions, prompt, method "
-        "and option to answer UNKNOWN.</p>"
-        '<div class="scroll"><table class="versions"><thead><tr><th scope="col">Part</th>'
-        '<th scope="col">In use</th><th scope="col">A new version comes when</th></tr></thead>'
-        f"<tbody>{body}</tbody></table></div>"
+    head = "".join(f'<th scope="col">{name}</th>' for name in _VERSION_COLUMNS)
+    return _Part(
+        "Versions",
+        "versions",
+        body=(
+            "<p>Results are compared only between runs with the same questions, prompt, method "
+            "and option to answer UNKNOWN.</p>"
+            '<div class="scroll stacks"><table class="versions versions-wide">'
+            f"<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>"
+        ),
+        on_heading=True,
     )
 
 
-def _changes() -> str:
-    """Return what changed in the guide, by day, the newest first."""
-    items = "".join(
-        f'<li><time datetime="{escape(change.day)}">{long_date(change.day)}</time><span>'
-        f"<strong>{'Method ' + escape(change.version) if change.part == 'method' else 'Pages'}."
-        f"</strong> {escape(change.text)}</span></li>"
-        for change in changes()
-    )
-    return f'<h2 id="changes">What changed</h2><ul class="dated">{items}</ul>'
+def _changes() -> _Part:
+    """Return what changed in the guide, by day, the newest first; each day is shown once."""
+    items, last, same = "", "", '<li class="same-day">'
+    for change in changes():
+        items += (
+            f"{same if change.day == last else '<li>'}"
+            f'<time datetime="{escape(change.day)}">{long_date(change.day)}</time><span>'
+            f"<strong>{'Method ' + escape(change.version) if change.part == 'method' else 'Pages'}."
+            f"</strong> {escape(change.text)}</span></li>"
+        )
+        last = change.day
+    return _Part("What changed", "changes", body=f'<ul class="log">{items}</ul>', on_heading=True)
 
 
-def _mistakes(report_link: str | None, contact: str | None = None) -> str:
-    """Return how a reader reports a mistake, when the guide takes reports."""
+def _mistakes(report_link: str | None, contact: str | None = None) -> list[_Part]:
+    """Return how a reader reports a mistake as a part, when the guide takes reports."""
     if not report_link and not contact:
-        return ""
+        return []
     after = (
         "Each report is read; a confirmed mistake is corrected, and the correction is listed "
         'under <a href="#changes">What changed</a>.'
     )
     if not report_link:
-        return (
-            '<h2 id="mistakes">Mistakes</h2>'
+        words = (
             "<p>A question, its right answer or a verdict can be wrong. If you find a mistake, "
             f"write to {mail_link(str(contact))} and say which question it is. {after}</p>"
         )
-    mail = f" A report can also be sent to {mail_link(contact)}." if contact else ""
-    return (
-        '<h2 id="mistakes">Mistakes</h2>'
-        "<p>A question, its right answer or a verdict can be wrong. Under the answers of every "
-        "question, a link opens a report of a mistake in the guide\u2019s public list of issues "
-        "on GitHub, with the question already named; "
-        f'<a href="{escape(report_address(report_link), quote=True)}">the same form</a> takes '
-        f"any other report. It needs a GitHub account, and reports are public.{mail} {after}</p>"
-    )
+    else:
+        mail = f" A report can also be sent to {mail_link(contact)}." if contact else ""
+        words = (
+            "<p>A question, its right answer or a verdict can be wrong. Under the answers of "
+            "every question, a link opens a report of a mistake in the guide\u2019s public list "
+            "of issues on GitHub, with the question already named; "
+            f'<a href="{escape(report_address(report_link), quote=True)}">the same form</a> takes '
+            f"any other report. It needs a GitHub account, and reports are public.{mail} "
+            f"{after}</p>"
+        )
+    return [_Part("Mistakes", "mistakes", body=words, on_heading=True)]
 
 
 #: Where the makers of Inspect describe it.
@@ -1078,16 +1259,36 @@ BUILT_ON = (
 )
 
 
+def _in_groups(groups: Sequence[tuple[str, str]]) -> str:
+    """Return the rules of the method in their order, with a heading over each named group.
+
+    Rules without a named group stay in the list that they follow; at the start they have
+    a list without a heading.
+    """
+    lists: list[tuple[str, str]] = []
+    for name, items in groups:
+        if not items:
+            continue
+        if not lists or (name and name != lists[-1][0]):
+            lists.append((name, items))
+        else:
+            lists[-1] = (lists[-1][0], lists[-1][1] + items)
+    return "".join(
+        (f'<h3 class="rule-group">{name}</h3>' if name else "") + f'<ul class="rules">{items}</ul>'
+        for name, items in lists
+    )
+
+
 def _method_page(
     report: Report, *, report_link: str | None = None, contact: str | None = None
-) -> str:
+) -> _Page:
     """Return the method, the rule of the question of the day, and the versions."""
     inner = (
         "<h1>Method</h1>"
         '<p class="lead">How the questions are made, how an answer is checked, when a warning '
-        "is given, and what changed.</p>"
+        f'is given, and what changed.</p><p class="built">{BUILT_ON}</p>'
     )
-    rules = method_section(
+    rules = method_rules(
         report.rules,
         report.tested_pairs,
         question_file=made_from_question_file(report.condition.generator_version),
@@ -1109,7 +1310,7 @@ def _method_page(
         else ""
     )
     daily = (
-        "<h2>The question of the day</h2><ul>"
+        '<ul class="rules">'
         "<li>The questions that at least one model answered wrongly in logs made before that "
         "day take turns; on the first such day, the ones of that day.</li>"
         "<li>Each day takes the question that comes first in an order fixed by the SHA-256 "
@@ -1125,9 +1326,19 @@ def _method_page(
         "end of each day (UTC), and the differences from one day to the next are listed.</li>"
         "</ul>"
     )
-    built = f"<p>{BUILT_ON}</p>"
-    main = f"{built}{rules}{daily}{_mistakes(report_link, contact)}{_versions(report)}{_changes()}"
-    return _page("Method", "method/", "../", inner, main)
+    parts = [
+        _Part("Method in brief", "brief", body=_in_groups(rules.groups)),
+        _Part(
+            "What this guide does not show",
+            "limits",
+            body=f'<ul class="rules">{rules.limits}</ul>',
+        ),
+        _Part("The question of the day", "day", body=daily),
+        *_mistakes(report_link, contact),
+        _versions(report),
+        _changes(),
+    ]
+    return _Page("Method", "method/", "../", "method", inner, _parts(parts), bar=_bar(parts))
 
 
 def _harder_edition(report: Report) -> str:
@@ -1207,13 +1418,8 @@ def _dataset(report: Report, daily: Daily | None, *, site: Site, author: str | N
 
 def _data(
     report: Report, daily: Daily | None, *, logs: bool, site: Site, author: str | None
-) -> str:
+) -> _Page:
     """Return the page that lists the published files, the runs and the licence."""
-    inner = (
-        "<h1>Data and logs</h1>"
-        '<p class="lead">Everything behind the results is published here, for anyone to check '
-        "or reuse.</p>"
-    )
     files = [
         ('<a href="../report.json">report.json</a>', "Every number of the results, for programs."),
         ('<a href="../report.md">report.md</a>', "The same results as text."),
@@ -1230,18 +1436,26 @@ def _data(
             "model and the verdict. They are logs of Inspect, a program for evaluating AI "
             "models, and its log viewer opens them.",
         ))
-    rows = "".join(f"<dt>{name}</dt><dd>{escape(text)}</dd>" for name, text in files)
+    tiles = "".join(f"<div><dt>{name}</dt><dd>{escape(text)}</dd></div>" for name, text in files)
+    # The files are a part of the page that stands in its band.
+    listed = _Part("Files", "files")
+    inner = (
+        "<h1>Data and logs</h1>"
+        '<p class="lead">Everything behind the results is published here, for anyone to check '
+        "or reuse.</p>"
+        f'<h2 class="files-title" id="{listed.name}">{listed.title}</h2>'
+        f'<dl class="files-grid">{tiles}</dl>'
+    )
     condition = report.condition
     total = sum(int(subject["questions"]) for subject in report.subjects)
-    main = (
-        f'<section class="facts files"><h2>Files</h2><dl>{rows}</dl></section>'
-        "<h2>The questions</h2>"
+    questions = (
         f"<p>Edition {escape(condition.edition)}: {total:,} questions in "
         f"{len(report.subjects)} subjects. Its SHA-256 digest, "
         f'<code class="digest">{escape(condition.edition_sha256)}</code>, identifies the '
         f"questions and their answers exactly.</p>{_harder_edition(report)}"
-        f"{runs_section(report, '../logs/' if logs else None)}"
-        "<h2>Licence</h2>"
+    )
+    words, runs = runs_parts(report, "../logs/" if logs else None, labelled=True)
+    licence = (
         f"<p>The questions, the reports and the logs are published under the "
         f'<a href="{LICENCE_LINK}" rel="license noreferrer">{LICENCE}</a>. Anyone may copy, '
         "change and republish them, also commercially, if they name the source, link to the "
@@ -1250,17 +1464,24 @@ def _data(
         "and the rest of the logs. The replies were generated by AI models, and their reuse "
         "can also depend on the terms of the maker of the model.</p>"
     )
-    return _page(
+    parts = [
+        _Part("The questions", "questions", body=questions),
+        _Part("Runs", "runs", body=words, wide=runs, on_heading=True),
+        _Part("Licence", "licence", body=licence),
+    ]
+    return _Page(
         "Data and logs",
         "data/",
         "../",
+        "data",
         inner,
-        main,
+        _parts(parts),
+        bar=_bar([listed, *parts]),
         head=_dataset(report, daily, site=site, author=author),
     )
 
 
-def _cite(report: Report, daily: Daily | None, *, site: Site, author: str | None) -> str:
+def _cite(report: Report, daily: Daily | None, *, site: Site, author: str | None) -> _Page:
     """Return the page on how to cite the guide, a question and the data."""
     day = version_day(report, daily)
     condition = report.condition
@@ -1276,57 +1497,66 @@ def _cite(report: Report, daily: Daily | None, *, site: Site, author: str | None
         '<p class="lead">How to name this guide, one of its questions or its data in a paper, '
         "a course page or a worksheet.</p>"
     )
-    question = ""
+    parts = [_Part("The guide", body=cite_body(citation(**common), 1))]
     if daily is not None and daily.question is not None:
-        question = (
-            "<h2>One question</h2>"
-            "<p>Every question of the day has its own page; cite it with the identifier of the "
-            "question, which never changes. For today\u2019s question:</p>"
-            f"{cite_body(citation(**common, question=daily.question.id))}"
+        parts.append(
+            _Part(
+                "One question",
+                body=(
+                    "<p>Every question of the day has its own page; cite it with the identifier "
+                    "of the question, which never changes. For today\u2019s question:</p>"
+                    f"{cite_body(citation(**common, question=daily.question.id), 2)}"
+                ),
+            )
         )
-    main = (
-        "<h2>The guide</h2>"
-        f"{cite_body(citation(**common))}"
-        f"{question}"
-        "<h2>The data</h2>"
-        "<p>Name the edition and its digest, so that a reader can find exactly the questions "
-        f"you used: edition {escape(condition.edition)}, SHA-256 "
-        f'<code class="digest">{escape(condition.edition_sha256)}</code>; and the method '
-        f"version, {escape(report.method_version)}.</p>{_harder_edition(report)}"
-        f"{_program(site)}"
-        "<h2>Which version</h2>"
-        "<p>The results change as new answers come in, every day. A citation names the day "
-        "(UTC) of the version you read; the logs listed under "
-        '<a href="../data/#runs">Data and logs</a> hold every answer behind it. There is no '
-        f"paper{'' if site.doi else ' and no DOI'} yet.</p>"
-        f"{_users(site)}"
-    )
-    return _page("Cite", "cite/", "../", inner, main)
+    parts += [
+        _Part(
+            "The data",
+            body=(
+                "<p>Name the edition and its digest, so that a reader can find exactly the "
+                f"questions you used: edition {escape(condition.edition)}, SHA-256 "
+                f'<code class="digest">{escape(condition.edition_sha256)}</code>; and the method '
+                f"version, {escape(report.method_version)}.</p>{_harder_edition(report)}"
+            ),
+        ),
+        *_program(site),
+        _Part(
+            "Which version",
+            body=(
+                "<p>The results change as new answers come in, every day. A citation names the "
+                "day (UTC) of the version you read; the logs listed under "
+                '<a href="../data/#runs">Data and logs</a> hold every answer behind it. There is '
+                f"no paper{'' if site.doi else ' and no DOI'} yet.</p>"
+            ),
+        ),
+        *_users(site),
+    ]
+    return _Page("Cite", "cite/", "../", "cite", inner, _parts(parts))
 
 
-def _program(site: Site) -> str:
+def _program(site: Site) -> list[_Part]:
     """Return how to cite the program behind the guide, once it is archived under a DOI."""
     if not site.doi:
-        return ""
+        return []
     link = f"https://doi.org/{site.doi}"
-    return (
-        '<h2 id="program">The program</h2>'
+    words = (
         "<p>The program that makes the guide is archived, with its questions and its method, "
         f'under the DOI <a href="{escape(link, quote=True)}" rel="noreferrer">'
         f"{escape(site.doi)}</a>. Cite it when you use the program or its questions; for a "
         "result, cite the guide as above.</p>"
     )
+    return [_Part("The program", "program", body=words, on_heading=True)]
 
 
-def _users(site: Site) -> str:
+def _users(site: Site) -> list[_Part]:
     """Return a word to those who use or cite the guide, when there is an address to write to."""
     if not site.contact:
-        return ""
-    return (
-        '<h2 id="users">If you use the guide</h2>'
+        return []
+    words = (
         "<p>If you use or cite the guide in a course, a paper or a product, a line to "
         f"{mail_link(site.contact)} is welcome. It shows where the guide is useful.</p>"
     )
+    return [_Part("If you use the guide", "users", body=words, on_heading=True)]
 
 
 #: Why the guide exists, for the page About.
@@ -1383,19 +1613,19 @@ def visits_note(table: tuple[str, str] | None = None) -> str:
     )
 
 
-def _next() -> str:
-    """Return what comes next for the guide, as `plan.toml` lists it; empty without a step."""
+def _next() -> list[_Part]:
+    """Return what comes next for the guide, as `plan.toml` lists it; no part without a step."""
     steps = "".join(
         f"<li><strong>{escape(step.when)}.</strong> {escape(step.text)}</li>" for step in plan()
     )
     if not steps:
-        return ""
-    return (
-        '<h2 id="next">What comes next</h2>'
-        f"<ul>{steps}</ul>"
+        return []
+    body = (
+        f'<ul class="next-steps">{steps}</ul>'
         '<p>What was done is listed, with its date, under <a href="../method/#changes">What '
         "changed</a>.</p>"
     )
+    return [_Part("What comes next", "next", body=body, on_heading=True)]
 
 
 def _about(
@@ -1405,7 +1635,7 @@ def _about(
     *,
     counted: bool = False,
     table: tuple[str, str] | None = None,
-) -> str:
+) -> _Page:
     """Return why the guide exists, who makes it, what comes next and what it stands by.
 
     With `counted`, the part on privacy says what the web server notes of a visit, and
@@ -1430,22 +1660,25 @@ def _about(
         if contact
         else ""
     )
-    main = (
-        f"<h2>Why it exists</h2><p>{escape(WHY)}</p>"
-        f"{'<h2>Who makes it</h2>' if made or code or write else ''}{made}{code}{write}"
-        f"{_next()}"
-        "<h2>How it works</h2>"
+    who = f"{made}{code}{write}"
+    how = (
         "<p>Each model is given the same questions. Every answer is checked by computation, "
         "not by another AI model, and every question, reply and verdict is published in the "
         'logs. The <a href="../method/">method</a> gives the rules, and '
         '<a href="../data/">data and logs</a> the files.</p>'
-        f"<h2>Independence</h2><p>{escape(INDEPENDENCE_NOTE)}</p>"
-        f'<h2 id="privacy">Privacy</h2><p>{escape(PRIVACY)}</p>'
-        f"{visits_note(table) if counted else ''}"
-        f"<h2>The replies</h2><p>{escape(REPLIES_NOTE)}</p>"
-        f"<h2>Typefaces</h2>{typeface_credit('../')}"
     )
-    return _page("About", "about/", "../", inner, main)
+    privacy = f"<p>{escape(PRIVACY)}</p>{visits_note(table) if counted else ''}"
+    parts = [
+        _Part("Why it exists", body=f"<p>{escape(WHY)}</p>"),
+        *([_Part("Who makes it", body=who)] if who else []),
+        *_next(),
+        _Part("How it works", body=how),
+        _Part("Independence", body=f"<p>{escape(INDEPENDENCE_NOTE)}</p>"),
+        _Part("Privacy", "privacy", body=privacy, on_heading=True),
+        _Part("The replies", body=f"<p>{escape(REPLIES_NOTE)}</p>"),
+        _Part("Typefaces", body=typeface_credit("../")),
+    ]
+    return _Page("About", "about/", "../", "about", inner, _parts(parts))
 
 
 def render_site(
@@ -1458,6 +1691,8 @@ def render_site(
     logs: bool = False,
 ) -> dict[str, str]:
     """Return the pages around the main page, by their path from its folder.
+
+    When the report has simulated models, every page says so at its top, as the main page does.
 
     Args:
         report: the report of the main page.
@@ -1528,9 +1763,13 @@ def render_site(
                 pages[f"questions/{place.topic_folder}index.html"] = _listing(
                     report, daily, place, of_topic=True
                 )
+    # A page about one set of questions, too, says what holds for the whole report.
+    note = banner(report)
     return {
         path: addressed(
-            framed(page, "../" * path.count("/"), code_link=code_link), site.address, path
+            framed(_written(page, note), "../" * path.count("/"), code_link=code_link),
+            site.address,
+            path,
         )
         for path, page in pages.items()
     }

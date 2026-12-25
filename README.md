@@ -589,10 +589,25 @@ every question of the day, at an address made of the question's identifier,
 which never changes; the past questions, by date, and those of each subject and
 topic; how to use the guide; its method, the versions in use and what changed
 (`src/mostlyright/changes.toml`); its data and logs; how to cite it; and who
-makes it. The page of a question shows the way to it through its subject and
-topic, and beside the question its facts, the questions of the days before and
-after it, and its citation. `--address` gives the public address of the main
-page, which the citations carry, and implies `--pages`.
+makes it. `--address` gives the public address of the main page, which the
+citations carry, and implies `--pages`.
+
+The layouts of these pages are written in `src/mostlyright/site.py`, and their
+style, which the main page does not carry, is `src/mostlyright/inner_style.py`. A
+page of text is made of parts, each with its heading in the margin; the long
+ones (a subject, the method, the data) have a bar under the top that lists
+their parts. The page of a subject has its table of right answers beside its
+title and the link to its practice questions under it. A question to solve, on
+the practice pages and on its own page, lies on a sheet. The page of a question
+shows the way to it through its subject and topic, the marks of the models'
+answers with their count, by the same function as the main page, and beside the
+question its facts, the questions of the days before and after it, and its
+citation. A list of past questions has one row for each day. The page Cite has
+a button that copies each citation. On a phone the table of versions and the
+tables of runs become lists. When the report has simulated models, every page
+says so at its top, as the main page does.
+`tests/mostlyright/test_inner_pages.py` checks the layouts in several states of
+the report.
 
 Every subject that the models have begun also has practice questions: every
 question answered so far, one at a time, in an order that mixes the topics and

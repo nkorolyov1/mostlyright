@@ -323,7 +323,10 @@ class _Page(HTMLParser):
 
 def _section(page: str) -> str:
     """Return the section of the harder questions, up to the next section."""
-    return page.split('<section class="harder" id="harder"', 1)[1].split("</section>", 1)[0]
+    # On the page of a subject the section is a part of the page like the others.
+    start = re.search(r'<section class="(?:part )?harder" id="harder"', page)
+    assert start is not None
+    return page[start.end() :].split("</section>", 1)[0]
 
 
 def test_a_small_set_shows_counts_and_a_large_one_shares(

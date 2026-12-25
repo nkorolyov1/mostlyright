@@ -280,7 +280,10 @@ class _Page(HTMLParser):
 
 def _section(page: str) -> str:
     """Return the section of the second edition, up to the next section."""
-    return page.split('<section class="second" id="second"', 1)[1].split("</section>", 1)[0]
+    # On the page of a subject the section is a part of the page like the others.
+    start = re.search(r'<section class="(?:part )?second" id="second"', page)
+    assert start is not None
+    return page[start.end() :].split("</section>", 1)[0]
 
 
 def _text(fragment: str) -> str:
@@ -397,7 +400,7 @@ def test_every_page_of_the_site_leads_to_the_table_of_the_second_edition(
     assert '<th scope="row">Second edition</th>' in text("method")
     assert "any question or answer of this edition changes" in text("method")
     assert "<li>The second edition holds the types of question of the first" in text("method")
-    assert "<p>Runs of the second edition:</p>" in text("data")
+    assert '<p class="runs-name">Runs of the second edition:</p>' in text("data")
     # The logs of every edition are published and linked.
     published = {path.name for path in (out / "logs").iterdir()}
     assert published == {part.log_file for part in read_parts(logs)[0]}

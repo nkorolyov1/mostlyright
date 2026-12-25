@@ -297,7 +297,9 @@ def test_the_pages_link_to_each_other_and_to_nothing_missing(
         assert text.index('<footer class="foot">') < text.index("<script>"), page
         assert '<nav class="menu" aria-label="Pages of the guide">' in text, page
         # The first thing in a page is the link past the menu to its main part.
-        assert f'<body class="guide">{SKIP}' in text and text.count(MAIN) == 1, page
+        kind = "" if page.parent == out else " inner k-"
+        assert re.search(f'<body class="guide{kind}[^"]*">{re.escape(SKIP)}', text), page
+        assert (text.count(MAIN) + text.count('<main id="content" class="desk">')) == 1, page
         for link in _links(page).links:
             parts = urlsplit(link)
             if parts.scheme:
@@ -367,7 +369,9 @@ def test_the_pages_link_to_each_other_and_to_nothing_missing(
     for name, content in fonts.files().items():
         assert (out / name).read_bytes() == content, name
     about = (out / "about" / "index.html").read_text(encoding="utf-8")
-    assert f"<h2>Typefaces</h2>{fonts.credit('../')}" in about
+    assert (
+        '<h2>Typefaces</h2></div><div class="part-body">' + fonts.credit("../") + "</div>"
+    ) in about
     method = (out / "method" / "index.html").read_text(encoding="utf-8")
     assert f"{METHOD_VERSION}, since " in method
     assert "What changed" in method
@@ -394,7 +398,7 @@ def test_each_answered_subject_has_its_practice_questions(site_logs: Path, tmp_p
     assert f"Only the {wrong} questions that a model answered wrongly</label>" in page
     assert f"{len(integral)} questions so far, {wrong} of them answered wrongly" in page
     # The questions come one at a time with a script; without one, all of them are shown.
-    assert '<div class="practice" data-practice>' in page and CHECK_SCRIPT in page
+    assert '<div class="practice pile" data-practice>' in page and CHECK_SCRIPT in page
     assert '<button type="button" class="practice-next">Next question</button>' in page
     assert "<noscript><style>.guide .practice-item[hidden]{display:block!important}" in page
     assert '<li><a href="../../../subjects/integral_calc/">' in page
@@ -549,7 +553,9 @@ def test_the_pages_are_written_only_when_asked_for(site_logs: Path, tmp_path: Pa
 def test_the_method_names_the_program_that_asks_the_questions(site_logs: Path) -> None:
     pages = render_site(collect(site_logs), None, site=Site(ADDRESS))
     method = pages["method/index.html"]
-    assert f"{MAIN}<p>{BUILT_ON}</p><h2>Method in brief</h2>" in method
+    # It stands in the band, under what the page is about.
+    assert f'<p class="built">{BUILT_ON}</p></div></header>' in method
+    assert method.index(BUILT_ON) < method.index(MAIN) < method.index("<h2>Method in brief</h2>")
     assert f'<a href="{INSPECT_LINK}" rel="noreferrer">Inspect</a>' in BUILT_ON
     # The sentence credits the program and claims no tie with its makers.
     assert BUILT_ON.endswith("Neither organisation has any part in this guide.")
@@ -830,15 +836,21 @@ def test_the_page_about_says_why_what_comes_next_and_what_the_pages_keep(
     out = tmp_path / "site"
     _write_site(site_logs, out, "--address", ADDRESS, "--contact", CONTACT)
     about = (out / "about" / "index.html").read_text(encoding="utf-8")
-    assert f"{MAIN}<h2>Why it exists</h2><p>{escape(WHY)}</p><h2>Who makes it</h2>" in about
+    assert (
+        f'{MAIN}<section class="part"><div class="part-head"><h2>Why it exists</h2></div>'
+        f'<div class="part-body"><p>{escape(WHY)}</p></div></section>'
+        '<section class="part"><div class="part-head"><h2>Who makes it</h2></div>'
+    ) in about
     assert "<p>Mostly Right is made by A. Person.</p>" in about
     # What comes next is listed where there is a step, and left out where there is none.
     steps = plan()
-    assert ('<h2 id="next">What comes next</h2><ul>' in about) == bool(steps)
+    assert ('<h2 id="next">What comes next</h2>' in about) == bool(steps)
+    assert ('<ul class="next-steps">' in about) == bool(steps)
     for step in steps:
         assert f"<li><strong>{escape(step.when)}.</strong> {escape(step.text)}</li>" in about
     assert ('<a href="../method/#changes">What changed</a>' in about) == bool(steps)
-    assert f'<h2 id="privacy">Privacy</h2><p>{escape(PRIVACY)}</p>' in about
+    privacy = '<h2 id="privacy">Privacy</h2></div><div class="part-body">'
+    assert f"{privacy}<p>{escape(PRIVACY)}</p></div></section>" in about
     order = [about.index(f"<h2{mark}") for mark in (">Why", ">Who", ">How it works")]
     assert order == sorted(order)
     ahead = [Step(when="March 2027", text="Questions of a <new> kind."), Step("Later", "More.")]
@@ -846,7 +858,8 @@ def test_the_page_about_says_why_what_comes_next_and_what_the_pages_keep(
     pages = render_site(collect(site_logs), None, site=Site(ADDRESS), author="A. Person")
     listed = pages["about/index.html"]
     assert (
-        '<h2 id="next">What comes next</h2><ul><li><strong>March 2027.</strong> Questions of a '
+        '<h2 id="next">What comes next</h2></div><div class="part-body"><ul class="next-steps">'
+        "<li><strong>March 2027.</strong> Questions of a "
         "&lt;new&gt; kind.</li><li><strong>Later.</strong> More.</li></ul><p>What was done is "
         'listed, with its date, under <a href="../method/#changes">What changed</a>.</p>'
     ) in listed
@@ -893,7 +906,8 @@ def test_the_page_about_says_what_the_web_server_notes_only_when_visits_are_coun
     _write_site(site_logs, counted, "--address", ADDRESS, "--counts-visits")
     about = (counted / "about" / "index.html").read_text(encoding="utf-8")
     assert (
-        f'<h2 id="privacy">Privacy</h2><p>{escape(PRIVACY)}</p>{visits_note()}<h2>The replies</h2>'
+        '<h2 id="privacy">Privacy</h2></div><div class="part-body">'
+        f"<p>{escape(PRIVACY)}</p>{visits_note()}</div></section>"
     ) in about
     # The paragraph names what a note holds, how long it is kept and what stays.
     for said in (
@@ -935,11 +949,11 @@ def test_the_page_about_names_the_source_of_the_table_of_countries(
     _write_site(site_logs, named, "--address", ADDRESS, "--counts-visits", "--country-table", TABLE)
     about = (named / "about" / "index.html").read_text(encoding="utf-8")
     assert (
-        f'<h2 id="privacy">Privacy</h2><p>{escape(PRIVACY)}</p>'
+        '<h2 id="privacy">Privacy</h2></div><div class="part-body">'
+        f"<p>{escape(PRIVACY)}</p>"
         f"<p>{escape(VISITS.format(how=BY_COUNTRY))} The country of a network is looked up on "
         'the server itself, in a table (<a href="https://db-ip.com">IP Geolocation by DB-IP</a>); '
-        "its maker has no part in the guide and learns nothing of a visit.</p>"
-        "<h2>The replies</h2>"
+        "its maker has no part in the guide and learns nothing of a visit.</p></div></section>"
     ) in about
     assert "counted by page, by country and by linking site, and deleted" in about
     # Only the page About differs from the site whose count has no table.

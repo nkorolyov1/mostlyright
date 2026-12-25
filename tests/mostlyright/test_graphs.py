@@ -998,7 +998,7 @@ def test_the_graphs_have_a_page_for_practice(report: Report, folder: Path) -> No
     assert '"../#pictures"' not in pages["use/index.html"]
     method = pages["method/index.html"]
     assert "its pictures, its wording, its choice of graphs or a number of" in method
-    assert '<th scope="row">Graph test</th><td class="text">1</td>' in method
+    assert '<th scope="row">Graph test</th><td data-label="In use" class="text">1</td>' in method
     assert "Runs of the graph test:" in pages["data/index.html"]
     # Without the logs of the test there is no such page, and no link to it.
     without = build_daily(parts[0], report, today="2026-12-24")

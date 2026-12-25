@@ -36,6 +36,12 @@ The first release.
   largest difference between efforts of one model, the run that most
   often got right in words what it got wrong with the picture, and the models
   without a wrong answer).
+- The pages around the main page have layouts of their own: the table of a
+  subject beside its title, a bar that leads to the parts of a long page, a
+  question to solve on a sheet, the marks of the models' answers on the page
+  of a question, one row for each day in the lists of past questions, buttons
+  that copy a citation, and tables that become lists on a phone. With
+  simulated models every page says so, as the main page does.
 - An importer for a teacher's own file of questions.
 - A count of the visits of a published guide, by page, by country and by
   linking site, that keeps no address of a reader. The page About names the

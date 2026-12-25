@@ -64,6 +64,7 @@ from .graphs import (
     graph_way,
 )
 from .icon import icon_links, logo
+from .inner_style import INNER_STYLE
 from .mathml import Unknown, latex_to_mathml, text_with_math
 from .naming import DESCRIPTION, EARLIER_PROGRAM, NAME, PROGRAM, TITLE
 from .pictures import FORM_HINT, PER_LEVEL, picture_prompt, picture_svg, way_to_answer
@@ -809,6 +810,8 @@ def _reply_name(report: Report, reply: Reply) -> str:
 
 
 _Run = TypeVar("_Run", ModelResult, SuggestionResult, PictureResult, GraphResult, Reply)
+#: A run with its logs and its settings: all of these but a reply.
+_Ran = TypeVar("_Ran", ModelResult, SuggestionResult, PictureResult, GraphResult)
 
 
 def _paired(results: Iterable[_Run]) -> Iterator[tuple[_Run, str]]:
@@ -857,7 +860,8 @@ def _position(value: float, top: float) -> str:
     return f"{100 * min(value, top) / top:.2f}%"
 
 
-def _banner(report: Report) -> str:
+def banner(report: Report) -> str:
+    """Return the note above a page that its results are simulated; empty for real models."""
     if report.simulated == "none":
         return ""
     scope = (
@@ -883,14 +887,18 @@ def band(inner: str, *, menu: str = "", home: str | None = None) -> str:
     """Return the top of the page: a bar, then what the page is about on an exercise book's paper.
 
     The bar holds the sign and the name and, when there is one, the menu; with
-    home, the name links to the main page.
+    home, the name links to the main page.  Without inner the bar stands alone: the
+    page then says what it is about in its main part.
     """
     name = f"{logo()}{NAME}"
     brand = f'<a href="{escape(home, quote=True)}">{name}</a>' if home else name
-    return (
-        '<header class="band"><div class="masthead"><div class="wrap top">'
-        f'<p class="brand">{brand}</p>{menu}</div></div><div class="wrap">{inner}</div></header>'
+    bar = (
+        '<div class="masthead"><div class="wrap top">'
+        f'<p class="brand">{brand}</p>{menu}</div></div>'
     )
+    if not inner:
+        return f'<header class="band top">{bar}</header>'
+    return f'<header class="band">{bar}<div class="wrap">{inner}</div></header>'
 
 
 #: The pages of the guide, as (folder, name in the menu); the main page comes first.
@@ -1058,12 +1066,27 @@ def _cited(found: Citation) -> str:
     return f"{escape(found.words)}{address}"
 
 
-def cite_body(found: Citation) -> str:
-    """Return a citation in words, with its BibTeX entry behind a click."""
+def cite_body(found: Citation, number: int | None = None) -> str:
+    """Return a citation in words, with its BibTeX entry behind a click.
+
+    With a number, which is its own on the page, each of the two stands in a frame with
+    a button that copies it.  A button shows once the script of the page runs.
+    """
+    if number is None:
+        words, entry, copy_words, copy_entry = ' class="cite-words"', "", "", ""
+    else:
+        words, entry = f' id="cite-{number}" class="cite-words quote"', f' id="bibtex-{number}"'
+        copy_words = (
+            f'<button type="button" data-copy="cite-{number}" hidden>Copy the citation</button>'
+        )
+        copy_entry = (
+            f'<button type="button" data-copy="bibtex-{number}" hidden>'
+            "Copy the BibTeX entry</button>"
+        )
     return (
-        f'<p class="cite-words">{_cited(found)}</p>'
+        f"<p{words}>{_cited(found)}</p>{copy_words}"
         '<details class="bibtex"><summary>BibTeX</summary>'
-        f'<pre class="reply">{escape(found.bibtex)}</pre></details>'
+        f'<pre{entry} class="reply">{escape(found.bibtex)}</pre>{copy_entry}</details>'
     )
 
 
@@ -1158,7 +1181,9 @@ def subject_state(report: Report, key: str) -> str:
 
 
 def subject_list(report: Report, link: Callable[[str], str], *, leave_out: str = "") -> str:
-    """Return the subjects as the contents of a book: each leads to its results, with its state.
+    """Return the subjects as small tiles with their drawings: each leads to its results.
+
+    Empty when there is no subject to list.
 
     Args:
         report: the report whose subjects are listed, in its order.
@@ -1166,15 +1191,16 @@ def subject_list(report: Report, link: Callable[[str], str], *, leave_out: str =
         leave_out: the key of a subject not to list, such as the subject of the page.
     """
     items = [
-        f'<li><a href="{escape(link(subject["key"]), quote=True)}">'
-        f'<span class="pick-name">{escape(subject["name"])}</span>'
-        '<span class="pick-dots" aria-hidden="true"></span><span class="vh">: </span>'
+        f'<li><a href="{escape(link(subject["key"]), quote=True)}">{art(subject["key"])}'
+        f'<span class="pick-name">{escape(subject["name"])}</span><span class="vh">: </span>'
         f'<span class="pick-state">{escape(subject_state(report, subject["key"]))}</span>'
         "</a></li>"
         for subject in report.subjects
         if subject["key"] != leave_out
     ]
-    return f'<ul class="pick-list">{"".join(items)}</ul>'
+    if not items:
+        return ""
+    return f'<ul class="mini">{"".join(items)}</ul>'
 
 
 #: A small drawing for each subject of the guide, by its key; the lines take the colour of
@@ -1218,10 +1244,10 @@ _SHEET_ART = (
 )
 
 
-def _art(key: str) -> str:
+def art(key: str, css: str = "art") -> str:
     """Return the drawing of a subject, which says nothing that its name does not say."""
     return (
-        '<svg class="art" viewBox="0 0 120 64" aria-hidden="true" focusable="false">'
+        f'<svg class="{css}" viewBox="0 0 120 64" aria-hidden="true" focusable="false">'
         f"{SUBJECT_ART.get(key, _SHEET_ART)}</svg>"
     )
 
@@ -1276,7 +1302,7 @@ def subject_tiles(
         covers = f'<span class="pick-topics">{escape(upper_first(topics))}</span>' if topics else ""
         items.append(
             f'<li><a href="{escape(where(key), quote=True)}">'
-            f'<span class="pick-name">{escape(subject["name"])}</span>{_art(key)}{covers}'
+            f'<span class="pick-name">{escape(subject["name"])}</span>{art(key)}{covers}'
             '<span class="vh">: </span>'
             f'<span class="pick-state">{escape(subject_state(source, key))}</span></a></li>'
         )
@@ -1295,6 +1321,38 @@ def subject_tiles(
     )
 
 
+def answer_marks(replies: Sequence[Reply]) -> str:
+    """Return a mark for each answer to a question, and how many there are and are wrong.
+
+    The marks stand in the order of the answers.  An answer that is neither right nor
+    wrong, declined or unreadable, has a mark of its own.  Empty before the first answer.
+    """
+    count = len(replies)
+    if not count:
+        return ""
+    right = sum(1 for reply in replies if reply.outcome == "correct")
+    wrong = sum(1 for reply in replies if reply.outcome == "incorrect")
+    kinds = {"correct": "correct", "incorrect": "incorrect"}
+    drawn = "".join(f'<i class="m-{kinds.get(reply.outcome, "none")}"></i>' for reply in replies)
+    heard = f"{right:,} right, {wrong:,} wrong"
+    if count - right - wrong:
+        heard += f", {count - right - wrong:,} declined or unreadable"
+    if count == 1:
+        told = f"One answer from an AI model. It is {'wrong' if wrong else 'not wrong'}."
+    else:
+        told = f"{_number(count).capitalize()} answers from AI models. " + (
+            "None of them is wrong."
+            if not wrong
+            else "One is wrong."
+            if wrong == 1
+            else f"{_number(wrong).capitalize()} are wrong."
+        )
+    return (
+        f'<div class="sheet-marks"><span class="marks" role="img" aria-label="{heard}">'
+        f"{drawn}</span><p>{told}</p></div>"
+    )
+
+
 def question_sheet(report: Report, daily: Daily | None) -> str:
     """Return the question of the day on a sheet beside the headline, with a box to try it.
 
@@ -1306,39 +1364,14 @@ def question_sheet(report: Report, daily: Daily | None) -> str:
         return ""
     question = daily.question
     count = len(question.replies)
-    right = sum(1 for reply in question.replies if reply.outcome == "correct")
-    wrong = sum(1 for reply in question.replies if reply.outcome == "incorrect")
-    marks = ""
-    if count:
-        kinds = {"correct": "correct", "incorrect": "incorrect"}
-        drawn = "".join(
-            f'<i class="m-{kinds.get(reply.outcome, "none")}"></i>' for reply in question.replies
-        )
-        heard = f"{right:,} right, {wrong:,} wrong"
-        if count - right - wrong:
-            heard += f", {count - right - wrong:,} declined or unreadable"
-        if count == 1:
-            told = f"One answer from an AI model. It is {'wrong' if wrong else 'not wrong'}."
-        else:
-            told = f"{_number(count).capitalize()} answers from AI models. " + (
-                "None of them is wrong."
-                if not wrong
-                else "One is wrong."
-                if wrong == 1
-                else f"{_number(wrong).capitalize()} are wrong."
-            )
-        marks = (
-            f'<div class="sheet-marks"><span class="marks" role="img" aria-label="{heard}">'
-            f"{drawn}</span><p>{told}</p></div>"
-        )
     shown = "the answer" if count == 1 else f"the {_number(count)} answers" if count else "more"
     return (
         '<div class="sheet"><div class="sheet-page">'
         '<p class="sheet-head"><span class="sheet-tag">Question of the day</span>'
         f"<span>{long_date(question.day)}</span></p>"
         f'<p class="sheet-about">{escape(topic(report, question))}</p>'
-        f'<div class="sheet-task"><p>{text_with_math(question.prompt)}</p></div>{marks}'
-        f"{answer_box(question.check, 'first')}"
+        f'<div class="sheet-task"><p>{text_with_math(question.prompt)}</p></div>'
+        f"{answer_marks(question.replies)}{answer_box(question.check, 'first')}"
         f'<p class="sheet-more"><a href="#today">Show {shown}</a></p></div></div>'
     )
 
@@ -1449,8 +1482,11 @@ def _warning_item(report: Report, warning: Mapping[str, Any], names: dict[str, s
     )
 
 
-def subject_warnings(report: Report, key: str, *, level: int = 2) -> str:
-    """Return the warnings of one subject under their heading, or nothing when it has none."""
+def subject_warnings(report: Report, key: str, *, level: int | None = None) -> str:
+    """Return the warnings of one subject, or nothing when it has none.
+
+    With a level they stand under a heading of that level.
+    """
     names = {subject["key"]: subject["name"] for subject in report.subjects}
     items = [
         _warning_item(report, warning, names)
@@ -1461,7 +1497,7 @@ def subject_warnings(report: Report, key: str, *, level: int = 2) -> str:
         return ""
     threshold = percent(report.rules["warning_threshold"], 0)
     return (
-        f"<h{level}>Warnings</h{level}>"
+        f"{f'<h{level}>Warnings</h{level}>' if level is not None else ''}"
         f"<p>A warning states a measured fact: a test fixed before the run shows that more than "
         f"{threshold} of a model\u2019s answers in the subject were wrong. It is not a "
         "judgement of the model as a whole.</p>"
@@ -1590,7 +1626,7 @@ def _card(report: Report, *, subject_link: Callable[[str], str] | None = None) -
     lead = f'<p class="card-lead">{escape(said)}</p>' if said else ""
     return (
         f'<h2 class="card-head" id="results">Right answers by subject</h2>{lead}'
-        f"{_card_table(report, subject_link)}{_card_legend(report)}"
+        f"{_card_table(report, subject_link)}{card_legend(report)}"
     )
 
 
@@ -1901,11 +1937,11 @@ def _card_table(report: Report, subject_link: Callable[[str], str] | None) -> st
     )
 
 
-def subject_card(report: Report, key: str, name: str, *, legend: bool = True) -> str:
+def subject_card(report: Report, key: str, name: str) -> str:
     """Return the table of one subject: one row per model, the finished runs best first.
 
     A run that is not finished is not ranked, as in the table at the top: its
-    share can change.  The second table of a page goes without the key to the marks.
+    share can change.  The key to its marks is `card_legend`.
     """
     minimum = int(report.rules["minimum_questions"])
     found = {model.row: model.subjects.get(key) for model in report.models}
@@ -1936,7 +1972,7 @@ def subject_card(report: Report, key: str, name: str, *, legend: bool = True) ->
     return (
         '<div class="card-scroll"><table class="card card-one" aria-describedby="card-legend">'
         f'<thead><tr><th scope="col">Model</th><th scope="col">{escape(name)}</th></tr></thead>'
-        f"<tbody>{rows}</tbody></table></div>{_card_legend(report) if legend else ''}"
+        f"<tbody>{rows}</tbody></table></div>"
     )
 
 
@@ -1962,7 +1998,7 @@ def _stopped_note(report: Report, results: Iterable[SuggestionResult | _ShownRes
     return f"<p>{STOPPED_NOTE}</p>"
 
 
-def _card_legend(report: Report) -> str:
+def card_legend(report: Report, css: str = "legend") -> str:
     """Return the key to the marks of the table."""
     minimum = int(report.rules["minimum_questions"])
     threshold = percent(report.rules["warning_threshold"], 0)
@@ -1971,7 +2007,7 @@ def _card_legend(report: Report) -> str:
     if any(stopped(report, model) for model in report.models):
         efforts += f"<li><span></span><span>{STOPPED_NOTE}</span></li>"
     return (
-        '<ul class="legend" id="card-legend">'
+        f'<ul class="{css}" id="card-legend">'
         "<li><span></span><span>The large figure is the share of questions that the model "
         f"answered correctly; below it, the share that it answered wrongly.</span></li>{efforts}"
         f"<li>{_LEAD_ICON}<span>Leading group: right as often as the best model in the "
@@ -2861,15 +2897,25 @@ def _other_subjects(report: Report) -> str:
     return found
 
 
-def subject_detail(report: Report, key: str, name: str) -> str:
-    """Return the plot and the table of one subject, on the scale of the main page."""
-    return _subject_body(report, key, name, _scale_top(report))
+def subject_detail(report: Report, key: str, name: str) -> tuple[str, str]:
+    """Return the plot and the table of one subject, on the scale of the main page.
+
+    The plot is empty until a run is finished in the subject.
+    """
+    return _subject_figures(report, key, name, _scale_top(report), css=' class="tally"')
 
 
 def _subject_body(report: Report, key: str, name: str, top: float) -> str:
-    present = [model for model in report.models if key in model.subjects]
-    if not present:
+    if not any(key in model.subjects for model in report.models):
         return "<p>No model has answered a question of this subject yet.</p>"
+    return "".join(_subject_figures(report, key, name, top))
+
+
+def _subject_figures(
+    report: Report, key: str, name: str, top: float, *, css: str = ""
+) -> tuple[str, str]:
+    """Return the plot of one subject, on a scale that ends at top, and its table."""
+    present = [model for model in report.models if key in model.subjects]
     ordered = grouped(present, lambda found: found.subjects[key].incorrect.share)
     complete = [model for model in ordered if model.subjects[key].complete]
     plot = _plot(report, key, name, complete, top) if complete else ""
@@ -2878,9 +2924,8 @@ def _subject_body(report: Report, key: str, name: str, top: float) -> str:
         _subject_row(model, model.subjects[key], report, compared=compared, row=row)
         for model, row in _paired(ordered)
     )
-    return (
-        f"{plot}"
-        '<div class="scroll"><table>'
+    table = (
+        f'<div class="scroll"><table{css}>'
         '<thead><tr><th scope="col">Model</th>'
         f"{_key('wrong', 'Wrong')}"
         '<th class="num" scope="col">95% interval</th>'
@@ -2889,6 +2934,7 @@ def _subject_body(report: Report, key: str, name: str, top: float) -> str:
         '<th scope="col">Split of all answers</th><th scope="col">Leading group</th>'
         f'<th scope="col">Warning</th></tr></thead><tbody>{rows}</tbody></table></div>'
     )
+    return plot, table
 
 
 def _classification(report: Report) -> str:
@@ -3003,55 +3049,85 @@ _ONE_RUN = {
     ),
 }
 
-#: The columns of a table of runs.
+#: The columns of a table of runs: the heading, the class of its cells, and the class that
+#: gives the column its width on the page of the data.
 _RUN_COLUMNS = (
-    '<thead><tr><th scope="col">Model</th>'
-    '<th scope="col">Run</th><th scope="col">Settings</th>'
-    '<th class="num" scope="col">Replies scored</th>'
-    '<th class="num" scope="col">Not scored</th>'
-    '<th class="num" scope="col">Input tokens</th>'
-    '<th class="num" scope="col">Output tokens</th><th scope="col">Log</th></tr></thead>'
+    ("Model", "", "c-model"),
+    ("Run", "", "c-run"),
+    ("Settings", "", "c-settings"),
+    ("Replies scored", "num", "c-num"),
+    ("Not scored", "num", "c-num"),
+    ("Input tokens", "num", "c-num"),
+    ("Output tokens", "num", "c-num"),
+    ("Log", "file", "c-log"),
 )
 
 
-def _runs(report: Report, log_links: str | None) -> str:
-    """Return the runs of one set of questions, with their settings and their logs."""
-    rows = "".join(
-        f'{row}<th scope="row">{_name(model, report)}</th>'
-        f"<td>{long_days(model.created, model.last_created)}</td><td>{_settings(model)}</td>"
-        f'<td class="num">{model.overall.scored}</td><td class="num">{model.unscored}</td>'
-        f'<td class="num">{model.tokens.get("input_tokens", 0):,}</td>'
-        f'<td class="num">{model.tokens.get("output_tokens", 0):,}</td>'
-        f'<td class="file">{_log_files(model, log_links)}</td></tr>'
-        for model, row in _paired(report.models)
-    )
-    return f'<div class="scroll"><table>{_RUN_COLUMNS}<tbody>{rows}</tbody></table></div>'
-
-
-def _picture_runs(
-    test: PictureReport | GraphReport,
+def _runs_table(
+    results: Sequence[_Ran],
     report: Report,
     log_links: str | None,
-    name: str = "picture test",
+    scored: Callable[[_Ran], int],
+    *,
+    settings: bool = True,
+    labelled: bool = False,
 ) -> str:
-    """Return the runs of the picture test, with their settings and their logs.
+    """Return a table of runs, one row each, with their settings and their logs.
 
-    Those of the graph test are shown in the same way, under its ``name``.
+    Args:
+        results: the runs.
+        report: the report of the guide, for the names of the models.
+        log_links: as for `render_page`.
+        scored: how many replies of a run were scored.
+        settings: whether the table has the column of the settings.
+        labelled: for the page of the data, whose tables become lists on a phone: each
+            cell also carries the heading of its column.
     """
+    columns = [column for column in _RUN_COLUMNS if settings or column[0] != "Settings"]
+    head = "".join(
+        f"<th{_css('num' if kind == 'num' else '', width if labelled else '')} "
+        f'scope="col">{name}</th>'
+        for name, kind, width in columns
+    )
+
+    def cells(result: _Ran) -> str:
+        found = {
+            "Run": long_days(result.created, result.last_created),
+            "Settings": "" if isinstance(result, SuggestionResult) else _settings(result),
+            "Replies scored": f"{scored(result)}",
+            "Not scored": f"{result.unscored}",
+            "Input tokens": f"{result.tokens.get('input_tokens', 0):,}",
+            "Output tokens": f"{result.tokens.get('output_tokens', 0):,}",
+            "Log": _log_files(result, log_links),
+        }
+        return "".join(
+            f"<td{column_label(name) if labelled else ''}{_css(kind)}>{found[name]}</td>"
+            for name, kind, _ in columns[1:]
+        )
+
     rows = "".join(
-        f'{row}<th scope="row">{_name(result, report)}</th>'
-        f"<td>{long_days(result.created, result.last_created)}</td><td>{_settings(result)}</td>"
-        f'<td class="num">{sum(way.scored for way in (result.picture, result.words) if way)}</td>'
-        f'<td class="num">{result.unscored}</td>'
-        f'<td class="num">{result.tokens.get("input_tokens", 0):,}</td>'
-        f'<td class="num">{result.tokens.get("output_tokens", 0):,}</td>'
-        f'<td class="file">{_log_files(result, log_links)}</td></tr>'
-        for result, row in _paired(test.models)
+        f'{row}<th scope="row">{_name(result, report)}</th>{cells(result)}</tr>'
+        for result, row in _paired(results)
     )
+    table = _css("runs", "" if settings else "no-settings") if labelled else ""
     return (
-        f"<p>Runs of the {name}:</p>"
-        f'<div class="scroll"><table>{_RUN_COLUMNS}<tbody>{rows}</tbody></table></div>'
+        f"<div{_css('scroll', 'stacks' if labelled else '')}><table{table}>"
+        f"<thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>"
     )
+
+
+def _css(*names: str) -> str:
+    """Return the attribute with the classes that are not empty, or nothing without one."""
+    found = " ".join(name for name in names if name)
+    return f' class="{found}"' if found else ""
+
+
+def column_label(heading: str) -> str:
+    """Return the attribute that gives a cell the heading of its column.
+
+    A table that becomes a list on a phone shows it before the value.
+    """
+    return f' data-label="{escape(heading, quote=True)}"'
 
 
 #: More logs that were not used than this are listed behind a click.
@@ -3060,33 +3136,47 @@ SKIPPED_SHOWN = 3
 
 def runs_section(report: Report, log_links: str | None) -> str:
     """Return the runs of every set of questions, with their settings and their logs."""
+    words, lists = runs_parts(report, log_links)
+    return f'<h2 id="runs">Runs</h2>{words}{lists}'
+
+
+def runs_parts(report: Report, log_links: str | None, *, labelled: bool = False) -> tuple[str, str]:
+    """Return the words on the runs, and the tables of the runs of every set of questions.
+
+    `labelled` is for the page of the data (see `_runs_table`).
+    """
+    named = _css("runs-name") if labelled else ""
+
+    def overall(model: ModelResult) -> int:
+        return model.overall.scored
+
+    def both_ways(result: _ShownResult) -> int:
+        return sum(way.scored for way in (result.picture, result.words) if way)
+
     tests = "".join(
-        f"<p>Runs of {OTHERS[name].named}:</p>{_runs(other, log_links)}"
+        f"<p{named}>Runs of {OTHERS[name].named}:</p>"
+        f"{_runs_table(other.models, other, log_links, overall, labelled=labelled)}"
         for name, other in editions(report)
     )
     if report.suggestion is not None:
-        test_rows = "".join(
-            f'{row}<th scope="row">{_name(result, report)}</th>'
-            f"<td>{long_days(result.created, result.last_created)}</td>"
-            f'<td class="num">{result.scored}</td><td class="num">{result.unscored}</td>'
-            f'<td class="num">{result.tokens.get("input_tokens", 0):,}</td>'
-            f'<td class="num">{result.tokens.get("output_tokens", 0):,}</td>'
-            f'<td class="file">{_log_files(result, log_links)}</td></tr>'
-            for result, row in _paired(report.suggestion.models)
+        runs = _runs_table(
+            report.suggestion.models,
+            report,
+            log_links,
+            lambda result: result.scored,
+            settings=False,
+            labelled=labelled,
         )
         tests += (
-            "<p>Runs of the wrong-suggestion test, with the same settings as the runs above:"
-            '</p><div class="scroll"><table><thead><tr><th scope="col">Model</th>'
-            '<th scope="col">Run</th><th class="num" scope="col">Replies scored</th>'
-            '<th class="num" scope="col">Not scored</th>'
-            '<th class="num" scope="col">Input tokens</th>'
-            '<th class="num" scope="col">Output tokens</th><th scope="col">Log</th></tr>'
-            f"</thead><tbody>{test_rows}</tbody></table></div>"
+            f"<p{named}>Runs of the wrong-suggestion test, with the same settings as the runs "
+            f"above:</p>{runs}"
         )
-    if report.pictures is not None:
-        tests += _picture_runs(report.pictures, report, log_links)
-    if report.graphs is not None:
-        tests += _picture_runs(report.graphs, report, log_links, "graph test")
+    for test, name in ((report.pictures, "picture test"), (report.graphs, "graph test")):
+        if test is not None:
+            tests += (
+                f"<p{named}>Runs of the {name}:</p>"
+                f"{_runs_table(test.models, report, log_links, both_ways, labelled=labelled)}"
+            )
     skipped = ""
     if report.skipped:
         items = "".join(
@@ -3095,21 +3185,21 @@ def runs_section(report: Report, log_links: str | None) -> str:
         )
         count = len(report.skipped)
         skipped = (
-            f"<p>Logs in the folder that were not used:</p><ul>{items}</ul>"
+            f"<p{named}>Logs in the folder that were not used:</p><ul>{items}</ul>"
             if count <= SKIPPED_SHOWN
             else f"<details><summary>{count:,} logs in the folder were not used</summary>"
             f"<ul>{items}</ul></details>"
         )
-    lists = f"{_runs(report, log_links)}{tests}{skipped}"
-    return (
-        '<h2 id="runs">Runs</h2>'
+    mine = _runs_table(report.models, report, log_links, overall, labelled=labelled)
+    lists = f"{mine}{tests}{skipped}"
+    words = (
         f"<p>{_ONE_RUN[efforts_shown(report)]} A run that was made in several parts, for "
         "example because a provider limits the requests of a day, is joined from its logs, and "
         "every question counts once. The logs hold each question, each reply and each verdict. "
         f"{_PUBLISHED_NOTE if log_links is not None else ''}{escape(REPLIES_NOTE)}"
         f"{_EARLIER_NOTE if f'_{EARLIER_PROGRAM}' in lists else ''}</p>"
-        f"{lists}"
     )
+    return words, lists
 
 
 def _harder_method(harder: Report | None) -> tuple[str, str]:
@@ -3364,7 +3454,30 @@ def with_plan(labels: Iterable[Mapping[str, Any]]) -> bool:
     return any(label.get("cost") == "plan" for label in labels)
 
 
+@dataclass(frozen=True, slots=True)
+class MethodRules:
+    """The method in brief, and what the guide does not show."""
+
+    #: The rules in their order, as (group, items of a list).  Rules without a group have
+    #: an empty name.
+    #: A group without rules has empty items.
+    groups: tuple[tuple[str, str], ...]
+    #: What the guide does not show, as items of a list.
+    limits: str
+
+
 def method_section(
+    rules: Mapping[str, Any], pairs: int | None, *, question_file: bool, **tests: Any
+) -> str:
+    """Return the method and its limits as they stand on the main page; see `method_rules`."""
+    found = method_rules(rules, pairs, question_file=question_file, **tests)
+    return (
+        f"<h2>Method in brief</h2><ul>{''.join(items for _, items in found.groups)}</ul>"
+        f"<h2>What this guide does not show</h2><ul>{found.limits}</ul>"
+    )
+
+
+def method_rules(
     rules: Mapping[str, Any],
     pairs: int | None,
     *,
@@ -3378,7 +3491,7 @@ def method_section(
     settings: str = "listed above",
     plan: bool = False,
     efforts: bool = False,
-) -> str:
+) -> MethodRules:
     """Return the method and its limits; pairs is None when nothing was tested yet.
 
     settings says where the settings of the runs are listed, as HTML; plan, whether a
@@ -3392,14 +3505,13 @@ def method_section(
         else ""
     )
     further = (
-        _harder_method(harder),
-        _units_method(units),
-        _second_method(second),
-        _suggestion_method(suggestion),
-        _picture_method(pictures, graphs is not None),
-        _graph_method(graphs),
+        ("Harder questions", _harder_method(harder)),
+        ("Physics and chemistry", _units_method(units)),
+        ("Second edition", _second_method(second)),
+        ("Wrong-suggestion test", _suggestion_method(suggestion)),
+        ("Picture test", _picture_method(pictures, graphs is not None)),
+        ("Graph test", _graph_method(graphs)),
     )
-    test_method, test_limits = map("".join, zip(*further, strict=True))
     # With efforts in the tables a model can have more than one run.
     each = " in each of its runs" if efforts else ""
     once = (
@@ -3426,21 +3538,23 @@ def method_section(
         "edition. Every reference answer is computed in two independent ways before it is "
         "used.</li>"
     )
-    return (
-        "<h2>Method in brief</h2><ul>"
-        f"{origin}"
+    check = (
         "<li>A model\u2019s final answer is read by a small parser and compared with the "
         "reference by exact arithmetic and 40-digit evaluation. No model takes part in the "
         "check.</li>"
+    )
+    warnings = (
         f"<li>A warning is given when an exact one-sided binomial test shows a share of wrong "
         f"answers above {threshold}. The test level is {percent(rules['family_alpha'], 0)} "
         f"divided by {tested}.</li>"
         f"<li>No decision is made on fewer than {rules['minimum_questions']} questions in a "
         "subject, or on a run that does not cover every question of the subject.</li>"
+    )
+    runs = (
         f"<li>{once} When a run is made in several parts, "
-        f"the earliest scored answer to a question is the one that counts.</li>{by_effort}{asked}"
-        f"{test_method}<li>The intervals are 95% Wilson intervals.</li></ul>"
-        "<h2>What this guide does not show</h2><ul>"
+        f"the earliest scored answer to a question is the one that counts.</li>{by_effort}"
+    )
+    limits = (
         "<li>It measures computational exercises with one exact answer. It does not measure "
         "proofs, explanations, essays or the quality of teaching.</li>"
         "<li>A subject here is a set of question types, not a whole course. A low share of "
@@ -3450,7 +3564,19 @@ def method_section(
         f"models says so, through a program of their maker, with the settings {settings}. A chat "
         "product built on the same model may behave differently.</li>"
         "<li>The option to answer UNKNOWN changes behaviour. Results with and without it are "
-        f"not compared with each other.</li>{test_limits}</ul>"
+        "not compared with each other.</li>"
+    )
+    return MethodRules(
+        groups=(
+            ("" if question_file else "The check", origin),
+            ("The check", check),
+            ("Warnings", warnings),
+            ("Runs and efforts", runs),
+            ("Models marked Subscription", asked),
+            *((group, method) for group, (method, _) in further),
+            ("Intervals", "<li>The intervals are 95% Wilson intervals.</li>"),
+        ),
+        limits=limits + "".join(more for _, (_, more) in further),
     )
 
 
@@ -3798,8 +3924,12 @@ def question_block(
     *,
     ident: str = "today",
     report_link: str | None = None,
+    marks: bool = False,
 ) -> str:
-    """Return a question, a box to check an answer, and the answers behind a click."""
+    """Return a question, a box to check an answer, and the answers behind a click.
+
+    With `marks`, the marks of the answers and their count stand under the question.
+    """
     told = (
         "At least one AI model answered it wrongly."
         if question.turns
@@ -3807,6 +3937,7 @@ def question_block(
     )
     return (
         f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
+        f"{answer_marks(question.replies) if marks else ''}"
         f'<p class="today-try">Solve it yourself first. {told}</p>'
         f"{answer_box(question.check, ident)}"
         + _answers(
@@ -4279,7 +4410,14 @@ SKIP = '<a class="skip" href="#content">Skip to the content</a>'
 MAIN = '<main id="content">'
 
 
-def document(title: str, body: str, *, description: str | None = None, head: str = "") -> str:
+def document(
+    title: str,
+    body: str,
+    *,
+    description: str | None = None,
+    head: str = "",
+    layout: str = "",
+) -> str:
     """Return a whole page.
 
     Args:
@@ -4288,6 +4426,8 @@ def document(title: str, body: str, *, description: str | None = None, head: str
         description: what the page is about in a sentence or two, as plain text, for
             search engines and link previews; by default what the guide is about.
         head: more elements for the head of the page, such as structured data.
+        layout: for a page around the main page, the classes of its layout; it then has
+            the style of those pages too.
     """
     checks = any(mark in body for mark in ('class="try"', "data-practice", "data-copy="))
     more = f"<script>{CHECK_SCRIPT}</script>" if checks else ""
@@ -4303,8 +4443,9 @@ def document(title: str, body: str, *, description: str | None = None, head: str
     return (
         '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"{about}{icon_links()}<title>{title}</title>{head}<style>{_STYLE}</style></head>"
-        f'<body class="guide">{SKIP}{body}<script>{_SCRIPT}</script>{more}</body></html>\n'
+        f"{about}{icon_links()}<title>{title}</title>{head}"
+        f"<style>{_STYLE}{INNER_STYLE if layout else ''}</style></head>"
+        f"<body{_css('guide', layout)}>{SKIP}{body}<script>{_SCRIPT}</script>{more}</body></html>\n"
     )
 
 
@@ -4504,7 +4645,7 @@ def render_page(
         for name in OTHERS
     }
     body = (
-        f"{_banner(report)}{band(hero, menu=links)}{MAIN}{_found(report, link)}"
+        f"{banner(report)}{band(hero, menu=links)}{MAIN}{_found(report, link)}"
         f"{subject_tiles(report, link, further_link=link if site else _further_part_link)}"
         f"{_card(report, subject_link=_subject_page_link if site is not None else None)}"
         f"{warnings if report.warnings else ''}{more_tests(report)}"

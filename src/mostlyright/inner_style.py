@@ -1,0 +1,523 @@
+"""The style that the pages around the main page add to that of the main page.
+
+It holds the layouts that `site` writes; `page.document` puts it after the shared style.
+"""
+
+from __future__ import annotations
+
+INNER_STYLE = """
+/* ================================================================================================
+   The pages around the main page: their layouts.  These rules come after the shared style of
+   the site and use its colours, typefaces and frames.  Nothing here moves: no transition, no
+   animation.
+   ================================================================================================ */
+
+/* ---- 1. Shared: the band of an inner page, parts with their heading in the margin ---- */
+
+.inner .band>.wrap{padding-top:1.75rem;padding-bottom:2.5rem}
+
+.guide.inner main{padding-bottom:5rem}
+
+.part{display:grid;grid-template-columns:minmax(0,18.5rem) minmax(0,1fr);column-gap:3.5rem;
+  row-gap:1.5rem;padding:2.25rem 0 2.75rem;border-top:2px solid var(--rule)}
+
+.guide main>.part:first-child{border-top:0}
+
+.part-head{grid-column:1;align-self:start;min-width:0}
+
+.guide .part-head h2{font:800 1.625rem/1.15 var(--display);letter-spacing:-.005em;margin:0;
+  text-wrap:balance}
+
+.guide .part-head p{font:.9375rem/1.5 var(--sans);color:var(--ink-2);margin:.625rem 0 0;
+  text-wrap:pretty}
+
+.part-body{grid-column:2;min-width:0}
+
+.part-wide{grid-column:1 / -1;min-width:0}
+
+.guide .part-body>:first-child,.guide .part-wide>:first-child{margin-top:0}
+
+.guide .part-body>:last-child{margin-bottom:0}
+
+.guide .part-body h3{font:800 1.1875rem/1.3 var(--display);margin:2.25rem 0 .5rem}
+
+.guide .part-body p{margin:0 0 .875rem}
+
+.guide .part-body figure{margin-top:0}
+
+@media (min-width:62.0625rem){
+  .part-head{position:sticky;top:1.5rem}
+  .has-bar .part-head{top:4.75rem}
+}
+
+@media (max-width:62rem){
+  .part{grid-template-columns:minmax(0,1fr);row-gap:1rem;padding:1.75rem 0 2.25rem}
+  .part-body,.part-head{grid-column:1}
+}
+
+/* The list of the parts of a long page.  It stays at the top of a wide window. */
+
+.onpage{background:var(--surface);border-bottom:1px solid var(--hairline)}
+
+.onpage .wrap{display:flex;flex-wrap:wrap;align-items:baseline;gap:.125rem 1.5rem;
+  padding-top:.7rem;padding-bottom:.7rem}
+
+.guide .onpage-label{font:600 .875rem/1.7 var(--sans);color:var(--ink-2);margin:0;max-width:none}
+
+.onpage ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.125rem 1.5rem;
+  font:.9375rem/1.7 var(--sans)}
+
+.guide .onpage li{max-width:none}
+
+.onpage a{text-decoration-color:var(--axis);text-underline-offset:.3em}
+
+.onpage a:hover{text-decoration-color:currentColor}
+
+@media (min-width:62.0625rem){
+  .onpage{position:sticky;top:0;z-index:4}
+  /* The bar can stand in two rows: a heading that a link leads to stays clear of it. */
+  .has-bar [id]{scroll-margin-top:5.75rem}
+}
+
+/* ---- 2. The page of a subject ---- */
+
+.subject-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,36.5rem);
+  gap:2.25rem 3.25rem;align-items:start}
+
+.subject-title{display:flex;align-items:center;justify-content:space-between;gap:1rem;
+  margin:0 0 .875rem}
+
+.guide .subject-title h1{margin:0}
+
+@media (max-width:62rem){
+  .subject-hero{grid-template-columns:minmax(0,1fr)}
+  .guide .art.hero-art{width:5.625rem;height:3rem}
+}
+
+.guide .subject-hero .lead{font-size:1.25rem}
+
+.subject-hero>:only-child{grid-column:1 / -1}
+
+.guide .art.hero-art{display:block;flex:none;width:7.5rem;height:4rem;margin:0;order:0}
+
+.guide .subject-hero .topics{margin:0 0 .875rem}
+
+.guide .go{position:relative;max-width:34rem;margin:1.375rem 0 1.375rem;padding:.875rem 1.125rem;
+  background:var(--accent);color:var(--accent-ink);border:2px solid var(--rule);
+  border-radius:.75rem;font:1.0625rem/1.45 var(--sans)}
+
+.go a{font-weight:700;text-underline-offset:.2em}
+
+.go a::after{content:"";position:absolute;inset:0;border-radius:.625rem}
+
+.go:hover{box-shadow:inset 0 -8rem rgba(27,37,64,.08)}
+
+/* The whole box is the link, so the whole box shows the focus.  A browser that does not know
+   :has() keeps the outline of the link itself. */
+.go:has(a:focus-visible){outline:2px solid var(--ink);outline-offset:3px}
+
+.go:has(a:focus-visible) a{outline:none}
+
+.board{background:var(--surface);border:2px solid var(--rule);border-radius:1.125rem;
+  padding:1.25rem 1.25rem .5rem;min-width:0}
+
+.guide .board h2.card-head{font:800 1.375rem/1.2 var(--display);margin:0 0 .625rem}
+
+.board .card-scroll{margin:0;overflow:visible}
+
+/* The table of one subject, one line for each run */
+.guide .card-one{width:100%;min-width:0;border-bottom:0}
+
+.guide .board .card-one{border-top:0}
+
+.guide .card-one thead{position:absolute;width:1px;height:1px;overflow:hidden;
+  clip-path:inset(50%);white-space:nowrap}
+
+.guide .card-one tbody th{font:600 .9375rem/1.3 var(--sans);padding:.6rem 1rem .6rem 0;
+  min-width:0;max-width:none;vertical-align:middle;border-bottom:1px solid var(--hairline)}
+
+/* The share of wrong answers stays under the large figure, as the note to the table says;
+   the mark stands beside the two, so a run takes two lines and not three. */
+.guide .card-one tbody td{position:relative;min-width:0;width:16.5rem;
+  padding:.5rem 8.5rem .5rem .75rem;vertical-align:middle;border-left:0;
+  border-bottom:1px solid var(--hairline)}
+
+.guide .card-one tbody tr:last-child th,.guide .card-one tbody tr:last-child td{border-bottom:0}
+
+.guide .card-one .score{display:block;font-size:1.0625rem}
+
+.guide .card-one .cell-note{display:block;margin:.1rem 0 0}
+
+.guide .part-body .card-one tbody td{width:19rem}
+
+.guide .card-one .mark{position:absolute;right:.75rem;top:50%;transform:translateY(-50%);
+  display:inline-flex;margin:0}
+
+.guide .card-one .bar{display:inline-block;width:5rem;margin:0 .75rem 0 0;vertical-align:middle}
+
+.guide .card-one .cell-state{display:inline}
+
+@media (max-width:40rem){
+  .guide .card-one tbody tr{padding:.6rem 0 .55rem;border-bottom:1px solid var(--hairline)}
+  .guide .card-one tbody tr:last-child{border-bottom:0}
+  .guide .card-one tbody th{padding:0 0 .2rem;border:0}
+  .guide .card-one tbody td,.guide .card-one tbody td.idle{display:block;width:auto;
+    padding:.3rem 8.5rem .3rem .5rem;border:0}
+  .guide .card-one tbody td.idle{padding-left:0}
+}
+
+/* The notes to the marks of the table, in columns under the band */
+.guide .legend.notes{columns:2 24rem;column-gap:3.5rem;max-width:none;margin:1.75rem 0 2.25rem}
+
+.guide .legend.notes li{break-inside:avoid;margin:0 0 .625rem}
+
+/* The table of counts: every outcome of every run */
+.guide .tally{width:100%}
+
+.guide .tally tbody th{min-width:12rem}
+
+/* Other subjects: small tiles with the drawing of each subject */
+.mini{list-style:none;margin:0;padding:0;display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(min(15.5rem,100%),1fr));gap:.875rem}
+
+.mini+.mini{margin-top:.875rem}
+
+.guide .mini li{max-width:none}
+
+.mini a{display:grid;grid-template-columns:4.25rem minmax(0,1fr);align-items:center;
+  column-gap:.875rem;height:100%;padding:.75rem 1rem;border:2px solid var(--rule);
+  border-radius:.875rem;background:var(--surface);text-decoration:none}
+
+.mini a:hover{background:var(--accent-wash)}
+
+.guide .mini .art{grid-row:1 / span 2;width:4.25rem;height:2.27rem;stroke-width:2.6}
+
+.mini .pick-name{grid-column:2;font:800 1.0625rem/1.25 var(--display)}
+
+.mini .pick-state{grid-column:2;font:.8125rem/1.35 var(--sans);color:var(--ink-2);
+  white-space:normal}
+
+/* ---- 3. A question on a sheet: the practice pages and the page of one question ---- */
+
+.band.top{border-bottom:0;background:none}
+
+.guide main.desk{max-width:none;padding:0;background-color:var(--band);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),
+    linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:1.5rem 1.5rem}
+
+.desk-grid{display:grid;grid-template-columns:minmax(0,20.5rem) minmax(0,1fr);
+  column-gap:3.5rem;row-gap:1.5rem;align-items:start;padding-top:2.25rem;padding-bottom:5rem}
+
+.guide .desk-text h1{font-size:clamp(1.875rem,3vw,2.5rem);max-width:none}
+
+.k-question .desk-grid{grid-template-columns:minmax(0,22.5rem) minmax(0,1fr);column-gap:3rem;
+  grid-template-rows:auto 1fr}
+
+.guide .desk-text h1.day-title{font-size:clamp(1.75rem,2.5vw,2.0625rem);margin-bottom:0}
+
+.guide .desk-text .lead{font-size:1.125rem;line-height:1.5}
+
+.guide .desk-text .so-far{margin-top:1.25rem}
+
+.pile,.sheet-one{background:var(--surface);border:2px solid var(--rule);border-radius:1.125rem;
+  padding:1.375rem 1.875rem 1.5rem;min-width:0}
+
+.guide .pile{max-width:none;margin:0 .75rem .75rem 0;
+  box-shadow:.375rem .375rem 0 -2px var(--surface),.375rem .375rem 0 0 var(--rule),
+    .75rem .75rem 0 -2px var(--surface),.75rem .75rem 0 0 var(--rule)}
+
+.guide .sheet-one{max-width:none;margin:0;grid-row:1 / span 2;grid-column:2}
+
+.pile .practice-bar{align-items:center;padding:0 0 1rem;margin:0 0 1.25rem}
+
+.guide .pile .practice-position{display:inline-flex;align-items:center;min-height:1.875rem;
+  padding:0 .75rem;border-radius:999px;background:var(--accent);color:var(--accent-ink);
+  font:700 .9375rem/1.4 var(--sans)}
+
+.guide .pile .practice-position:empty{display:none}
+
+.pile .practice-only{color:var(--ink-2);align-items:center}
+
+.pile .practice-only input{width:1.125rem;height:1.125rem;margin:0;accent-color:var(--ink)}
+
+.guide .pile .practice-item h2{font:800 1.625rem/1.2 var(--display);margin:0 0 .25rem}
+
+.pile .practice-item+.practice-item{border-top:2px solid var(--rule);padding-top:2rem}
+
+.pile.practising .practice-item+.practice-item{border-top:0;padding-top:0}
+
+.pile .exercise,.sheet-one .exercise{background:none;border:0;border-radius:0;padding:0;
+  margin:0 0 1.125rem;font-size:1.3125rem;line-height:1.7}
+
+.pile .picture,.sheet-one .picture{margin:.25rem 0 1rem}
+
+.pile .try,.sheet-one .try{border-top:1px solid var(--hairline);padding:1.125rem 0 0;
+  margin:0 0 1.375rem}
+
+.pile .reveal,.sheet-one .reveal{border-top:1px solid var(--hairline)}
+
+.guide .pile .practice-steps{justify-content:space-between;margin:1.375rem 0 0;max-width:none}
+
+.guide .pile .practice-next{background:var(--accent);border-color:var(--rule);
+  color:var(--accent-ink);padding:.5rem 1.625rem}
+
+.guide .pile .practice-next:hover{background:var(--accent);border-color:var(--rule);
+  box-shadow:inset 0 -4rem rgba(27,37,64,.08)}
+
+.guide .sheet-one .sheet-head{margin:0 0 1rem;padding:0 0 .875rem;max-width:none;
+  border-bottom:1px solid var(--hairline);font-size:.9375rem;color:var(--ink-2);
+  display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.25rem 1.5rem}
+
+.guide .sheet-one .sheet-topic{font:700 1.0625rem/1.3 var(--sans);color:var(--ink)}
+
+.sheet-one .sheet-head .qid{display:inline}
+
+.guide .sheet-one .sheet-marks{margin:0 0 1rem}
+
+.guide .sheet-one .sheet-marks p{margin:0;max-width:none}
+
+.guide .sheet-one .today-try{margin:0 0 1.125rem}
+
+.guide .sheet-one .practice-link{margin:1.375rem 0 0}
+
+.desk .side{grid-column:1;margin:0}
+
+.desk .side-part:last-child{margin-bottom:0}
+
+@media (max-width:62rem){
+  .desk-grid,.k-question .desk-grid{grid-template-columns:minmax(0,1fr);padding-top:1.5rem;
+    padding-bottom:3.5rem}
+  .guide .sheet-one{grid-row:auto;grid-column:1}
+  .desk .side{margin-top:1.5rem;max-width:none}
+}
+
+@media (max-width:40rem){
+  .pile,.sheet-one{padding:1.125rem 1.125rem 1.25rem;border-radius:1rem}
+  .guide .pile{margin:0 .5rem .5rem 0;
+    box-shadow:.25rem .25rem 0 -2px var(--surface),.25rem .25rem 0 0 var(--rule),
+      .5rem .5rem 0 -2px var(--surface),.5rem .5rem 0 0 var(--rule)}
+  .pile .exercise,.sheet-one .exercise{font-size:1.125rem}
+  .pile .practice-steps button{flex:1 1 0;padding-left:.5rem;padding-right:.5rem}
+  .guide .sheet-one a.button{min-height:3rem;padding:.5rem 1rem;font-size:1rem}
+}
+
+/* ---- 4. The lists of past questions: one line for each day ---- */
+
+.diary{list-style:none;margin:0;padding:0}
+
+.guide .diary li{position:relative;display:grid;grid-template-columns:9.5rem minmax(0,1fr);
+  column-gap:1.25rem;align-items:baseline;padding:.8rem .75rem;margin:0 -.75rem;
+  border-top:1px solid var(--hairline);max-width:none}
+
+.guide .diary li:last-child{border-bottom:1px solid var(--hairline)}
+
+.diary li:hover{background:var(--accent-wash)}
+
+.diary time{font:600 .875rem/1.3 var(--sans);color:var(--ink-2);white-space:nowrap}
+
+.diary .day{font:800 1.75rem/1 var(--display);color:var(--ink);margin-right:.2rem}
+
+.diary a{font:700 1.1875rem/1.3 var(--display);text-decoration:none}
+
+.diary a::after{content:"";position:absolute;inset:0}
+
+.diary li:hover a,.diary a:focus-visible{text-decoration:underline;text-decoration-thickness:2px;
+  text-underline-offset:.2em}
+
+.diary .qid{grid-column:2;margin-top:.125rem}
+
+@media (max-width:40rem){
+  .guide .diary li{grid-template-columns:minmax(0,1fr);row-gap:.25rem}
+  .diary .qid{grid-column:1}
+}
+
+/* ---- 5. Pages of text: Method, About, How to use it, Cite, Data ---- */
+
+.guide .band .built{font-size:.9375rem;color:var(--ink-2);max-width:40rem;margin:1rem 0 0}
+
+.rules{margin:0;padding:0;list-style:none}
+
+.guide .rules>li{padding:.75rem 0;border-top:1px solid var(--hairline);max-width:40rem}
+
+.guide .rules>li:first-child{border-top:0;padding-top:0}
+
+.guide .part-body h3.rule-group{font:800 1.1875rem/1.3 var(--display);margin:2.25rem 0 .375rem;
+  padding:.625rem 0 0;border-top:1px solid var(--rule);max-width:40rem}
+
+.guide .part-body>h3.rule-group:first-child{margin-top:0;border-top:0;padding-top:0}
+
+.guide .rule-group+.rules>li:first-child{padding-top:.25rem}
+
+/* What changed: the day is written once */
+.log{list-style:none;margin:0;padding:0}
+
+.guide .log li{display:grid;grid-template-columns:9.5rem minmax(0,40rem);column-gap:1.25rem;
+  padding:.75rem 0;border-top:1px solid var(--hairline);max-width:none}
+
+.guide .log li.same-day{border-top-style:dashed}
+
+.log time{font:600 .875rem/1.75 var(--sans);color:var(--ink-2);white-space:nowrap}
+
+.log li.same-day time{position:absolute;width:1px;height:1px;overflow:hidden;
+  clip-path:inset(50%);white-space:nowrap}
+
+.log li>span{grid-column:2}
+
+@media (max-width:40rem){
+  .guide .log li{grid-template-columns:minmax(0,1fr)}
+  .log li>span{grid-column:1}
+}
+
+.guide .versions{width:100%}
+
+/* What comes next */
+.next-steps{list-style:none;margin:0 0 1rem;padding:0}
+
+.guide .next-steps li{padding:.7rem 0;border-top:1px solid var(--hairline)}
+
+.guide .next-steps li:last-child{border-bottom:1px solid var(--hairline)}
+
+/* How to use it: one frame for the student, one for the teacher */
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.25rem;align-items:start;
+  margin:2.5rem 0 3rem}
+
+.reader{border:2px solid var(--rule);border-radius:1rem;padding:1.5rem 1.75rem .75rem;min-width:0}
+
+.guide .reader h2{font:800 1.625rem/1.2 var(--display);margin:0 0 .5rem}
+
+.advice{list-style:none;margin:0;padding:0}
+
+.guide .advice li{max-width:none;padding:.75rem 0;border-top:1px solid var(--hairline)}
+
+.guide .advice li:first-child{border-top:0}
+
+@media (max-width:62rem){.two{grid-template-columns:minmax(0,1fr)}}
+
+@media (max-width:40rem){.reader{padding:1.125rem 1.125rem .5rem}}
+
+.steps{list-style:none;counter-reset:step;margin:0;padding:0}
+
+.guide .steps>li{counter-increment:step;position:relative;padding:.2rem 0 1.5rem 3.5rem;
+  max-width:43.5rem;min-height:3.25rem}
+
+.steps>li::before{content:counter(step);position:absolute;left:0;top:0;width:2.375rem;
+  height:2.375rem;display:flex;align-items:center;justify-content:center;border-radius:50%;
+  background:var(--accent);color:var(--accent-ink);border:2px solid var(--rule);
+  font:800 1.1875rem/1 var(--display)}
+
+.guide .part-body pre.prompt-words{margin-top:0}
+
+.guide .steps pre.prompt-words{margin-top:.625rem}
+
+/* Cite: the words to copy stand in a frame */
+.guide .quote{border:2px solid var(--rule);border-radius:.875rem;padding:1rem 1.25rem;
+  margin:0 0 .75rem;max-width:40rem;font-size:1.0625rem}
+
+.guide .quote+button,.guide .bibtex pre+button{margin:0 0 .75rem}
+
+.guide .part-body .bibtex{max-width:40rem;margin-bottom:0}
+
+/* Data: the files as tiles in the band */
+.guide .band h2.files-title{font:800 1.25rem/1.2 var(--display);margin:1.75rem 0 .75rem}
+
+.files-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(14.5rem,100%),1fr));
+  gap:1rem;margin:0}
+
+@media (min-width:62.0625rem){
+  .files-grid{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.9fr)}
+}
+
+.files-grid>div{position:relative;display:flex;flex-direction:column;gap:.375rem;
+  padding:1.125rem 1.25rem;border:2px solid var(--rule);border-radius:1rem;
+  background:var(--surface)}
+
+.files-grid>div:hover{background:var(--accent-wash)}
+
+.guide .files-grid dt{font:800 1.25rem/1.2 var(--display);padding:0;border:0}
+
+.files-grid dt a{text-decoration:none}
+
+.files-grid dt a::after{content:"";position:absolute;inset:0;border-radius:.875rem}
+
+.files-grid div:hover dt a,.files-grid dt a:focus-visible{text-decoration:underline;
+  text-decoration-thickness:2px;text-underline-offset:.2em}
+
+.guide .files-grid dd{margin:0;padding:0;border:0;font:.9375rem/1.45 var(--sans);
+  color:var(--ink-2);max-width:none}
+
+.guide .runs-name{font:700 1rem/1.4 var(--sans);margin:2.25rem 0 0;max-width:none}
+
+.guide .runs{width:100%;table-layout:fixed}
+
+.guide .runs th,.guide .runs td{white-space:normal;overflow-wrap:anywhere;padding:.5rem .5rem}
+
+.guide .runs th:first-child,.guide .runs td:first-child{padding-left:0}
+
+.guide .runs tbody th{min-width:0}
+
+.guide .runs td.num{white-space:nowrap}
+
+.guide .runs td.file{min-width:0;font-size:.8125rem}
+
+.runs .c-model{width:17%}
+
+.runs .c-run{width:11%}
+
+.runs .c-settings{width:18%}
+
+.runs .c-num{width:7.75%}
+
+.runs .c-log{width:23%}
+
+.runs.no-settings .c-model{width:20%}
+
+.runs.no-settings .c-run{width:15%}
+
+.runs.no-settings .c-num{width:9%}
+
+.runs.no-settings .c-log{width:29%}
+
+.part-wide>details{margin-top:1.5rem}
+
+@media (max-width:62rem) and (min-width:48.0625rem){
+  .guide .runs{table-layout:auto;min-width:60rem}
+}
+
+@media (max-width:48rem){
+  .guide .runs{table-layout:auto}
+  .runs .c-model,.runs .c-run,.runs .c-settings,.runs .c-num,.runs .c-log{width:auto}
+  .guide .runs td.num{white-space:normal}
+}
+
+/* Tables on a phone.  Last in the file, so that no rule of a single table undoes it:
+   the table of counts keeps its first column in view, the tables of runs and of versions
+   become a list with the heading of the column before each value. */
+@media (max-width:48rem){
+  .guide .tally tbody th,.guide .tally thead th:first-child{position:sticky;left:0;z-index:1;
+    background:var(--surface);min-width:8.75rem;max-width:8.75rem;
+    box-shadow:1px 0 0 var(--hairline)}
+  .guide .tally th,.guide .tally td{padding:.45rem .5rem}
+  .scroll.stacks{overflow:visible}
+  .guide .runs thead,.guide .versions thead{position:absolute;width:1px;
+    height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .guide .runs,.guide .runs tbody,.guide .runs tr,.guide .runs th,.guide .runs td,
+  .guide .versions,.guide .versions tbody,.guide .versions tr,.guide .versions th,
+  .guide .versions td{display:block}
+  .guide .runs tr,.guide .versions tr{padding:.75rem 0;border-bottom:1px solid var(--hairline)}
+  .guide .runs tbody tr:hover,.guide .versions tbody tr:hover{background:none}
+  .guide .runs tbody th,.guide .versions tbody th{border:0;padding:0 0 .3rem;min-width:0;
+    font-weight:600}
+  .guide .runs td,.guide .versions td{display:block;position:relative;border:0;
+    padding:.15rem 0 .15rem 6.75rem;min-width:0;max-width:none;width:auto;text-align:left;
+    white-space:normal;overflow-wrap:anywhere}
+  .guide .runs td::before,.guide .versions td::before{content:attr(data-label);
+    position:absolute;left:0;top:.2rem;width:6.25rem;font-size:.8125rem;line-height:1.5;
+    color:var(--ink-2)}
+  .guide .versions td{padding:.3rem 0 .15rem}
+  .guide .versions td::before{position:static;display:block;width:auto}
+  .guide .runs td.num{display:inline-block;width:49%;vertical-align:top;padding:.25rem 0;
+    white-space:nowrap;overflow-wrap:normal}
+  .guide .runs td.num::before{position:static;display:block;width:auto;line-height:1.3}
+}
+"""  # ruff: ignore[line-too-long]

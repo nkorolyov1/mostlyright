@@ -371,7 +371,7 @@ def test_the_page_of_a_subject_ranks_the_finished_runs_and_gives_its_warnings(
     integral = pages["subjects/integral_calc/index.html"]
     assert (
         '<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="../../">Results</a></li>'
-        "</ol></nav><h1>Integral calculus</h1>"
+        '</ol></nav><div class="subject-title"><h1>Integral calculus</h1><svg class="art hero-art" '
     ) in integral
     assert (
         "Its questions cover indefinite integrals, the area between two curves, definite "
@@ -384,14 +384,27 @@ def test_the_page_of_a_subject_ranks_the_finished_runs_and_gives_its_warnings(
     assert card.index("simulated-steady") < card.index("simulated-weak-integrals")
     assert card.count('class="mark mark-warn"') == 1
     assert card.index('class="mark mark-warn"') > card.index("simulated-weak-integrals")
-    assert "<h2>Warnings</h2>" in integral and '<div id="tip" role="tooltip">' in integral
+    # The warnings are the first part of the page, and the bar leads to them.
+    assert (
+        '<li><a href="#warnings">Warnings</a></li><li><a href="#counts">Counts and intervals</a>'
+    ) in integral
+    assert (
+        '<section class="part" id="warnings"><div class="part-head"><h2>Warnings</h2></div>'
+        '<div class="part-body"><p>A warning states a measured fact: '
+    ) in integral
+    assert '<div id="tip" role="tooltip">' in integral
     # Without the questions of the day, the page has no list of them.
     assert "Past questions of the day" not in integral
     others = integral[integral.index("<h2>Other subjects</h2>") :]
     assert '<a href="../../subjects/algebra/">' in others
     assert "subjects/integral_calc/" not in others
-    assert "<h2>Warnings</h2>" not in pages["subjects/algebra/index.html"]
+    without = pages["subjects/algebra/index.html"]
+    assert "<h2>Warnings</h2>" not in without and "#warnings" not in without
+    # The words on the figures stand under their heading in the margin, the plot beside
+    # them and the table below, over the whole width.
     assert "<h2>Counts and intervals</h2><p>The plot shows" in integral
+    assert '</div><div class="part-body"><figure>' in integral
+    assert '</div><div class="part-wide"><div class="scroll"><table class="tally">' in integral
     untouched = pages["subjects/sequences_series/index.html"]
     assert "No model has answered a question of this subject yet." in untouched
     assert untouched.count('<span class="cell-state">Not asked yet</span>') == 2
