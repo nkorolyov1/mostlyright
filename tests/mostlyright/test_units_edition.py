@@ -771,9 +771,9 @@ def test_the_method_describes_the_check_of_an_answer_with_a_unit() -> None:
         f"kept with {spelled[REFERENCE_DIGITS]} significant digits; a page shows it with "
         f"{spelled[QUANTITY_FIGURES]}",
         f"a table of {len(table['units'])} units",
-        f"at most {100 * QUANTITY_TOLERANCE:g}% of the reference",
+        f"at most {float(100 * QUANTITY_TOLERANCE):g}% of the reference",
         f"fewer than {spelled[QUANTITY_FIGURES]} significant figures",
-        f"a level, {CELSIUS_OFFSET:g} above the same number of kelvins",
+        f"a level, {float(CELSIUS_OFFSET):g} above the same number of kelvins",
         "the prefixes from pico to giga",
     ):
         assert words in section, words
