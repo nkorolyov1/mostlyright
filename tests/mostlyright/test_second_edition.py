@@ -27,7 +27,7 @@ from mostlyright.edition import (
     write_edition,
 )
 from mostlyright.page import event_words, render_feed, render_page
-from mostlyright.questions import HARDER_GENERATOR_VERSION, SUBJECTS
+from mostlyright.questions import HARDER_GENERATOR_VERSION, subjects_of
 from mostlyright.registry import RegistryError, parse_registry
 from mostlyright.report import (
     EDITIONS,
@@ -180,7 +180,8 @@ def test_the_editions_are_never_added_up(logs: Path, files: dict[str, Path]) -> 
     # The first table is the same with and without the other editions.
     assert replace(both, second=None, skipped=[]) == replace(alone, skipped=[])
     assert replace(every, second=None, harder=None, skipped=[]) == replace(alone, skipped=[])
-    assert [name for name, _ in editions(every)] == ["harder", "second"] == list(EDITIONS)
+    assert [name for name, _ in editions(every)] == ["harder", "second"]
+    assert [name for name in EDITIONS if name != "units"] == ["harder", "second"]
     second = every.second
     assert second is not None and second == both.second
     stored = load_edition(str(files["second"]))
@@ -299,7 +300,7 @@ def test_the_page_has_a_table_of_the_second_edition(logs: Path, files: dict[str,
     assert "A second edition with new numbers shows whether the results depend on" in section
     assert f"All {2 * IN_DEMO} answers of 2 models are in." in section
     # A subject has too few questions for a share; all of them together have enough.
-    assert section.count('<td class="counted') == 2 * len(SUBJECTS)
+    assert section.count('<td class="counted') == 2 * len(subjects_of())
     assert "With only 20 questions in a subject, the table gives counts" in section
     # The tile, the line under the headline and the details lead to it or name it.
     assert 'There is also a <a href="#second">table of the second edition</a>.' in page
@@ -336,7 +337,7 @@ def test_the_page_names_every_table_beside_the_first(logs: Path, files: dict[str
     ) in _text(page)
     ids = _Page(page).ids
     assert [name for name, count in Counter(ids).items() if count > 1] == []
-    assert {f"second-{key}" for key in SUBJECTS} <= set(ids)
+    assert {f"second-{key}" for key in subjects_of()} <= set(ids)
 
 
 def test_a_page_without_a_second_edition_does_not_mention_one(
@@ -380,7 +381,7 @@ def test_every_page_of_the_site_leads_to_the_table_of_the_second_edition(
     same = repeated(load_edition("demo"), stored)
     assert repeats_sentence(same) in _section(text(""))
     assert json.loads((out / "report.json").read_text())["second"]["repeats"] == same
-    for subject in SUBJECTS:
+    for subject in subjects_of():
         assert f'<a href="subjects/{subject}/#second">' in _section(text(""))
         assert (
             'tables of <a href="#harder">harder questions</a> and of <a href="#second">the '
@@ -465,6 +466,7 @@ def _names(minimum: int = 100) -> SimpleNamespace:
         labels={"google/a": {"name": "Model A"}},
         efforts={"google/a": [""]},
         harder=None,
+        units=None,
         second=SimpleNamespace(subjects=subjects),
         rules={"minimum_questions": minimum},
     )

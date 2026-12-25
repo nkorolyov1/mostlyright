@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import re
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from html import escape, unescape
 from importlib import resources
@@ -27,6 +27,7 @@ from .daily import (
     MEMORY,
     SUBJECT_TEMPLATES,
     TOPICS,
+    UNIT_SUBJECT_TEMPLATES,
     Daily,
     DailyQuestion,
 )
@@ -49,6 +50,7 @@ from .page import (
     document,
     few_note,
     framed,
+    further_subjects,
     latest_answers,
     long_date,
     mail_link,
@@ -71,6 +73,7 @@ from .page import (
     subject_list,
     subject_warnings,
     topic,
+    units_check,
     upper_first,
     version_day,
     with_plan,
@@ -418,6 +421,10 @@ US_COURSES = {
     "multivariable_calculus": "In US colleges these topics usually belong to Calculus III, "
     "also called Multivariable Calculus.",
     "sequences_series": "In US colleges these topics usually belong to Calculus II.",
+    "physics": "In US colleges these topics usually belong to General Physics I and "
+    "General Physics II, also called College Physics or University Physics.",
+    "chemistry": "In US colleges these topics usually belong to General Chemistry I and "
+    "General Chemistry II.",
 }
 
 
@@ -516,8 +523,33 @@ def _past_questions(report: Report, daily: Daily | None, key: str, root: str) ->
     return f"<h2>Past questions of the day</h2>{past}"
 
 
-def _subject_page(report: Report, daily: Daily | None, key: str, name: str) -> str:
-    """Return the page of one subject: how each model did in it, and its past questions."""
+def _with_units() -> str:
+    """Return what an answer to a question of physics or chemistry is, and when it is right."""
+    return f"<p>The answer to each question is a number with its unit. {units_check()}</p>"
+
+
+def _further_list(report: Report, guide: Report | None, link: Callable[[str], str]) -> str:
+    """Return the subjects of the other set of the two, as a second list of subjects.
+
+    On a page of physics or chemistry these are the subjects of the guide; on a page of the
+    guide, the subjects that only the physics and chemistry set has.
+    """
+    if guide is not None:
+        return subject_list(guide, link)
+    further = [subject for _, subject in further_subjects(report)]
+    if report.units is None or not further:
+        return ""
+    return subject_list(replace(report.units, subjects=further), link)
+
+
+def _subject_page(
+    report: Report, daily: Daily | None, key: str, name: str, *, guide: Report | None = None
+) -> str:
+    """Return the page of one subject: how each model did in it, and its past questions.
+
+    For a subject of the physics and chemistry set, `report` is the report on that set and
+    `guide` the report of the guide, whose subjects the page lists as the other ones.
+    """
     root = "../" * str(subject_address(key)).count("/")
     questions = next(int(found["questions"]) for found in report.subjects if found["key"] == key)
     # A model with runs at several efforts counts once as a model; each of its runs
@@ -543,7 +575,7 @@ def _subject_page(report: Report, daily: Daily | None, key: str, name: str) -> s
             f"from {asked:,} of {models:,} models."
         )
     imported = made_from_question_file(report.condition.generator_version)
-    words = "" if imported else _topics(SUBJECT_TEMPLATES, key)
+    words = "" if imported else _topics({**SUBJECT_TEMPLATES, **UNIT_SUBJECT_TEMPLATES}, key)
     courses = "" if imported else US_COURSES.get(key, "")
     topics = (
         f'<p class="topics">Its questions cover {escape(words)}.'
@@ -558,6 +590,7 @@ def _subject_page(report: Report, daily: Daily | None, key: str, name: str) -> s
         f'<p class="lead">How often each AI model answered the {questions:,} questions of this '
         "subject right, wrong or not at all. Every answer is checked by computation, not by "
         f"another AI model.</p>{topics}"
+        f"{_with_units() if guide is not None else ''}"
         f'<p class="so-far">{escape(so_far)}{more}</p>'
         f'<p class="meta">Edition {escape(report.condition.edition)}{source}. '
         f"{latest_answers(report, daily)} "
@@ -581,6 +614,7 @@ def _subject_page(report: Report, daily: Daily | None, key: str, name: str) -> s
         f"{f'<h2>Counts and intervals</h2>{counts}' if counts else ''}{harder}"
         f"{_past_questions(report, daily, key, root)}"
         f"<h2>Other subjects</h2>{subject_list(report, other, leave_out=key)}"
+        f"{_further_list(report, guide, other)}"
     )
     return _page(
         f"{name}, how each AI model did",
@@ -818,7 +852,7 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
     )
     subjects = [
         f'<a href="../{escape(folder, quote=True)}">{escape(subject["name"])}</a>'
-        for subject in report.subjects
+        for subject in [*report.subjects, *(found for _, found in further_subjects(report))]
         if (folder := practice_address(subject["key"])) is not None
         and practice_count(daily, subject["key"])
     ]
@@ -1059,6 +1093,7 @@ def _method_page(
         question_file=made_from_question_file(report.condition.generator_version),
         harder=report.harder,
         second=report.second,
+        units=report.units,
         suggestion=report.suggestion,
         pictures=report.pictures,
         graphs=report.graphs,
@@ -1101,7 +1136,10 @@ def _harder_edition(report: Report) -> str:
     for part, other in editions(report):
         condition = other.condition
         total = sum(int(subject["questions"]) for subject in other.subjects)
-        what = "The second edition is" if part == "second" else "The harder questions are"
+        what = {
+            "second": "The second edition is",
+            "units": "The physics and chemistry questions are",
+        }.get(part, "The harder questions are")
         found += (
             f"<p>{what} edition {escape(condition.edition)}: {total:,} questions in "
             f"{len(other.subjects)} subjects, with the SHA-256 digest "
@@ -1114,7 +1152,10 @@ def _dataset(report: Report, daily: Daily | None, *, site: Site, author: str | N
     """Return facts about the published data for search engines; empty without an address."""
     if not site.address:
         return ""
-    subjects = names_list([str(subject["name"]).lower() for subject in report.subjects])
+    further = [subject for _, subject in further_subjects(report)]
+    subjects = names_list([
+        str(subject["name"]).lower() for subject in [*report.subjects, *further]
+    ])
     condition = report.condition
     facts: dict[str, Any] = {
         "@context": "https://schema.org",
@@ -1139,6 +1180,7 @@ def _dataset(report: Report, daily: Daily | None, *, site: Site, author: str | N
             "evaluation",
             "course questions",
             "mathematics",
+            *(str(subject["name"]).lower() for subject in further),
             "wrong answers",
         ],
         "distribution": [
@@ -1451,6 +1493,17 @@ def render_site(
         if daily is not None and practice is not None and practice_count(daily, subject["key"]):
             pages[f"{practice}index.html"] = _practice_page(
                 report, daily, subject["key"], subject["name"], report_link=site.report_link
+            )
+    for other, subject in further_subjects(report):
+        folder = subject_address(subject["key"])
+        if folder is not None:
+            pages[f"{folder}index.html"] = _subject_page(
+                other, daily, subject["key"], subject["name"], guide=report
+            )
+        practice = practice_address(subject["key"])
+        if daily is not None and practice is not None and practice_count(daily, subject["key"]):
+            pages[f"{practice}index.html"] = _practice_page(
+                other, daily, subject["key"], subject["name"], report_link=site.report_link
             )
     if daily is not None and daily.pictures:
         pages[f"{PICTURES_ADDRESS}index.html"] = _pictures_page(

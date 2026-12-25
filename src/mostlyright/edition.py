@@ -18,7 +18,14 @@ from typing import Any
 
 import sympy
 
-from .questions import GENERATOR_VERSION, SUBJECTS, TEMPLATE_SETS, Question, make_question
+from .questions import (
+    GENERATOR_VERSION,
+    SUBJECTS,
+    TEMPLATE_SETS,
+    UNITS_GENERATOR_VERSION,
+    Question,
+    make_question,
+)
 
 EDITION_FORMAT = 1
 DEFAULT_PER_TEMPLATE = 50
@@ -216,15 +223,31 @@ def repeated(first: Edition, second: Edition) -> int:
     )
 
 
+def load_units_edition(name_or_path: str) -> Edition:
+    """Load an edition for the table of physics and chemistry.
+
+    Its questions are of the types whose answer is a number with a unit.  An edition of
+    another set is refused: the page says what these questions are and how an answer to
+    them is checked, and that would be untrue of it.
+    """
+    edition = load_edition(name_or_path)
+    if edition.generator_version != UNITS_GENERATOR_VERSION:
+        raise ValueError(
+            f"edition '{edition.name}' holds no questions whose answer has a unit. "
+            "Build one that does with: mostlyright build-edition NAME --units --out FILE.jsonl"
+        )
+    return edition
+
+
 def load_harder_edition(name_or_path: str) -> Edition:
     """Load an edition for the table of harder questions.
 
     It is one of the harder question types or comes from a question file.  An edition of
-    the first set is refused: the page says how the harder questions were made, and that
-    would be untrue of it.
+    the first set or of the set with units is refused: the page says how the harder
+    questions were made, and that would be untrue of it.
     """
     edition = load_edition(name_or_path)
-    if edition.generator_version == GENERATOR_VERSION:
+    if edition.generator_version in (GENERATOR_VERSION, UNITS_GENERATOR_VERSION):
         raise ValueError(
             f"edition '{edition.name}' holds no harder questions. "
             "Build one that does with: mostlyright build-edition NAME --harder --out FILE.jsonl"

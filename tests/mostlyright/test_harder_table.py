@@ -27,7 +27,7 @@ from mostlyright.edition import (
 )
 from mostlyright.page import event_words, render_feed, render_page
 from mostlyright.question_file import parse_question_file
-from mostlyright.questions import HARDER_GENERATOR_VERSION, SUBJECTS
+from mostlyright.questions import HARDER_GENERATOR_VERSION, subjects_of
 from mostlyright.registry import RegistryError, parse_registry
 from mostlyright.report import (
     Answer,
@@ -333,7 +333,7 @@ def test_a_small_set_shows_counts_and_a_large_one_shares(
     assert f"{IN_SMALL} other questions in the same subjects, of the size of an exam" in small
     assert "With only 5 questions in a subject, the table gives counts" in small
     assert f"All {2 * IN_SMALL} answers of 2 models are in." in small
-    assert small.count('<td class="counted') == 2 * (len(SUBJECTS) + 1)
+    assert small.count('<td class="counted') == 2 * (len(subjects_of()) + 1)
     assert re.search(r'<span class="score">\d+ of 30<span class="vh"> right</span>', small)
     # Not one percentage, and no mark.
     assert "%" not in small and "mark-" not in small and "<h3>Warnings</h3>" not in small
@@ -395,7 +395,7 @@ def test_every_page_of_the_site_leads_to_the_second_table(
     def text(folder: str) -> str:
         return (out / folder / "index.html").read_text(encoding="utf-8")
 
-    for subject in SUBJECTS:
+    for subject in subjects_of(HARDER_GENERATOR_VERSION):
         assert f'<a href="subjects/{subject}/#harder">' in _section(text(""))
         assert "table of harder questions</a> in this subject." in text(f"subjects/{subject}")
     algebra = _section(text("subjects/algebra"))
@@ -511,6 +511,7 @@ def _names(minimum: int = 100) -> SimpleNamespace:
         labels={"google/a": {"name": "Model A"}},
         efforts={"google/a": [""]},
         harder=SimpleNamespace(subjects=subjects),
+        units=None,
         second=None,
         rules={"minimum_questions": minimum},
     )

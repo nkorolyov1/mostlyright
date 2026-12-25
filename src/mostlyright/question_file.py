@@ -71,11 +71,14 @@ from .answers.expr import (
 from .answers.parse import ParseError, normalize, parse_expression, split_items
 from .edition import QUESTION_FILE_GENERATOR, Edition, digest, packaged_editions
 from .naming import NAME
-from .questions import SUBJECTS, Question
+from .questions import Question, subjects_of
 from .questions.base import latex
 
 #: The template name of every question that comes from a question file.
 TEMPLATE = "question_file"
+#: The kinds of answer that a question file can hold: the exact ones.  A number with its
+#: unit is an answer of the questions of physics and chemistry alone.
+FILE_KINDS = tuple(kind for kind in KINDS if kind != "quantity")
 
 MAX_QUESTIONS = 10_000
 MAX_PROMPT = 5_000
@@ -185,8 +188,8 @@ def _file_problems(raw: Mapping[str, Any]) -> list[str]:
     elif name in packaged_editions():
         problems.append(f"the name {name} belongs to an edition of {NAME}; choose another")
     subject = raw.get("subject")
-    if subject is not None and subject not in SUBJECTS:
-        problems.append(f"unknown subject {subject!r}; choose from {', '.join(SUBJECTS)}")
+    if subject is not None and subject not in subjects_of():
+        problems.append(f"unknown subject {subject!r}; choose from {', '.join(subjects_of())}")
     entries = raw.get("question")
     if not isinstance(entries, list) or not entries:
         problems.append("the file has no questions: write each as a [[question]] table")
@@ -211,12 +214,12 @@ def _question(entry: Any, position: int, edition: str, default_subject: str | No
     subject = entry.get("subject", default_subject)
     if subject is None:
         raise _Problem("give its subject, or one subject for the whole file")
-    if subject not in SUBJECTS:
-        raise _Problem(f"unknown subject {subject!r}; choose from {', '.join(SUBJECTS)}")
+    if subject not in subjects_of():
+        raise _Problem(f"unknown subject {subject!r}; choose from {', '.join(subjects_of())}")
     prompt = _prompt(entry.get("prompt"))
     kind = entry.get("kind")
-    if kind not in KINDS:
-        raise _Problem(f"kind must be one of {', '.join(KINDS)}")
+    if kind not in FILE_KINDS:
+        raise _Problem(f"kind must be one of {', '.join(FILE_KINDS)}")
     variables = _list(entry, "variables", _LETTER, "one letter other than e, such as x")
     if {"e", "E"} & set(variables):
         raise _Problem("e is the number e and cannot be a variable")

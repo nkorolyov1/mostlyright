@@ -38,6 +38,12 @@ edition = "pilot"
 # it is asked these; the page gives them a table of their own.
 # harder_edition = "harder-2026-12"
 
+# The physics and chemistry questions (README): the file of an edition of them:
+# questions of first-year physics and chemistry whose answer is a number with
+# its unit.  A model is asked them after the tests below and before a second
+# edition; the page gives them a table of their own.
+# units_edition = "/etc/mostlyright/units-2027.jsonl"
+
 # The second edition (README): the name of a packaged second edition of the
 # edition above, or the file of one: the same types of question, drawn again
 # with new numbers.  A model is asked it last, after everything else in this

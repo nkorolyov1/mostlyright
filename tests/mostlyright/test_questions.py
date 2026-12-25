@@ -6,11 +6,14 @@ import pytest
 
 from mostlyright.answers.check import Outcome, check_answer
 from mostlyright.questions import (
+    HARDER_GENERATOR_VERSION,
     LEVELS,
     SUBJECTS,
     TEMPLATES,
+    UNITS_GENERATOR_VERSION,
     Question,
     make_question,
+    subjects_of,
     wrong_answers,
 )
 
@@ -22,9 +25,18 @@ def _questions(subject: str, name: str, count: int) -> list[Question]:
 
 
 def test_every_subject_has_four_templates() -> None:
-    assert len(SUBJECTS) == 6
-    for subject in SUBJECTS:
+    assert len(subjects_of()) == 6
+    for subject in subjects_of():
         assert sum(1 for key in TEMPLATES if key[0] == subject) == 4
+
+
+def test_the_subjects_of_mathematics_come_first_and_those_with_units_after_them() -> None:
+    assert list(SUBJECTS) == [*subjects_of(), "physics", "chemistry"]
+    assert subjects_of(HARDER_GENERATOR_VERSION) == subjects_of()
+    assert subjects_of(UNITS_GENERATOR_VERSION) == ["physics", "chemistry"]
+    assert (SUBJECTS["physics"], SUBJECTS["chemistry"]) == ("Physics", "Chemistry")
+    with pytest.raises(ValueError, match="unknown generator version"):
+        subjects_of("no-such-set")
 
 
 def _check_questions(questions: list[Question]) -> None:

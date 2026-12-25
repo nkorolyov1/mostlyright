@@ -31,7 +31,7 @@ eval(mostlyright(edition="demo"), model="<provider>/<model>")
 | Option | Default | Meaning |
 |---|---|---|
 | `-T edition=NAME` | `pilot` | a packaged edition (`pilot`: 1,200 questions; `demo`: 120; `second-2026-12`: the types of `pilot` drawn again, 1,200 questions; `harder-2026-12`: 600 harder questions) or the path of an edition file |
-| `-T subjects=a,b` | all six | subject keys to keep: `precalculus_review`, `algebra`, `differential_calc`, `integral_calc`, `multivariable_calculus`, `sequences_series` |
+| `-T subjects=a,b` | all of the edition | subject keys to keep: `precalculus_review`, `algebra`, `differential_calc`, `integral_calc`, `multivariable_calculus`, `sequences_series`; in an edition of the physics and chemistry set, `physics` and `chemistry` |
 | `-T decline_option=false` | `true` | do not tell the model that it may answer `ANSWER: UNKNOWN` |
 
 ## Three further tasks

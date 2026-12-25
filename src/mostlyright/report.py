@@ -33,6 +33,7 @@ from typing import Any, TypeVar
 
 from inspect_ai.log import list_eval_logs, read_eval_log, read_eval_log_sample_summaries
 
+from .answers.quantity import QUANTITY_TOLERANCE
 from .graphs import GRAPH_VERSION
 from .graphs import KINDS as GRAPH_KINDS
 from .graphs import TEMPLATES as GRAPH_TEMPLATES
@@ -397,6 +398,8 @@ class Report:
     #: The harder questions, when their edition is named and the folder holds logs of it:
     #: a report on that edition alone, which has none of the parts above.
     harder: Report | None = None
+    #: The questions of physics and chemistry, where an answer has a unit, in the same way.
+    units: Report | None = None
     #: The second edition of the questions of the guide, in the same way.
     second: Report | None = None
     #: In the report on a second edition: how many of its questions the edition of the
@@ -1327,7 +1330,7 @@ def _edition_report(
 
 #: The editions that a report can hold beside the edition of the guide, by the name of
 #: their part of the report, in the order in which a page shows them.
-EDITIONS = ("harder", "second")
+EDITIONS = ("harder", "units", "second")
 
 
 def editions(report: Report) -> list[tuple[str, Report]]:
@@ -1373,6 +1376,7 @@ def collect(
     parts: tuple[list[Part], list[dict[str, str]]] | None = None,
     harder: str | None = None,
     second: str | None = None,
+    units: str | None = None,
 ) -> Report:
     """Read the logs in a folder and build the report.
 
@@ -1380,13 +1384,14 @@ def collect(
     `Report.labels`); only those of models in the report are kept.  Logs of
     the further tests add their results (see `Report.suggestion`,
     `Report.pictures` and `Report.graphs`), and so do those of the harder
-    questions and of the second edition when their editions are named, each by
-    its name or its digest (see `Report.harder` and `Report.second`).
+    questions, of physics and chemistry and of the second edition when their
+    editions are named, each by its name or its digest (see `Report.harder`,
+    `Report.units` and `Report.second`).
     The logs of the guide may be given as `read_parts` returned them, so that
     they are read once.
     """
     parts, unread = parts if parts is not None else read_parts(log_dir)
-    named = {"harder": harder, "second": second}
+    named = {"harder": harder, "units": units, "second": second}
     apart: dict[str, list[Part]] = {name: [] for name in EDITIONS}
     of_the_guide = []
     for part in parts:
@@ -1920,7 +1925,14 @@ def _markdown_edition(name: str, report: Report) -> list[str]:
     """Return the section of another edition, from the report on it."""
     names = {subject["key"]: subject["name"] for subject in report.subjects}
     total = sum(int(subject["questions"]) for subject in report.subjects)
-    if name == "second":
+    if name == "units":
+        title, mark = "Physics and chemistry", "questions with units"
+        what = (
+            f"{total:,} questions of first-year physics and chemistry. The answer to each is a "
+            "number with its unit: it is right when the unit is of the right kind and the "
+            f"value is within {percent(float(QUANTITY_TOLERANCE), 0)} of the reference."
+        )
+    elif name == "second":
         title, mark = "Second edition", "second edition"
         again = repeats_sentence(report.repeats)
         what = (

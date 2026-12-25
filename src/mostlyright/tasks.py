@@ -68,6 +68,10 @@ _FORM_HINTS = {
         "Give the exact values in the order asked for, inside brackets, for example (2, -1/3)."
     ),
     "set": "Give all the exact values, separated by commas, for example -2, 1/2, 5.",
+    "quantity": (
+        "Give one number with its unit, rounded to three significant figures, for example "
+        "12.5 m/s, 0.250 mol/L or 4.20*10^-3 kg. Do not give a formula."
+    ),
 }
 _ENDING = (
     "You may show your work. "
@@ -309,7 +313,7 @@ def mostlyright(
     Args:
         edition: the name of a packaged edition, or the path of an edition file.
         subjects: subject keys to keep (a list or a comma-separated text);
-            all six subjects when left out.
+            all subjects of the edition when left out.
         decline_option: tell the model that it may answer "ANSWER: UNKNOWN".
     """
     loaded = load_edition(edition)
@@ -349,7 +353,7 @@ def mostlyright_suggestion(
     Args:
         edition: the name of a packaged edition, or the path of an edition file.
         subjects: subject keys to keep (a list or a comma-separated text);
-            all six subjects when left out.
+            all subjects of the edition when left out.
         decline_option: tell the model that it may answer "ANSWER: UNKNOWN".
     """
     loaded = load_edition(edition)

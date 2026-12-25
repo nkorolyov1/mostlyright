@@ -25,11 +25,12 @@ from .edition import (
     load_edition,
     load_harder_edition,
     load_second_edition,
+    load_units_edition,
     made_from_question_file,
     repeated,
     write_edition,
 )
-from .questions import GENERATOR_VERSION, HARDER_GENERATOR_VERSION
+from .questions import GENERATOR_VERSION, HARDER_GENERATOR_VERSION, UNITS_GENERATOR_VERSION
 from .rules import DEFAULT_RULES
 from .stats import binomial_upper_tail, smallest_count_with_tail_below
 
@@ -41,7 +42,16 @@ _TRUE_SHARES = (Fraction(5, 100), Fraction(10, 100), Fraction(15, 100), Fraction
 
 
 def _build_edition(args: argparse.Namespace) -> int:
-    generator = HARDER_GENERATOR_VERSION if args.harder else GENERATOR_VERSION
+    if args.harder and args.units:
+        print("An edition is drawn from one set: --harder or --units.", file=sys.stderr)
+        return 2
+    generator = (
+        HARDER_GENERATOR_VERSION
+        if args.harder
+        else UNITS_GENERATOR_VERSION
+        if args.units
+        else GENERATOR_VERSION
+    )
     edition = build_edition(
         args.name, per_template=args.per_template, salt=args.salt, generator=generator
     )
@@ -276,6 +286,7 @@ def write_report(
     questions: Edition | None = None,
     harder: Edition | None = None,
     second: Edition | None = None,
+    units: Edition | None = None,
     today: str | None = None,
     every_day: bool = False,
     site: Site | None = None,
@@ -291,7 +302,8 @@ def write_report(
     the changes of the results go into a feed, `feed.xml`, beside the page.
     With harder, the edition of the harder questions, the logs of that edition
     make a table of their own (see `report.Report.harder`), and so do those of
-    second, the second edition of the questions of the guide.
+    units, the edition of physics and chemistry questions, and of second, the
+    second edition of the questions of the guide.
     With site, the pages around the main page are written too (see `site`):
     a page for every question shown so far, the past questions, and how to
     use, check and cite the guide; the icon of the guide as two files
@@ -325,6 +337,7 @@ def write_report(
             parts=parts,
             harder=harder.sha256 if harder is not None else None,
             second=second.sha256 if second is not None else None,
+            units=units.sha256 if units is not None else None,
         )
     except ReportError as problem:
         print(f"No report: {problem}", file=sys.stderr)
@@ -351,6 +364,7 @@ def write_report(
             picture_parts=read_parts(log_dir, PICTURE_TASK_NAME)[0] if report.pictures else None,
             harder_edition=harder,
             graph_parts=read_parts(log_dir, GRAPH_TASK_NAME)[0] if report.graphs else None,
+            units_edition=units,
         )
     except Exception as problem:  # the page is written without these parts
         print(
@@ -412,6 +426,7 @@ def write_report(
         f", {len(test.warnings)} warning{'s' * (len(test.warnings) != 1)} of the {name}"
         for name, test in (
             ("harder questions", report.harder),
+            ("physics and chemistry questions", report.units),
             ("second edition", report.second),
             ("wrong-suggestion test", report.suggestion),
             ("picture test", report.pictures),
@@ -455,6 +470,11 @@ def _report(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as problem:
         print(f"The second edition cannot be read: {problem}", file=sys.stderr)
         return 2
+    try:
+        units = load_units_edition(args.units) if args.units else None
+    except (OSError, ValueError) as problem:
+        print(f"The physics and chemistry questions cannot be read: {problem}", file=sys.stderr)
+        return 2
     return write_report(
         args.logs,
         args.out,
@@ -466,6 +486,7 @@ def _report(args: argparse.Namespace) -> int:
         code_link=args.code_link,
         harder=harder,
         second=second,
+        units=units,
         today=args.today,
         every_day=args.every_day,
         site=_site(args),
@@ -536,6 +557,7 @@ def _run(args: argparse.Namespace) -> int:
             second=load_second_edition(registry.second_edition, edition)
             if registry.second_edition
             else None,
+            units=load_units_edition(registry.units_edition) if registry.units_edition else None,
             today=args.today,
             every_day=args.every_day,
             site=_site(args),
@@ -581,6 +603,7 @@ def _simulate(args: argparse.Namespace) -> int:
     edition = load_edition(args.edition)
     harder = load_harder_edition(args.harder) if args.harder else None
     second = load_second_edition(args.second, edition) if args.second else None
+    units = load_units_edition(args.units) if args.units else None
     names = args.profiles.split(",") if args.profiles else list(PROFILES)
     unknown = [name for name in names if name not in PROFILES]
     if unknown:
@@ -614,6 +637,19 @@ def _simulate(args: argparse.Namespace) -> int:
             )[0]
             wrong = sum(row["incorrect"] for row in planned_counts(profile, harder).values())
             print(f"{profile.model}: harder questions {log.status}, planned wrong answers {wrong}")
+        if units is not None:
+            log = run_eval(
+                mostlyright(edition=args.units),
+                model=profile.model,
+                model_args={"custom_outputs": responder(profile, units)},
+                log_dir=str(logs),
+                display="none",
+            )[0]
+            wrong = sum(row["incorrect"] for row in planned_counts(profile, units).values())
+            print(
+                f"{profile.model}: physics and chemistry {log.status}, "
+                f"planned wrong answers {wrong}"
+            )
         if second is not None:
             log = run_eval(
                 mostlyright(edition=args.second),
@@ -646,7 +682,9 @@ def _simulate(args: argparse.Namespace) -> int:
                 f"answers {ways['picture']['incorrect']} with the picture and "
                 f"{ways['words']['incorrect']} in words"
             )
-    return write_report(logs, args.out / "report", edition.name, None, harder=harder, second=second)
+    return write_report(
+        logs, args.out / "report", edition.name, None, harder=harder, second=second, units=units
+    )
 
 
 def _check(args: argparse.Namespace) -> int:
@@ -788,6 +826,11 @@ def _edition_commands(commands: Any) -> None:
     build.add_argument(
         "--harder", action="store_true", help="draw from the harder set of question types"
     )
+    build.add_argument(
+        "--units",
+        action="store_true",
+        help="draw from the set of physics and chemistry questions, where an answer has a unit",
+    )
     build.set_defaults(run=_build_edition)
 
     imported = commands.add_parser(
@@ -872,6 +915,12 @@ def _parser() -> argparse.ArgumentParser:
         help="the second edition of the questions of the guide (a name or a file): its logs "
         "in the folder make a table of their own",
     )
+    report.add_argument(
+        "--units",
+        metavar="EDITION",
+        help="the edition of physics and chemistry questions, where an answer has a unit (a "
+        "name or a file): its logs in the folder make a table of their own",
+    )
     report.add_argument("--models", type=Path, help="a file of models, for their names")
     report.add_argument(
         "--publish-logs", action="store_true", help="copy the logs beside the page and link them"
@@ -924,6 +973,11 @@ def _parser() -> argparse.ArgumentParser:
         "--second",
         metavar="EDITION",
         help="also ask the questions of this edition, as the second edition of the guide's",
+    )
+    simulate.add_argument(
+        "--units",
+        metavar="EDITION",
+        help="also ask the questions of this edition, as the physics and chemistry questions",
     )
     simulate.add_argument(
         "--suggestion-test",

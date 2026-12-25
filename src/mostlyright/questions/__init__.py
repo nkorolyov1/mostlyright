@@ -8,6 +8,7 @@ from . import (  # ruff: ignore[unused-import]
     multivariable,
     precalculus,
     series,
+    units,
 )
 from .base import (
     GENERATOR_VERSION,
@@ -17,8 +18,11 @@ from .base import (
     SUBJECTS,
     TEMPLATE_SETS,
     TEMPLATES,
+    UNIT_TEMPLATES,
+    UNITS_GENERATOR_VERSION,
     Question,
     make_question,
+    subjects_of,
     wrong_answers,
 )
 
@@ -30,7 +34,10 @@ __all__ = [
     "SUBJECTS",
     "TEMPLATES",
     "TEMPLATE_SETS",
+    "UNITS_GENERATOR_VERSION",
+    "UNIT_TEMPLATES",
     "Question",
     "make_question",
+    "subjects_of",
     "wrong_answers",
 ]

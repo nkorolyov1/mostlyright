@@ -22,6 +22,10 @@ The questions are computational exercises of first- and second-year
 university mathematics. Each has one exact answer: a number, an expression, a
 list of values, or an antiderivative. Section 8 lists what this leaves out.
 
+A further set of questions, of first-year physics and chemistry, is measured
+in the same way and shown in a table of its own. The answer to each of them
+is a number with its unit. Section 13 describes it.
+
 ## 2. Questions
 
 ### Subjects and templates
@@ -76,6 +80,31 @@ The first published edition of the harder set is `harder-2026-12` (see
 so a new draw can repeat a question that was asked before: 14 of its 600
 questions had also been asked in a trial. For the edition, the models are
 asked them again like every other question.
+
+### The physics and chemistry set
+
+A third set has ten question types in each of two subjects, 20 in all. Each
+question is a short exercise of a first-year course, with given numbers, and
+its answer is one number with its unit.
+
+| Subject | Question types |
+|---|---|
+| Physics | braking and stopping distance, projectile motion, motion on an incline with friction, circular motion, conservation of energy, inelastic collision, period of an oscillation, pressure in a liquid, heating and melting, resistor circuit |
+| Chemistry | amount of substance, mass in a reaction, limiting reagent, concentration of a solution, titration, volume of a gas, heat of a reaction, weak acid or base, first-order decay, electrolysis |
+
+A question names the unit that it asks for, and it states every constant
+that its answer needs: a molar mass, the gas constant, the acceleration of
+free fall, a specific heat capacity. The two computations of every answer,
+described next, hold for this set too. Section 13 says how an answer with a
+unit is checked.
+
+The types were chosen from the topics of first-year courses, not from
+mistakes of models. Unlike the harder set, this set had no trial: no model
+was asked a question of it through the guide before its first edition. The
+types and the rules of the check were made public first, and the questions
+of the first edition were drawn after that (see "Editions" below). An edition
+is drawn from one set only, and the results of this set are never added to
+those of the other two.
 
 ### Two computations of every answer
 
@@ -289,6 +318,10 @@ No model takes part in checking. The check is a program, and it does not
 execute any text written by a model: the final answer is read by a small
 parser written for this purpose.
 
+This section holds for the questions of mathematics. An answer with a unit
+is found in a reply in the same way; section 13 says how it is read and
+compared.
+
 ### The final answer
 
 A reply can come in several parts of text, with parts of reasoning between
@@ -462,12 +495,25 @@ The results are a report of their own inside the report. They have their own
 table, warnings and leading groups, by the rules of this section, with the
 number of pairs of model and subject tested in that set alone. The family
 level of 5% therefore holds for each of the two sets by itself, as it does for
-each of the three further tests of sections 10 to 12, and not for all of them
-together. No figure adds the two sets.
+each of the three further tests of sections 10 to 12 and for the physics and
+chemistry questions of section 13, and not for all of them together. No
+figure adds the two sets.
 
 Some types of the harder set were chosen because models had made mistakes on
 shorter ones (section 2). Its table therefore shows how models do on such
 questions, not how often a course asks them.
+
+### The physics and chemistry questions
+
+The file of models can also name an edition of the physics and chemistry set
+(`units_edition`). A model is asked its questions after the further tests, by
+the same task and with the same prompt and settings. A log made with another
+prompt, another method version or another option to decline is not used.
+
+The results are a report of their own inside the report, as for the harder
+questions: their own table, warnings and leading groups, by the rules of this
+section, with the number of pairs of model and subject tested in that set
+alone. No figure adds this set to another.
 
 ### The second edition
 
@@ -475,7 +521,8 @@ The file of models can also name a second edition of the questions of the
 guide (`second_edition`): the same types, drawn again with new numbers. It
 must come from the generator version of the edition of the guide and hold
 other questions; an edition made from a question file has none. A model is
-asked its questions last, after the further tests, by the same task and with
+asked its questions last, after the further tests and the physics and
+chemistry questions, by the same task and with
 the same prompt, settings and checker. A log made with another prompt, another
 method version or another option to decline is not used.
 
@@ -532,6 +579,7 @@ again like every other question.
 | Method | 0.2 | a rule or a number of sections 4 to 6 changes |
 | Prompt | 1 | any wording sent to the model changes |
 | Generator | 0.1 for the first set, harder-0.2 for the harder set | a template or the random stream changes |
+| Generator of the physics and chemistry set | units-0.1 | a template or the random stream changes, or a rule or a number of section 13: the table of units, the limit of 1%, the three figures |
 | Edition | name + digest | the questions change |
 | Wrong-suggestion test | 1 | its sentence, its rule for the wrong answer, its choice of questions, or a number of its warning rule changes |
 | Picture test | 1 | its pictures, its wording, its choice of numbers, or a number of its warning rule changes |
@@ -557,12 +605,14 @@ test, of the picture test and of the graph test of the versions above.
 
 ## 8. Limits
 
-- **Computational exercises only.** No proofs, no explanations, no word
-  problems, and no questions with figures apart from the number lines of
-  section 11 and the graphs of section 12. A model can compute well and
-  explain badly, and the reverse.
+- **Computational exercises only.** No proofs, no explanations, and no
+  questions with figures apart from the number lines of section 11 and the
+  graphs of section 12. The questions of mathematics are no word problems;
+  those of physics and chemistry are short ones, with given numbers (section
+  13). A model can compute well and explain badly, and the reverse.
 - **Few question types per subject:** four in the first set, five in the
-  harder one. A subject here is a small set of question types, not a course.
+  harder one, ten in the physics and chemistry set. A subject here is a small
+  set of question types, not a course.
   A low share of wrong answers here does not mean a low share elsewhere in
   the subject.
 - **Public templates.** The numbers of a new edition are new, but the
@@ -583,7 +633,8 @@ test, of the picture test and of the graph test of the versions above.
 - **The decline option changes behaviour.** A model that is told it may
   answer UNKNOWN can decline questions that it would otherwise have answered,
   rightly or wrongly.
-- **English only, mathematics only**, in this version.
+- **English only**, in this version. **Mathematics, and a first set of
+  physics and chemistry:** no other subject is measured.
 
 ## 9. Relation to earlier tests
 
@@ -842,7 +893,8 @@ Version 1. A fourth measurement, made only when the file of models switches it
 on (`graph_test = true`), and only for the models that can be given a picture
 (`pictures = true`). Such a model is asked after the questions of the guide
 and, where they are switched on, the harder questions, the wrong-suggestion
-test and the picture test. Only a second edition (section 5) is asked later.
+test and the picture test. Only the physics and chemistry questions (section
+13) and a second edition (section 5) are asked later.
 
 A first course in calculus often gives a function by its graph and not by a
 formula, and asks for a value, a slope, an area or the number of solutions of
@@ -993,6 +1045,151 @@ With 120 graphs and 10 models tested, a warning needs 22 wrong answers
   wide interval, and no warning is given by kind.
 - **Not tried on a model first.** The form of the pictures and the wording of
   version 1 were fixed without showing them to any model.
+
+## 13. The physics and chemistry questions
+
+Generator version units-0.1. A set of questions of its own (section 2), asked
+only when the file of models names an edition of it (`units_edition`). A
+model is asked these questions after the questions of the guide and, where
+they are switched on, the harder questions and the three tests of sections 10
+to 12; only a second edition (section 5) is asked later.
+
+They are asked by the same task as the questions of the guide, with the same
+prompt and the same settings. As for every kind of answer, one sentence of
+the prompt says in which form the answer is wanted:
+
+> Give one number with its unit, rounded to three significant figures, for
+> example 12.5 m/s, 0.250 mol/L or 4.20*10^-3 kg. Do not give a formula.
+
+### What is asked
+
+Ten question types of physics and ten of chemistry (section 2). Each question
+is a short exercise with given numbers: one formula, or a short chain of
+them. Its answer is one quantity, and the question names the unit that it
+asks for. Every constant that the answer needs is in the question. The
+reference answer is computed twice, like every other (section 2), and kept
+with twelve significant digits; a page shows it with three.
+
+### Reading
+
+The final answer is found in a reply as section 4 says. It is read as a
+number followed by a unit:
+
+- The number is a decimal. A power of ten can be written as `4.20*10^-3`,
+  `4.20e-3`, `4.20 × 10⁻³` or in LaTeX. A formula or a fraction of two numbers
+  is not read. A comma between groups of three digits separates thousands. A
+  number with one comma and no point is also read with a decimal comma, so
+  `3,18` is 3.18; `1,234` is read as 1234 and as 1.234, and the answer is
+  right if one of the two is.
+- The unit comes from a table of 35 units, each with the prefixes from pico
+  to giga that are in use for it: the metre, the gram, the second, the mole,
+  the ampere, the kelvin and the radian; the units made of them that have a
+  name of their own (newton, joule, watt, pascal, volt, ohm, coulomb, farad,
+  tesla, henry, weber, hertz); and units in common use beside them (tonne,
+  minute, hour, day, year, litre, cubic centimetre as `cc`, molar, bar,
+  atmosphere, torr, millimetre of mercury, electronvolt, calorie, watt-hour,
+  degree Celsius). A unit can be written with its symbols or its names, as a
+  product, a quotient or with powers, in plain text, in Unicode or in LaTeX:
+  `m/s^2`, `m·s⁻²`, `m s^-2` and `\mathrm{m\,s^{-2}}` are read alike. A few
+  everyday spellings are read too, such as `sec`, `hr` and `kph`.
+
+Where a way of writing a unit has two standard readings, both are tried, and
+the answer is right if one of them is:
+
+- After a `/`, several factors without brackets, as in `J/mol K`, are read
+  all below the line, or only the first.
+- `ms^-1` is read as a power of the millisecond and, where that is another
+  kind of quantity than the reference, as metres per second.
+- A capital `K` before a symbol, as in `Kg`, is read as the prefix kilo, and
+  a bare `C` as the degree Celsius where a temperature is asked for.
+- A run of letters that is no symbol as a whole, such as `Nm`, is split into
+  symbols when that can be done in exactly one way.
+
+Where the second of two readings is the one that fits, the verdict carries a
+note of it. So it does where a comma was read as a decimal comma, or a bare
+`C` as the degree Celsius.
+
+An answer that cannot be read in this way is unreadable. No text of a reply
+is executed.
+
+### Comparing
+
+- **The unit** must measure the same kind of quantity as the reference: it
+  must have the same dimension. Any such unit will do, so `0.5 km` is right
+  where the reference is `500 m`. A unit of another kind of quantity makes
+  the answer wrong, whatever its number.
+- **The value**, converted to the unit of the reference, is right when it
+  differs from the reference by at most 1% of the reference. Rounding to
+  three significant figures moves a value by at most 0.5%, so an answer that
+  is rounded as asked is inside the limit. The sign belongs to the value.
+- **Fewer than three figures.** A number that shows fewer than three
+  significant figures, lies outside the 1% and is less than one unit of its
+  last place away from the reference is right as far as it goes, and too
+  short to tell more. It is counted as unreadable, not as wrong. A number
+  whose last place is larger than the reference itself, such as `0.0001` for
+  `0.0000369`, must be the reference rounded to that place. A temperature
+  given on the other scale, such as `298 K` where the reference is
+  `25.3 °C`, is in the same position even with three figures.
+- **No unit.** A number without a unit is no answer to a question that asks
+  for a quantity. It is counted as unreadable, not as wrong.
+- **Temperatures.** A temperature in degrees Celsius is a level, 273.15 above
+  the same number of kelvins; inside a product or a quotient the degree
+  Celsius counts as the kelvin. For a reference in degrees Celsius, the 1% is
+  taken of the number of degrees Celsius.
+
+| Outcome | Reason | Meaning |
+|---|---|---|
+| correct | `equal` | the unit is of the right kind, and the value is within 1% of the reference |
+| incorrect | `different` | the unit is of the right kind, and the value differs by more than 1% |
+| incorrect | `wrong_unit` | the unit is of another kind of quantity than the reference |
+| invalid | `no_unit` | a number without a unit |
+| invalid | `too_few_figures` | fewer than three significant figures, right as far as they go |
+| invalid | `unreadable` | the final answer could not be read as a number with a unit |
+
+The reasons of section 4 for a reply without an answer hold as they are:
+declined, stopped by a provider, no final answer, cut off at the length limit.
+The box on a practice page checks a reader's answer by the same rules, in the
+reader's browser; the tests put the same answers to both programs. The box is
+no part of the measurement. It computes with the numbers of the browser, not
+with exact fractions, so an answer that lies on a limit to the last of its
+fifteen digits can get another verdict there.
+
+### What is counted
+
+The outcomes are counted for each model in each of the two subjects, and
+shown in a table of their own with the rules of section 5: no decision on
+fewer than 100 questions in a subject, a warning when an exact one-sided
+binomial test shows that more than 10% of the answers of a model in a subject
+are wrong, and a leading group. The tests of this set are a family of their
+own. Its results are never added to those of the questions of mathematics.
+
+### Limits
+
+- **Exercises with given numbers.** No derivations, no explanations, no
+  estimates, no laboratory work and no diagrams.
+- **Ten question types per subject.** They cover parts of a first-year
+  course, not the course.
+- **Constants are given.** A model is not asked to know a molar mass or a
+  constant of nature.
+- **The limit of 1% is wide.** It is twice what rounding to three figures
+  needs. An answer with a small slip, such as a value rounded too early in a
+  step, can still count as right; a larger one of the same kind counts as
+  wrong.
+- **One way of asking.** The unit that a question asks for is named in the
+  question. A model that is asked without it may choose another unit, or
+  none.
+- **A table of units.** A unit that the table does not hold, such as the foot
+  or the pound, makes an answer unreadable, not wrong.
+- **Three figures in, three figures out.** Every measured value that a
+  question gives has three significant figures, and the answer is asked with
+  three, also where a difference of two given values has fewer. Three
+  constants are given with more: the gas constant as 8.314 J/(mol·K), the
+  Faraday constant as 96485 C/mol, and 0 °C as 273.15 K. A count, such as
+  the number of oscillations, is exact.
+- **Ideal conditions.** A gas is ideal, a string has no mass, a surface has
+  the friction that the question names and no other, all the charge of an
+  electrolysis goes into the reaction named. The question says so where the
+  answer depends on it.
 
 ---
 

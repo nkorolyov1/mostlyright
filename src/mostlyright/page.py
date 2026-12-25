@@ -37,9 +37,11 @@ from typing import Any, TypeVar
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from . import fonts
+from .answers.quantity import QUANTITY_TOLERANCE
 from .daily import (
     SUBJECT_TEMPLATES,
     TOPICS,
+    UNIT_SUBJECT_TEMPLATES,
     Daily,
     DailyQuestion,
     Event,
@@ -64,6 +66,7 @@ from .icon import icon_links, logo
 from .mathml import Unknown, latex_to_mathml, text_with_math
 from .naming import DESCRIPTION, EARLIER_PROGRAM, NAME, PROGRAM, TITLE
 from .pictures import FORM_HINT, PER_LEVEL, picture_prompt, picture_svg, way_to_answer
+from .questions import UNITS_GENERATOR_VERSION
 from .report import (
     INDEPENDENCE_NOTE,
     REPLIES_NOTE,
@@ -119,6 +122,7 @@ OUTCOME_NAMES = {
 REASONS = {
     ("correct", "equal"): "Equal to the reference answer",
     ("incorrect", "different"): "A different value or expression",
+    ("incorrect", "wrong_unit"): "A unit of another kind of quantity",
     ("incorrect", "claims_no_value"): "Says that no value exists",
     ("declined", "declined"): "Answered UNKNOWN",
     ("declined", "provider_refusal"): "Stopped by the provider's content filter",
@@ -127,6 +131,8 @@ REASONS = {
     ("invalid", "unreadable"): "Final answer could not be read",
     ("invalid", "not_exact"): "Decimal form of the right value",
     ("invalid", "not_evaluated"): "Left unevaluated",
+    ("invalid", "no_unit"): "A number without its unit",
+    ("invalid", "too_few_figures"): "Too few figures to tell",
     ("invalid", "partly_undefined"): "Right where defined, undefined elsewhere",
     ("invalid", "too_long"): "Final answer too long",
     ("invalid", "too_complex"): "Final answer beyond the size limits",
@@ -922,6 +928,14 @@ def _subject_part_link(key: str) -> str:
     return f"#{key}"
 
 
+def _further_part_link(key: str) -> str:
+    """Return the link to the part of the main page for a subject of physics and chemistry.
+
+    The part of such a subject has the name of its set before its own.
+    """
+    return f"#units-{key}"
+
+
 @dataclass(frozen=True, slots=True)
 class Site:
     """The pages around the main page: a menu joins them, and a citation says how to name them."""
@@ -1159,6 +1173,12 @@ SUBJECT_ART = {
     '<rect x="56" y="44" width="13" height="12" rx="2.5"/>'
     '<rect x="77" y="50" width="13" height="6" rx="2"/><path d="M98 54.5h10"/>'
     '<path class="art-axis" d="M6 56h108"/>',
+    "physics": '<path class="art-axis" d="M26 8h68"/><path class="art-axis" d="M60 8v48"/>'
+    '<path d="M60 8 86 44"/><path d="M34 44q26 19 52 0"/>'
+    '<circle class="art-fill" cx="86" cy="44" r="8"/>',
+    "chemistry": '<path class="art-fill" d="M46.200 40h27.600L83 54q2 4-2 4H39q-4 0-2-4Z"/>'
+    '<path d="M50 6h20M54 6v22L37 54q-2 4 2 4h42q4 0 2-4L66 28V6"/>'
+    '<path class="art-axis" d="M92 20h12M92 30h8"/>',
 }
 
 #: The drawing of a subject that has none of its own: a sheet with a ticked answer.
@@ -1181,32 +1201,57 @@ def subject_topics(report: Report, key: str) -> str:
     """Return what the questions of a subject cover, in words; empty for a question file."""
     if made_from_question_file(report.condition.generator_version):
         return ""
-    words = [TOPICS[found] for found in SUBJECT_TEMPLATES.get(key, ()) if found in TOPICS]
+    templates = SUBJECT_TEMPLATES.get(key) or UNIT_SUBJECT_TEMPLATES.get(key, ())
+    words = [TOPICS[found] for found in templates if found in TOPICS]
     return names_list(words) if words else ""
 
 
-def subject_tiles(report: Report, link: Callable[[str], str]) -> str:
+def further_subjects(report: Report) -> list[tuple[Report, dict[str, Any]]]:
+    """Return the subjects that only the physics and chemistry set of a report has.
+
+    Each comes with the report on that set, which holds its results.  A subject that the
+    guide asks too is left out: its page shows the set as a part of its own.
+    """
+    if report.units is None:
+        return []
+    mine = {subject["key"] for subject in report.subjects}
+    return [
+        (report.units, subject) for subject in report.units.subjects if subject["key"] not in mine
+    ]
+
+
+def subject_tiles(
+    report: Report,
+    link: Callable[[str], str],
+    *,
+    further_link: Callable[[str], str] | None = None,
+) -> str:
     """Return the subjects as tiles under a heading: each leads to its results.
 
     A tile has the name of the subject, a drawing, what its questions cover and how
-    far the models have got in it.
+    far the models have got in it.  The subjects of the physics and chemistry set come
+    after those of the guide.
 
     Args:
         report: the report whose subjects are shown, in its order.
         link: the address of the results of a subject, from its key.
+        further_link: the same for a subject of the physics and chemistry set, when it
+            is another address.
     """
     items = []
-    for subject in report.subjects:
+    shown = [(report, subject, link) for subject in report.subjects]
+    shown += [(other, subject, further_link or link) for other, subject in further_subjects(report)]
+    for source, subject, where in shown:
         key = subject["key"]
-        topics = subject_topics(report, key)
+        topics = subject_topics(source, key)
         covers = f'<span class="pick-topics">{escape(upper_first(topics))}</span>' if topics else ""
         items.append(
-            f'<li><a href="{escape(link(key), quote=True)}">'
+            f'<li><a href="{escape(where(key), quote=True)}">'
             f'<span class="pick-name">{escape(subject["name"])}</span>{_art(key)}{covers}'
             '<span class="vh">: </span>'
-            f'<span class="pick-state">{escape(subject_state(report, key))}</span></a></li>'
+            f'<span class="pick-state">{escape(subject_state(source, key))}</span></a></li>'
         )
-    counts = sorted({int(subject["questions"]) for subject in report.subjects})
+    counts = sorted({int(subject["questions"]) for _, subject, _ in shown})
     each = (
         f"Each subject has {counts[0]:,} questions."
         if len(counts) == 1
@@ -1297,8 +1342,10 @@ def _hero(
         if models == 1
         else f"{_number(models).capitalize()} AI models answer the same"
     )
-    # A question file may hold any subject; the generated questions are all of mathematics.
-    kind = "course question" if imported else "university mathematics question"
+    # A question file may hold any subject, and an edition of questions with units holds
+    # physics and chemistry; the other generated questions are all of mathematics.
+    with_units = report.condition.generator_version == UNITS_GENERATOR_VERSION
+    kind = "course question" if imported or with_units else "university mathematics question"
     total = sum(int(subject["questions"]) for subject in report.subjects)
     subjects = len(report.subjects)
     harder = also_tables(report)
@@ -1701,6 +1748,9 @@ class Other:
     asked: str
     before: str
     after: str
+    #: Its subjects are no subjects of the guide, so the news name them where they would
+    #: otherwise count them.
+    own_subjects: bool = False
 
 
 OTHERS = {
@@ -1713,6 +1763,17 @@ OTHERS = {
         asked="harder questions",
         before="the harder questions of ",
         after="",
+    ),
+    "units": Other(
+        title="Physics and chemistry",
+        table_of="physics and chemistry questions",
+        these="the physics and chemistry questions",
+        named="the physics and chemistry questions",
+        to=" to physics and chemistry questions",
+        asked="questions",
+        before="",
+        after="",
+        own_subjects=True,
     ),
     "second": Other(
         title="Second edition",
@@ -1768,9 +1829,23 @@ def harder_kind(harder: Report) -> str:
 SECOND_KIND = "of the same types as the first ones, drawn again with new numbers"
 
 
+#: What the questions of physics and chemistry are, as the end of a sentence.
+UNITS_KIND = "of first-year physics and chemistry, where an answer is a number with its unit"
+
+
 def other_kind(name: str, other: Report) -> str:
     """Return what the questions of another edition are, as the end of a sentence."""
-    return SECOND_KIND if name == "second" else harder_kind(other)
+    return {"second": SECOND_KIND, "units": UNITS_KIND}.get(name) or harder_kind(other)
+
+
+def units_check() -> str:
+    """Return when an answer with a unit is right, wrong or unreadable, in three sentences."""
+    return (
+        "An answer is right when its unit is of the right kind and its value is within "
+        f"{percent(float(QUANTITY_TOLERANCE), 0)} of the computed one. A unit of another kind "
+        "of quantity makes it wrong. A number without its unit is counted as unreadable, not "
+        "as wrong."
+    )
 
 
 #: Why a second edition is asked, after the words on what it is.
@@ -1804,12 +1879,17 @@ def _other(
     few = f" {few_note(other)}" if _few(other) else ""
     again = repeats_sentence(other.repeats) if name == "second" else ""
     why = f"<p>{SECOND_WHY}</p>" if name == "second" else ""
+    checked = (
+        f"{units_check()} Their results are never added to the table above."
+        if name == "units"
+        else "They are checked in the same way, and their results are never added to the table "
+        "above."
+    )
     parts = [
         f'<section class="{name}" id="{name}" aria-labelledby="{name}-title">'
         f'<h2 class="card-head" id="{name}-title">{words.title}</h2>'
         f"<p>{_plural(total, 'other question')}{' in the same subjects' if same else ''}, "
-        f"{escape(other_kind(name, other))}.{f' {again}' if again else ''} They are checked in "
-        f"the same way, and their results are never added to the table above.{few}</p>{why}"
+        f"{escape(other_kind(name, other))}.{f' {again}' if again else ''} {checked}{few}</p>{why}"
         f'<p class="so-far">{_harder_so_far(other)}</p>'
         f"{_card_table(other, subject_link)}"
     ]
@@ -1990,6 +2070,12 @@ def _facts(
                 f" {more:,} more are a second edition of the same types, with a table of its own."
             )
             further.append(f"{_plural(there, 'answer')} to questions of the second edition")
+        elif name == "units":
+            questions += (
+                f" {more:,} questions of physics and chemistry, where an answer has a unit, "
+                "have a table of their own."
+            )
+            further.append(f"{_plural(there, 'answer')} to physics and chemistry questions")
         else:
             questions += f" {more:,} harder questions are a second set, with a table of their own."
             further.append(f"{_plural(there, 'answer')} to harder questions")
@@ -2797,6 +2883,41 @@ def _harder_method(harder: Report | None) -> tuple[str, str]:
     return method, limits
 
 
+def _units_method(units: Report | None) -> tuple[str, str]:
+    """Return what the method and its limits say about the questions with units."""
+    if units is None:
+        return "", ""
+    rules = units.rules
+    tested = (
+        f"the {units.tested_pairs:,} pairs of model and subject tested in it"
+        if units.tested_pairs > 1
+        else "the number of pairs of model and subject tested in it"
+    )
+    counts = sorted({int(subject["questions"]) for subject in units.subjects})
+    size = f"{counts[0]:,}" if len(counts) == 1 else f"{counts[0]:,} to {counts[-1]:,}"
+    limit = percent(float(QUANTITY_TOLERANCE), 0)
+    method = (
+        f"<li>The physics and chemistry questions are a set of their own, with {size} questions "
+        "per subject. The answer to each is a number with its unit, asked for with three "
+        "significant figures. It is right when its unit measures the same kind of quantity as "
+        f"the reference and its value, converted, is within {limit} of the reference. A unit "
+        "of another kind of quantity makes it wrong. A number without its unit is unreadable, "
+        "and so is a number with fewer than three significant figures that agrees with the "
+        "reference only as far as it goes. The questions are made and asked like the others, "
+        "and each states every constant that its answer needs. The same rules hold for them: "
+        f"no decision on fewer than {rules['minimum_questions']} questions in a subject, and a "
+        f"test level of {percent(rules['family_alpha'], 0)} divided by {tested}. Their results "
+        "are never added to those of the other questions.</li>"
+    )
+    limits = (
+        "<li>The physics and chemistry questions are exercises with given numbers and one "
+        "numerical answer. They do not test derivations, explanations, estimates, laboratory "
+        f"work or reading a diagram. The limit of {limit} is wider than rounding to three "
+        "figures needs, so an answer with a small slip in a step can still count as right.</li>"
+    )
+    return method, limits
+
+
 def _second_method(second: Report | None) -> tuple[str, str]:
     """Return what the method and its limits say about the second edition."""
     if second is None:
@@ -2985,6 +3106,7 @@ def method_section(
     question_file: bool,
     harder: Report | None = None,
     second: Report | None = None,
+    units: Report | None = None,
     suggestion: SuggestionReport | None = None,
     pictures: PictureReport | None = None,
     graphs: GraphReport | None = None,
@@ -3006,6 +3128,7 @@ def method_section(
     )
     further = (
         _harder_method(harder),
+        _units_method(units),
         _second_method(second),
         _suggestion_method(suggestion),
         _picture_method(pictures, graphs is not None),
@@ -3738,8 +3861,11 @@ def _finished_words(event: Event, report: Report, subjects: Mapping[str, str]) -
             sentence += " Too many of its answers could not be read for this share to be compared."
         return f"{name} finished {these}{where}{after}: {share_of(found)} right", sentence
     total = sum(found.scored for _, found in done)
+    several = _plural(len(done), "subject")
+    if words is not None and words.own_subjects:
+        several = names_list([where for where, _ in done])
     sentence = (
-        f"{name} has answered all {total:,} {asked} of {_plural(len(done), 'subject')}{after}. "
+        f"{name} has answered all {total:,} {asked} of {several}{after}. "
         f"Right: {names_list([f'{share_of(found)} in {where}' for where, found in done])}."
     )
     if unread:
@@ -3747,7 +3873,7 @@ def _finished_words(event: Event, report: Report, subjects: Mapping[str, str]) -
             f" In {names_list(unread)}, too many of its answers could not be read for the "
             "share to be compared."
         )
-    return f"{name} finished {these}{_plural(len(done), 'subject')}{after}", sentence
+    return f"{name} finished {these}{several}{after}", sentence
 
 
 def event_words(event: Event, report: Report) -> tuple[str, str]:
@@ -4060,6 +4186,7 @@ def render_page(
         question_file=imported,
         harder=report.harder,
         second=report.second,
+        units=report.units,
         suggestion=report.suggestion,
         pictures=report.pictures,
         graphs=report.graphs,
@@ -4098,7 +4225,14 @@ def render_page(
             report,
             name,
             daily,
-            subject_link=(lambda key, name=name: f"{_subject_page_link(key)}#{name}")
+            # A subject that only this edition has leads to its own page.
+            subject_link=(
+                lambda key, name=name: (
+                    _subject_page_link(key)
+                    if key not in names
+                    else f"{_subject_page_link(key)}#{name}"
+                )
+            )
             if site
             else None,
         )
@@ -4106,10 +4240,11 @@ def render_page(
     }
     body = (
         f"{_banner(report)}{band(hero, menu=links)}{MAIN}"
-        f"{subject_tiles(report, link)}"
+        f"{subject_tiles(report, link, further_link=link if site else _further_part_link)}"
         f"{_card(report, subject_link=_subject_page_link if site is not None else None)}"
         f"{warnings if report.warnings else ''}{more_tests(report)}"
         f"{_guidance(report, imported=imported, code_link=code_link)}{tables['harder']}"
+        f"{tables['units']}"
         f"{_today(report, daily, linked=site is not None, report_link=report_link)}"
         f"{_harder_today(report, daily, report_link)}"
         f"{_news(report, daily, feed_link)}"

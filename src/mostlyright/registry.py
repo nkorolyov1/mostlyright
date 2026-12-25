@@ -31,6 +31,9 @@ type of the guide again, with a student's wrong answer.
 ``picture_test = true`` switches on the picture test for the models marked
 ``pictures = true``, which can be sent a picture.
 ``graph_test = true`` switches on the graph test for the same models.
+``units_edition`` names an edition of physics and chemistry questions, where an
+answer is a number with a unit.  It is asked after these tests, and it has a
+table of its own on the page.
 ``second_edition`` names a second edition of the questions of the guide: the
 same types of question, drawn again with new numbers.  It is asked last, and
 it has a table of its own on the page.
@@ -61,6 +64,7 @@ _TOP_KEYS = {
     "picture_test",
     "graph_test",
     "second_edition",
+    "units_edition",
     "limits",
     "model",
 }
@@ -224,6 +228,8 @@ class Registry:
     graph_test: bool = False
     #: The second edition of the questions of the guide, asked last.
     second_edition: str | None = None
+    #: The edition of physics and chemistry questions, asked before the second edition.
+    units_edition: str | None = None
 
     @property
     def labels(self) -> dict[str, dict[str, Any]]:
@@ -475,6 +481,12 @@ def parse_registry(text: str) -> Registry:
         raise RegistryError(
             f"second_edition must name another edition than edition and harder_edition, {second!r}"
         )
+    units = _text(raw["units_edition"], "units_edition") if "units_edition" in raw else None
+    if units is not None and units in (edition, harder, second):
+        raise RegistryError(
+            "units_edition must name another edition than edition, harder_edition and "
+            f"second_edition, {units!r}"
+        )
     return Registry(
         edition=edition,
         decline_option=bool(raw.get("decline_option", True)),
@@ -485,6 +497,7 @@ def parse_registry(text: str) -> Registry:
         picture_test=_switch(raw, "picture_test"),
         graph_test=_switch(raw, "graph_test"),
         second_edition=second,
+        units_edition=units,
     )
 
 

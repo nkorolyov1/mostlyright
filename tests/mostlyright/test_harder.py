@@ -19,10 +19,10 @@ from mostlyright.questions import (
     HARDER_GENERATOR_VERSION,
     HARDER_TEMPLATES,
     LEVELS,
-    SUBJECTS,
     TEMPLATES,
     Question,
     make_question,
+    subjects_of,
     wrong_answers,
 )
 from mostlyright.questions.harder import tools
@@ -90,7 +90,8 @@ def _solve_questions(name: str, questions: list[Question]) -> None:
 
 
 def test_every_subject_has_five_harder_types_with_names_of_their_own() -> None:
-    for subject in SUBJECTS:
+    assert subjects_of(HARDER_GENERATOR_VERSION) == subjects_of()
+    for subject in subjects_of(HARDER_GENERATOR_VERSION):
         assert sum(1 for key in HARDER_TEMPLATES if key[0] == subject) == 5
     assert len({name for _, name in HARDER_TEMPLATES}) == 30
     assert not {name for _, name in HARDER_TEMPLATES} & {name for _, name in TEMPLATES}
@@ -141,7 +142,9 @@ def test_a_harder_edition_is_built_written_and_verified(
     assert main(["verify-edition", str(path)]) == 0
     assert "identical" in capsys.readouterr().out
     # A student's wrong answer can be written for questions of every subject.
-    assert {question.subject for question, _ in suggestions(edition)} == set(SUBJECTS)
+    assert {question.subject for question, _ in suggestions(edition)} == set(
+        subjects_of(HARDER_GENERATOR_VERSION)
+    )
 
 
 def test_an_unknown_set_of_question_types_is_refused() -> None:

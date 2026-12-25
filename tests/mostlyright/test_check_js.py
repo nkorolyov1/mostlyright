@@ -16,9 +16,36 @@ from typing import Any
 import pytest
 
 from mostlyright.answers.check import AnswerSpec, browser_check, check_answer
-from mostlyright.edition import load_edition
+from mostlyright.answers.quantity import (
+    quantity_latex,
+    read_reference,
+    rounded_quantity,
+    shown_quantity,
+    units_table,
+)
+from mostlyright.edition import build_edition, load_edition
 from mostlyright.graphs import KINDS, graph_exercises
 from mostlyright.page import CHECK_SCRIPT
+from mostlyright.questions import UNITS_GENERATOR_VERSION, wrong_answers
+
+from .quantities import (
+    ACCELERATION,
+    COMMA_READINGS,
+    COMMAS,
+    FAR,
+    JUDGED,
+    NAMED,
+    NO_POWERS,
+    NUMBERS,
+    ON_A_LIMIT,
+    RIGHT,
+    ROUNDINGS,
+    SQUARE_METRES,
+    TEMPERATURES,
+    TWO_READINGS,
+    USUAL,
+    WRITTEN,
+)
 
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
@@ -29,6 +56,21 @@ AGREES = {
     "incorrect": {"different"},
     "invalid": {"approx", "undefined", "unread", "count", "separate", "forbidden", "empty"},
     "declined": {"unread", "empty"},
+}
+#: What the box says of a number with a unit, for each outcome and reason of the checker.
+QUANTITY_AGREES = {
+    ("correct", "equal"): {"equal"},
+    ("incorrect", "different"): {"different"},
+    ("incorrect", "wrong_unit"): {"wrong_unit"},
+    ("invalid", "no_unit"): {"no_unit"},
+    ("invalid", "too_few_figures"): {"too_few_figures"},
+    ("invalid", "unreadable"): {"unread"},
+    ("invalid", "too_long"): {"unread"},
+    ("invalid", "no_final_answer"): {"empty", "unread"},
+    # The box reads a number with a unit and nothing else: words that decline to answer,
+    # or that say there is no value, are words that it cannot read.
+    ("declined", "declined"): {"unread"},
+    ("incorrect", "claims_no_value"): {"unread"},
 }
 
 _RUN = """
@@ -235,6 +277,201 @@ def test_the_box_reads_the_common_ways_of_writing(tmp_path: Path) -> None:
             assert (outcome, result) == ("invalid", "equal")
         else:
             assert result in AGREES[outcome], (text, outcome, result)
+
+
+def _quantity_differences(
+    pairs: list[tuple[AnswerSpec, str]], folder: Path
+) -> tuple[list[tuple[str, str, str, str, str]], list[str]]:
+    """Return the answers on which the box and the checker differ, and all that the box said."""
+    cases, expected = [], []
+    for spec, text in pairs:
+        found = browser_check(spec)
+        assert found is not None, spec.reference
+        verdict = check_answer(f"ANSWER: {text}", spec)
+        cases.append((text, found))
+        expected.append((spec.reference, text, verdict.outcome.value, verdict.reason))
+    said = _judge(cases, folder)
+    differ = [
+        (reference, text, outcome, reason, result)
+        for (reference, text, outcome, reason), result in zip(expected, said, strict=True)
+        if result not in QUANTITY_AGREES[outcome, reason]
+    ]
+    return differ, said
+
+
+def _as(reference: str) -> AnswerSpec:
+    return AnswerSpec("quantity", reference)
+
+
+def test_the_box_holds_the_table_of_units_and_the_numbers_of_the_checker(tmp_path: Path) -> None:
+    script = tmp_path / "check.js"
+    script.write_text(CHECK_SCRIPT, encoding="utf-8")
+    done = subprocess.run(
+        [
+            str(NODE),
+            "-e",
+            "process.stdout.write(JSON.stringify(require(process.argv[1]).quantity));",
+            str(script),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+    )
+    # Every unit with its size, its dimension, its prefixes and its names; the prefixes;
+    # the other ways of writing; the tolerance, the number of figures and 0 °C in kelvins.
+    assert json.loads(done.stdout) == units_table()
+
+
+def test_the_box_judges_a_number_with_a_unit_as_the_checker_does(tmp_path: Path) -> None:
+    """Every answer of the tests of the reader, with the very result for its outcome and reason."""
+    pairs = [(ACCELERATION, text) for text in RIGHT]
+    pairs += [(spec, text) for spec, text, _, _ in JUDGED]
+    pairs += [(spec, text) for spec, text, _, _ in TEMPERATURES]
+    pairs += [(spec, text) for spec, text, _, _ in TWO_READINGS]
+    pairs += [(spec, text) for spec, text in USUAL]
+    pairs += [(_as(reference), text) for reference, text, _ in ROUNDINGS]
+    pairs += [(FAR, text) for text, _ in NUMBERS]
+    pairs += [(_as(reference), text) for reference, text, _, _, _ in COMMAS]
+    pairs += [(_as(f"{values[-1]} m"), text) for text, values in COMMA_READINGS]
+    pairs += [(_as(f"1 {same}"), f"1.00 {text}") for text, same in NAMED + WRITTEN]
+    pairs += [(_as("1 m^2"), f"1.00 {text}") for text in SQUARE_METRES + NO_POWERS]
+    pairs += [(FAR, text) for text in ("", "   ", "12,5 km", "1e401 m", "9" * 61 + " m")]
+    pairs += [(FAR, "12500 m " + "(so) " * 100), (FAR, "1 m/" + "(" * 25 + "s" + ")" * 25)]
+    differ, said = _quantity_differences(pairs, tmp_path)
+    assert not differ
+    assert set(said) == {
+        "equal",
+        "different",
+        "wrong_unit",
+        "no_unit",
+        "too_few_figures",
+        "unread",
+        "empty",
+    }
+    assert len(pairs) > 700
+
+
+def test_the_box_falls_on_the_side_of_the_checker_when_an_answer_is_exactly_on_a_limit(
+    tmp_path: Path,
+) -> None:
+    # The checker computes in fractions, and the box in floating point: 0.202 km is not
+    # exactly 202 m there.  The box takes a limit with the grain of its numbers.
+    pairs = [(_as(reference), text) for reference, text, _ in ON_A_LIMIT]
+    differ, said = _quantity_differences(pairs, tmp_path)
+    assert not differ
+    assert said == [
+        "too_few_figures" if relation == "too_few_figures" else relation
+        for _, _, relation in ON_A_LIMIT
+    ]
+    # A number beyond what floating point holds is no right answer and breaks nothing.
+    huge = [(FAR, "1e400 m"), (FAR, "1e400 Gm"), (FAR, "1e-400 m"), (_as("1e300 m"), "1e400 pm")]
+    differ, said = _quantity_differences(huge, tmp_path)
+    assert not differ and set(said) == {"different"}
+
+
+def test_the_box_judges_answers_to_questions_with_a_unit_as_the_checker_does(
+    tmp_path: Path,
+) -> None:
+    """Two questions of each type of physics and chemistry, each with many typed answers."""
+    edition = build_edition(
+        "units-box", per_template=2, salt="box", generator=UNITS_GENERATOR_VERSION
+    )
+    assert len(edition.questions) == 40
+    pairs, right = [], []
+    for question in edition.questions:
+        spec = question.spec()
+        wanted = read_reference(question.answer)
+        shown = shown_quantity(question.answer)
+        number = shown.split(" ")[0]
+        texts = [
+            question.answer,
+            shown,
+            f"${quantity_latex(question.answer)}$",
+            rounded_quantity(wanted.value, wanted.unit),
+        ]
+        right += [(spec, text) for text in texts]
+        texts += wrong_answers(question)
+        texts += [
+            number,
+            f"{number} foo",
+            f"x = {shown}",
+            f"{shown} (rounded)",
+            f"about {shown}",
+            f"{shown}, {shown}",
+            rounded_quantity(wanted.value * 2, wanted.unit),
+            rounded_quantity(-wanted.value, wanted.unit),
+            f"{float(wanted.value):.1g} {wanted.unit}",
+            f"{float(wanted.value) * 1.004:.6g} {wanted.unit}",
+            f"{float(wanted.value) * 0.985:.6g} {wanted.unit}",
+            "",
+            "abc",
+        ]
+        pairs += [(spec, text) for text in dict.fromkeys(texts)]
+    differ, said = _quantity_differences(pairs, tmp_path)
+    assert not differ
+    assert {"equal", "different", "wrong_unit", "no_unit", "too_few_figures", "unread"} <= set(said)
+    # The answer as it is stored, as a page shows it and as a model may write it is right.
+    differ, said = _quantity_differences(right, tmp_path)
+    assert not differ and set(said) == {"equal"}
+
+
+#: A page with the answer box of one question, as far as the script looks at it: what the
+#: box says to each typed answer, and how it marks what it says.
+_BOX = """
+const [script, data, ...typed] = process.argv.slice(1);
+const said = { textContent: "", className: "" };
+const input = { value: "" };
+const form = {
+  hidden: true,
+  getAttribute: (name) => (name === "data-check" ? data : null),
+  querySelector: (s) => (s === "input" ? input : s === ".try-result" ? said : null),
+  addEventListener(type, heard) { this[type] = heard; },
+};
+global.document = { querySelectorAll: (s) => (s === "form.try[data-check]" ? [form] : []) };
+require(script);
+const seen = typed.map((text) => {
+  input.value = text;
+  form.submit({ preventDefault() {} });
+  return [said.textContent, said.className];
+});
+process.stdout.write(JSON.stringify({ hidden: form.hidden, seen }));
+"""
+
+
+def test_the_box_says_in_plain_words_what_it_found_in_a_number_with_a_unit(
+    tmp_path: Path,
+) -> None:
+    script = tmp_path / "check.js"
+    script.write_text(CHECK_SCRIPT, encoding="utf-8")
+    typed = {
+        "12.5 m/s": ("Right.", "try-result try-right"),
+        "45.0 km/h": ("Right.", "try-result try-right"),
+        "12,5 m/s": ("Right.", "try-result try-right"),
+        "0,0125 km/s": ("Right.", "try-result try-right"),
+        "12,500 m/s": ("Right.", "try-result try-right"),
+        "13,5 m/s": ("Not right. Try again, or open the answers below.", "try-result try-wrong"),
+        "12,5": ("Give your number with its unit, for example 12.5 m/s.", "try-result"),
+        "13.5 m/s": ("Not right. Try again, or open the answers below.", "try-result try-wrong"),
+        "12.5 s": ("That unit does not fit what is asked for.", "try-result try-wrong"),
+        "12.5": ("Give your number with its unit, for example 12.5 m/s.", "try-result"),
+        "1e1 m/s": ("Right as far as it goes: give three significant figures.", "try-result"),
+        "twelve": (
+            "This could not be read. Write it in the form described under the box.",
+            "try-result",
+        ),
+        " ": ("Write your answer first.", "try-result"),
+    }
+    done = subprocess.run(
+        [str(NODE), "-e", _BOX, str(script), json.dumps(browser_check(_as("12.5 m/s"))), *typed],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+    )
+    found = json.loads(done.stdout)
+    assert found["hidden"] is False
+    assert [tuple(pair) for pair in found["seen"]] == list(typed.values())
 
 
 #: A page with a practice box of three questions, as far as the script looks at it, and what

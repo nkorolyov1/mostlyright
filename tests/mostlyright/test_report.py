@@ -16,7 +16,7 @@ from inspect_ai.model import get_model
 
 from mostlyright import mostlyright
 from mostlyright.cli import write_report
-from mostlyright.daily import SUBJECT_TEMPLATES
+from mostlyright.daily import SUBJECT_TEMPLATES, UNIT_SUBJECT_TEMPLATES
 from mostlyright.edition import load_edition
 from mostlyright.icon import icon_links
 from mostlyright.page import (
@@ -278,7 +278,8 @@ def test_the_top_says_what_is_asked_and_how_many_answers_are_in(report: Report) 
 
 
 def test_every_subject_has_a_drawing_that_says_nothing_in_words(report: Report) -> None:
-    assert set(SUBJECT_ART) == set(SUBJECT_TEMPLATES)
+    # The six subjects of mathematics, and physics and chemistry.
+    assert set(SUBJECT_ART) == set(SUBJECT_TEMPLATES) | set(UNIT_SUBJECT_TEMPLATES)
     for key, drawing in SUBJECT_ART.items():
         for absent in ("<text", "<a", "href", "url(", "<script", "style="):
             assert absent not in drawing, (key, absent)

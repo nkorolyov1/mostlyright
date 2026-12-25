@@ -11,7 +11,15 @@
    for its dependent variable; the constant of an antiderivative may be left
    out.  Nothing leaves the page.
 
-   Under Node the file exports `check`, for the tests of the guide. */
+   A question of physics or chemistry asks for a number with a unit.  There the
+   page holds the value and the unit of the right answer, and the rules follow
+   answers/quantity.py: any unit of the same kind of quantity will do, the value
+   is right within 1%, a number with fewer than three significant figures that
+   is right as far as it goes is not called wrong, and a number without a unit
+   is no answer.
+
+   Under Node the file exports `check` and the table of units, for the tests of
+   the guide. */
 (function () {
   "use strict";
 
@@ -692,10 +700,734 @@
     };
   }
 
+  /* ------------------------------------------------------------------------
+     A number with a unit: the kind "quantity".  The table of units, the reader
+     and the comparison follow answers/quantity.py, pattern for pattern; a test
+     of the guide holds the table and the numbers of the rule to that module.
+
+     The unit must be of the same kind of quantity as the right answer, and any
+     such unit of the table will do: 0.5 km is 500 m.  The value is right within
+     1% of the right answer.  A number with fewer than three significant figures
+     that is right as far as it goes is not called wrong, and a number without a
+     unit is no answer.  A bare degree Celsius is a temperature level.
+     ------------------------------------------------------------------------ */
+  var MICRO = "\u03bc";
+  var QUANTITY = {
+    tolerance: 0.01,
+    figures: 3,
+    offset: 273.15,
+    prefixes: { p: -12, n: -9, "\u03bc": -6, m: -3, c: -2, d: -1, h: 2, k: 3, M: 6, G: 9 },
+    prefix_names: { pico: "p", nano: "n", micro: "\u03bc", milli: "m", centi: "c", deci: "d",
+      hecto: "h", kilo: "k", mega: "M", giga: "G" },
+    aliases: { l: "L", gs: "g", sec: "s", secs: "s", hr: "h", hrs: "h", mins: "min", yrs: "yr",
+      mols: "mol", torr: "Torr" },
+    plurals: { henries: "henry", hertz: "hertz" },
+    loose: {},
+    units: {}
+  };
+  /* Words for a speed in kilometres an hour, which are no products of symbols. */
+  ["kph", "kmh", "kmph"].forEach(function (word) {
+    QUANTITY.loose[word] = [10 / 36, [1, 0, -1, 0, 0, 0]];
+  });
+  /* A unit: its symbol, its size in SI units, the powers of metre, kilogram, second,
+     ampere, kelvin and mole in it, the letters of the prefixes it takes, and its names. */
+  [
+    ["m", 1, [1, 0, 0, 0, 0, 0], "pn\u03bcmcdkMG", ["metre", "meter"]],
+    ["g", 0.001, [0, 1, 0, 0, 0, 0], "pn\u03bcmkMG", ["gram", "gramme"]],
+    ["t", 1000, [0, 1, 0, 0, 0, 0], "kMG", ["tonne"]],
+    ["s", 1, [0, 0, 1, 0, 0, 0], "pn\u03bcm", ["second"]],
+    ["min", 60, [0, 0, 1, 0, 0, 0], "", ["minute"]],
+    ["h", 3600, [0, 0, 1, 0, 0, 0], "", ["hour"]],
+    ["d", 86400, [0, 0, 1, 0, 0, 0], "", ["day"]],
+    ["yr", 31557600, [0, 0, 1, 0, 0, 0], "", ["year"]],
+    ["N", 1, [1, 1, -2, 0, 0, 0], "n\u03bcmkMG", ["newton"]],
+    ["J", 1, [2, 1, -2, 0, 0, 0], "pn\u03bcmkMG", ["joule"]],
+    ["eV", 1.602176634e-19, [2, 1, -2, 0, 0, 0], "mkMG", ["electronvolt"]],
+    ["cal", 4.184, [2, 1, -2, 0, 0, 0], "k", ["calorie"]],
+    ["Wh", 3600, [2, 1, -2, 0, 0, 0], "mkMG", []],
+    ["W", 1, [2, 1, -3, 0, 0, 0], "pn\u03bcmkMG", ["watt"]],
+    ["Pa", 1, [-1, 1, -2, 0, 0, 0], "\u03bcmhkMG", ["pascal"]],
+    ["bar", 100000, [-1, 1, -2, 0, 0, 0], "\u03bcmk", ["bar"]],
+    ["atm", 101325, [-1, 1, -2, 0, 0, 0], "", ["atmosphere"]],
+    ["Torr", 101325 / 760, [-1, 1, -2, 0, 0, 0], "", ["torr"]],
+    ["mmHg", 133.322387415, [-1, 1, -2, 0, 0, 0], "", []],
+    ["L", 0.001, [3, 0, 0, 0, 0, 0], "n\u03bcmcdhk", ["litre", "liter"]],
+    ["cc", 0.000001, [3, 0, 0, 0, 0, 0], "", []],
+    ["mol", 1, [0, 0, 0, 0, 0, 1], "pn\u03bcmk", ["mole"]],
+    ["M", 1000, [-3, 0, 0, 0, 0, 1], "pn\u03bcm", ["molar"]],
+    ["A", 1, [0, 0, 0, 1, 0, 0], "pn\u03bcmk", ["ampere", "amp"]],
+    ["V", 1, [2, 1, -3, -1, 0, 0], "n\u03bcmkM", ["volt"]],
+    ["\u03a9", 1, [2, 1, -3, -2, 0, 0], "\u03bcmkMG", ["ohm"]],
+    ["C", 1, [0, 0, 1, 1, 0, 0], "pn\u03bcmk", ["coulomb"]],
+    ["F", 1, [-2, -1, 4, 2, 0, 0], "pn\u03bcm", ["farad"]],
+    ["T", 1, [0, 1, -2, -1, 0, 0], "n\u03bcm", ["tesla"]],
+    ["H", 1, [2, 1, -2, -2, 0, 0], "n\u03bcm", ["henry"]],
+    ["Wb", 1, [2, 1, -2, -1, 0, 0], "\u03bcm", ["weber"]],
+    ["Hz", 1, [0, 0, -1, 0, 0, 0], "mkMG", ["hertz"]],
+    ["K", 1, [0, 0, 0, 0, 1, 0], "\u03bcm", ["kelvin"]],
+    ["\u00b0C", 1, [0, 0, 0, 0, 1, 0], "", []],
+    ["rad", 1, [0, 0, 0, 0, 0, 0], "\u03bcm", ["radian"]]
+  ].forEach(function (row) {
+    QUANTITY.units[row[0]] = { factor: row[1], dimension: row[2], prefixes: row[3],
+      names: row[4], level: row[0] === "\u00b0C" };
+  });
+
+  function own(table, key) {
+    return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+  }
+
+  /* The names of the units, singular and plural, with their symbol. */
+  var UNIT_NAMES = {};
+  Object.keys(QUANTITY.units).forEach(function (symbol) {
+    QUANTITY.units[symbol].names.forEach(function (name) {
+      UNIT_NAMES[name] = symbol;
+      UNIT_NAMES[name + "s"] = symbol;
+    });
+  });
+  Object.keys(QUANTITY.plurals).forEach(function (plural) {
+    UNIT_NAMES[plural] = UNIT_NAMES[QUANTITY.plurals[plural]];
+  });
+
+  var Q_SUPERSCRIPTS = { "\u2070": "0", "\u00b9": "1", "\u00b2": "2", "\u00b3": "3",
+    "\u2074": "4", "\u2075": "5", "\u2076": "6", "\u2077": "7", "\u2078": "8", "\u2079": "9",
+    "\u207b": "-", "\u207a": "+" };
+  var Q_SUPERSCRIPT_RUN = new RegExp("[" + Object.keys(Q_SUPERSCRIPTS).join("") + "]+", "g");
+  var Q_SIGNS = { "\u2212": "-", "\u2013": "-", "\u2010": "-", "\u2011": "-", "\u2014": "-",
+    "\u00d7": "*", "\u2715": "*", "\u00b7": "*", "\u22c5": "*", "\u2219": "*", "\u2217": "*",
+    "\u2022": "*", "\u00f7": "/", "\u2044": "/", "\u2215": "/", "\u00b5": "\u03bc",
+    "\u2126": "\u03a9", "\u2103": "\u00b0C", "\u00ba": "\u00b0", "\u02da": "\u00b0",
+    "\u2243": "\u2248", "\u2245": "\u2248", "\u223c": "\u2248", "[": "(", "]": ")", "~": " ",
+    "$": "", "\u00a0": " ", "\u2009": " ", "\u202f": " ", "\u2006": " ", "\u2005": " ",
+    "\u200a": " " };
+  var Q_LATEX_UNWRAP = ["text", "textrm", "textup", "textbf", "textit", "mathrm", "mathit",
+    "mathbf", "mathsf", "operatorname", "boxed", "mbox"];
+  var Q_LATEX_FRACTIONS = ["frac", "dfrac", "tfrac"];
+  var Q_LATEX_DROP = ["left", "right", "displaystyle", "textstyle", "big", "Big", "rm"];
+  var Q_LATEX_WORDS = { times: "*", cdot: "*", cdotp: "*", ast: "*", div: "/", mu: "\u03bc",
+    Omega: "\u03a9", ohm: "\u03a9", circ: "\u00b0", degree: "\u00b0", textdegree: "\u00b0",
+    celsius: "\u00b0C", degreeCelsius: "\u00b0C", approx: "\u2248", simeq: "\u2248",
+    sim: "\u2248", quad: " ", qquad: " " };
+  var Q_LATEX_SIGNS = { ",": " ", ";": " ", ":": " ", ">": " ", " ": " ", "!": "", "(": "",
+    ")": "", "[": "", "]": "", "{": "(", "}": ")", "%": "%", "$": "", "\\": " " };
+  var Q_MAX_DEPTH = 20;
+
+  /* One argument of a LaTeX command from `start`: a group in braces, or one sign. */
+  function quantityGroup(text, start) {
+    var index = start;
+    while (index < text.length && text.charAt(index) === " ") { index += 1; }
+    if (index >= text.length) { throw new Unread(); }
+    if (text.charAt(index) !== "{") {
+      if (text.charAt(index) === "\\") {
+        var letters = /^[A-Za-z]+/.exec(text.slice(index + 1));
+        var stop = letters ? index + 1 + letters[0].length : index + 2;
+        return [text.slice(index, stop), stop];
+      }
+      return [text.charAt(index), index + 1];
+    }
+    var depth = 0;
+    for (var end = index; end < text.length; end += 1) {
+      if (text.charAt(end) === "{" && text.charAt(end - 1) !== "\\") {
+        depth += 1;
+      } else if (text.charAt(end) === "}" && text.charAt(end - 1) !== "\\") {
+        depth -= 1;
+        if (depth === 0) { return [text.slice(index + 1, end), end + 1]; }
+      }
+    }
+    throw new Unread();
+  }
+
+  /* LaTeX as plain text: \mathrm{m} is m, \frac{a}{b} is ((a)/(b)). */
+  function quantityLatex(text, depth) {
+    if (depth > Q_MAX_DEPTH) { throw new Unread(); }
+    var out = "";
+    var index = 0;
+    var found;
+    while (index < text.length) {
+      var c = text.charAt(index);
+      if (c === "{" || c === "}") {
+        out += c === "{" ? "(" : ")";
+        index += 1;
+        continue;
+      }
+      if (c !== "\\") {
+        out += c;
+        index += 1;
+        continue;
+      }
+      var letters = /^[A-Za-z]+/.exec(text.slice(index + 1));
+      if (!letters) {
+        var sign = own(Q_LATEX_SIGNS, text.charAt(index + 1));
+        if (text.charAt(index + 1) === "" || sign === undefined) { throw new Unread(); }
+        out += sign;
+        index += 2;
+        continue;
+      }
+      var name = letters[0];
+      index += 1 + name.length;
+      if (Q_LATEX_DROP.indexOf(name) >= 0) { continue; }
+      if (Q_LATEX_UNWRAP.indexOf(name) >= 0) {
+        found = quantityGroup(text, index);
+        index = found[1];
+        out += " " + quantityLatex(found[0], depth + 1) + " ";
+      } else if (Q_LATEX_FRACTIONS.indexOf(name) >= 0) {
+        found = quantityGroup(text, index);
+        var top = quantityLatex(found[0], depth + 1);
+        found = quantityGroup(text, found[1]);
+        index = found[1];
+        out += "((" + top + ")/(" + quantityLatex(found[0], depth + 1) + "))";
+      } else if (own(Q_LATEX_WORDS, name) !== undefined) {
+        out += Q_LATEX_WORDS[name];
+      } else {
+        throw new Unread();
+      }
+    }
+    return out;
+  }
+
+  function replaceAll(text, old, by) {
+    return text.split(old).join(by);
+  }
+
+  /* An answer in the plain form that the reader below takes. */
+  function quantityNormal(raw) {
+    var text = String(raw).trim();
+    if (!text || text.length > 400) { throw new Unread(); }
+    text = replaceAll(text.replace(/^[\s*_`]+|[\s*_`]+$/g, ""), "{,}", ",");
+    text = replaceAll(
+      text.replace(/([0-9A-Za-z_)])\s*\*\*\s*(?=[-+(]?\s*[0-9])/g, "$1^"), "**", "");
+    if (text.indexOf("\\") >= 0 || text.indexOf("{") >= 0) { text = quantityLatex(text, 0); }
+    Object.keys(Q_SIGNS).forEach(function (sign) { text = replaceAll(text, sign, Q_SIGNS[sign]); });
+    text = text.replace(Q_SUPERSCRIPT_RUN, function (run) {
+      return "^" + run.split("").map(function (c) { return Q_SUPERSCRIPTS[c]; }).join("");
+    });
+    return replaceAll(text, "()", "")
+      .replace(/\^\s*\(\s*\u00b0\s*(C?)\s*\)|\^\s*\u00b0/g, function (all, c) {
+        return "\u00b0" + (c || "");
+      })
+      .replace(/\u00b0\s*(?:C|[Cc]elsius|[Cc]entigrade)(?![A-Za-z])/g, "\u00b0C")
+      .replace(
+        /(^|[^A-Za-z])(?:deg(?:rees?)?\.?\s*(?:C|[Cc]elsius|[Cc]entigrade)|[Cc]elsius|[Cc]entigrade)(?![A-Za-z])/g,
+        "$1\u00b0C")
+      .replace(/\u00b0\s*K(?![A-Za-z])/g, "K")
+      .replace(/(^|[^A-Za-z])([pnu\u03bcmkMG]?)[Oo]hms?(?![A-Za-z])/g, "$1$2\u03a9")
+      .replace(/(^|[^A-Za-z\u03bc\u03a9])([pn\u03bcmkMG])\s+\u03a9/g, "$1$2\u03a9")
+      .replace(/\u03bc\s+(?=[A-Za-z\u03a9])/g, "\u03bc")
+      .replace(/(^|[^A-Za-z])mm\s+Hg(?![A-Za-z])/g, "$1mmHg")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  var Q_SIGNED = "[-+]?\\s*[0-9]+";
+  /* A power: ^2, ^-2, ^(-2).  A closing bracket belongs to it only when it opened one. */
+  var Q_POWER = "\\^\\s*(?:\\(\\s*(" + Q_SIGNED + ")\\s*\\)|(" + Q_SIGNED + "))";
+  /* Groups of three digits with commas or with spaces between them, after a first group
+     of one to three digits that does not begin with a zero: 12,500 and 12 500. */
+  var Q_GROUPS = "[1-9][0-9]{0,2}(?:(?:,[0-9]{3})+|(?: [0-9]{3})+)";
+  /* The digits of a number end where no digit follows, alone or after a point or a comma. */
+  var Q_DIGITS_END = "(?![.,]?[0-9])";
+  var Q_TIMES_TEN = "(?:[eE]([-+]?[0-9]+)|\\s*[*xX]\\s*10\\s*" + Q_POWER + ")?";
+  var Q_NUMBER = new RegExp("^([-+]?)\\s*(?:10\\s*" + Q_POWER +
+    "|((?:" + Q_GROUPS + "|[0-9]+)(?:\\.[0-9]*)?|\\.[0-9]+)" + Q_DIGITS_END + Q_TIMES_TEN + ")");
+  /* A number with a decimal comma: it has one comma and no point.  The two empty groups
+     keep the places of the others as in the pattern above. */
+  var Q_COMMA_NUMBER = new RegExp("^([-+]?)\\s*()()" +
+    "((?:[1-9][0-9]{0,2}(?: [0-9]{3})+|[0-9]+),[0-9]+)" + Q_DIGITS_END + Q_TIMES_TEN);
+
+  function tenTo(power) {
+    return parseFloat("1e" + power);
+  }
+
+  /* The number that a pattern found, with its comma as a decimal comma or not: its
+     value, its significant figures and one unit of its last place. */
+  function quantityWritten(match, comma) {
+    var written = match[2] || match[3] || match[5] || match[6] || match[7] || "0";
+    var exponent = parseInt(written.replace(/ /g, ""), 10);
+    var mantissa = (match[4] || "1").replace(/ /g, "").replace(/,/g, comma ? "." : "");
+    var digits = mantissa.replace(".", "");
+    if (digits.length > 60 || Math.abs(exponent) > 400) { throw new Unread(); }
+    var point = mantissa.indexOf(".");
+    var decimals = point < 0 ? 0 : mantissa.length - point - 1;
+    var value = parseFloat(digits + "e" + (exponent - decimals));
+    return {
+      value: match[1] === "-" ? -value : value,
+      figures: digits.replace(/^0+/, "").length || 1,
+      last: tenTo(exponent - decimals)
+    };
+  }
+
+  /* The readings of the number at the start of a text, each with what follows it.  A
+     comma stands between groups of three digits where the groups are proper: 12,500.
+     A number with one comma and no point is also read with a decimal comma, so 3,18 is
+     3.18, and 1,234 is 1234 and then 1.234.  The list is empty when the text does not
+     begin with a number. */
+  function quantityNumbers(text) {
+    var found = [];
+    [Q_NUMBER, Q_COMMA_NUMBER].forEach(function (pattern, place) {
+      var match = pattern.exec(text);
+      if (match) {
+        found.push({ number: quantityWritten(match, place === 1),
+          rest: text.slice(match[0].length).trim() });
+      }
+    });
+    return found;
+  }
+
+  function unitDirect(word) {
+    var symbol = own(QUANTITY.aliases, word);
+    return own(QUANTITY.units, symbol === undefined ? word : symbol) || null;
+  }
+
+  function unitRead(factor, dimension, level) {
+    return { factor: factor, dimension: dimension, level: level };
+  }
+
+  /* The unit that a symbol names, alone or with a prefix, or null. */
+  function unitSymbol(word) {
+    var unit = unitDirect(word);
+    if (unit) { return unitRead(unit.factor, unit.dimension, unit.level); }
+    var head = word.charAt(0) === "u" ? MICRO : word.charAt(0);
+    unit = word.length > 1 ? unitDirect(word.slice(1)) : null;
+    if (unit && unit.prefixes.indexOf(head) >= 0) {
+      return unitRead(unit.factor * tenTo(QUANTITY.prefixes[head]), unit.dimension, false);
+    }
+    return null;
+  }
+
+  /* The unit that a name gives, alone or after a prefix written out, or null. */
+  function unitNamed(word) {
+    var lower = word.toLowerCase();
+    var symbol = own(UNIT_NAMES, lower);
+    var unit;
+    if (symbol !== undefined) {
+      unit = QUANTITY.units[symbol];
+      return unitRead(unit.factor, unit.dimension, unit.level);
+    }
+    var prefixes = Object.keys(QUANTITY.prefix_names);
+    for (var index = 0; index < prefixes.length; index += 1) {
+      var letter = QUANTITY.prefix_names[prefixes[index]];
+      symbol = own(UNIT_NAMES, lower.slice(prefixes[index].length));
+      if (lower.slice(0, prefixes[index].length) === prefixes[index] && symbol !== undefined &&
+          QUANTITY.units[symbol].prefixes.indexOf(letter) >= 0) {
+        unit = QUANTITY.units[symbol];
+        return unitRead(unit.factor * tenTo(QUANTITY.prefixes[letter]), unit.dimension, false);
+      }
+    }
+    return null;
+  }
+
+  /* The ways of splitting a run of letters into symbols: at most two of them. */
+  function unitSplits(word) {
+    var ways = [];
+    var found = [];
+    function walk(start) {
+      if (ways.length >= 2) { return; }
+      if (start === word.length) {
+        ways.push(found.slice());
+        return;
+      }
+      for (var end = start + 1; end <= word.length; end += 1) {
+        var unit = unitSymbol(word.slice(start, end));
+        if (unit) {
+          found.push(unit);
+          walk(end);
+          found.pop();
+        }
+      }
+    }
+    walk(0);
+    return ways;
+  }
+
+  /* The readings of a run of letters, the standard one first.  Each is a product of
+     units; a power after the run belongs to the last of them. */
+  function wordReadings(word) {
+    var readings = [];
+    var whole = unitSymbol(word);
+    var rest = word.length > 1 ? unitDirect(word.slice(1)) : null;
+    if (whole) {
+      readings.push([whole]);
+      if (word.charAt(0) === "m" && !unitDirect(word) && rest && word !== "mm") {
+        // "ms" is the millisecond; some write the metre and the second so.
+        readings.push([
+          unitRead(QUANTITY.units.m.factor, QUANTITY.units.m.dimension, false),
+          unitRead(rest.factor, rest.dimension, false)
+        ]);
+      }
+      return readings;
+    }
+    var named = unitNamed(word);
+    if (named) { return [[named]]; }
+    if (word.charAt(0) === "K" && rest && rest.prefixes.indexOf("k") >= 0) {
+      // "Kg" and "KJ": a capital K written for the prefix kilo.
+      readings.push([unitRead(rest.factor * 1000, rest.dimension, false)]);
+    }
+    var ways = unitSplits(word);
+    if (ways.length === 1) { readings.push(ways[0]); }
+    var loose = own(QUANTITY.loose, word);
+    if (loose !== undefined) { readings.push([unitRead(loose[0], loose[1], false)]); }
+    if (!readings.length) { throw new Unread(); }
+    return readings;
+  }
+
+  var Q_TOKEN = new RegExp("^(?:(\\s+)|(\\u00b0C|[A-Za-z\\u03bc\\u03a9]+)|" + Q_POWER +
+    "|([-+]?[0-9]+)|([*/().-]))");
+  var Q_BEFORE = { square: 2, sq: 2, cubic: 3, cu: 3 };
+  var Q_AFTER = { squared: 2, cubed: 3 };
+
+  /* A reader of the text of a unit into factors with the signs between them.  A factor
+     is a run of letters (`word` is its place among those of the unit), a group in
+     brackets, or the number one. */
+  function UnitParser(text) {
+    this.tokens = [];
+    var index = 0;
+    var spaced = false;
+    while (index < text.length) {
+      var match = Q_TOKEN.exec(text.slice(index));
+      if (!match) { throw new Unread(); }
+      index += match[0].length;
+      if (match[1] !== undefined) {
+        spaced = true;
+        continue;
+      }
+      var power = match[3] !== undefined ? match[3] : match[4];
+      var kind = match[2] !== undefined ? "word" : power !== undefined ? "power"
+        : match[5] !== undefined ? "digits" : "sign";
+      var found = kind === "word" ? match[2] : kind === "power" ? power
+        : kind === "digits" ? match[5] : match[6];
+      this.tokens.push({ kind: kind, text: found.replace(/ /g, ""), spaced: spaced });
+      spaced = false;
+    }
+    this.at = 0;
+    this.words = [];
+    // Whether a factor follows, without a sign of division, one below a line.
+    this.openQuotient = false;
+  }
+
+  UnitParser.prototype.peek = function () {
+    return this.at < this.tokens.length ? this.tokens[this.at] : null;
+  };
+
+  function isSign(token, sign) {
+    return token !== null && token.kind === "sign" && token.text === sign;
+  }
+
+  UnitParser.prototype.sequence = function (depth) {
+    if (depth > Q_MAX_DEPTH) { throw new Unread(); }
+    var items = [];
+    var divided = false;
+    var token = this.peek();
+    while (token !== null && !isSign(token, ")")) {
+      var divides = false;
+      if (isSign(token, "/") || (token.kind === "word" && token.text.toLowerCase() === "per" &&
+          this.at + 1 < this.tokens.length)) {
+        this.at += 1;
+        divides = true;
+      } else if (token.kind === "sign" && "*.-".indexOf(token.text) >= 0) {
+        if (!items.length) { throw new Unread(); }
+        this.at += 1;
+      }
+      items.push({ divides: divides, factor: this.factor(depth) });
+      this.openQuotient = this.openQuotient || (divided && !divides);
+      divided = divided || divides;
+      token = this.peek();
+    }
+    if (!items.length) { throw new Unread(); }
+    return items;
+  };
+
+  UnitParser.prototype.factor = function (depth) {
+    var token = this.peek();
+    if (token === null) { throw new Unread(); }
+    var before = 1;
+    var following = this.at + 1 < this.tokens.length ? this.tokens[this.at + 1] : null;
+    if (token.kind === "word" && own(Q_BEFORE, token.text.toLowerCase()) !== undefined &&
+        following !== null && following.kind === "word") {
+      before = Q_BEFORE[token.text.toLowerCase()];
+      this.at += 1;
+      token = following;
+    }
+    this.at += 1;
+    var found;
+    if (isSign(token, "(")) {
+      found = { word: null, group: this.sequence(depth + 1), power: 1 };
+      if (!isSign(this.peek(), ")")) { throw new Unread(); }
+      this.at += 1;
+    } else if (token.kind === "word") {
+      this.words.push(token.text);
+      found = { word: this.words.length - 1, group: null, power: 1 };
+    } else if (token.kind === "digits" && token.text === "1") {
+      found = { word: null, group: null, power: 1 };
+    } else {
+      throw new Unread();
+    }
+    var after = this.peek();
+    if (after !== null && (after.kind === "power" ||
+        (after.kind === "digits" && !after.spaced && found.word !== null))) {
+      found.power = parseInt(after.text, 10);
+      this.at += 1;
+    } else if (after !== null && after.kind === "word" &&
+        own(Q_AFTER, after.text.toLowerCase()) !== undefined) {
+      found.power = Q_AFTER[after.text.toLowerCase()];
+      this.at += 1;
+    }
+    if (Math.abs(found.power) > 9) { throw new Unread(); }
+    found.power *= before;
+    return found;
+  };
+
+  /* The size and the dimension of a sequence of factors, read in one way. */
+  function unitValue(items, words, allBelow) {
+    var factor = 1;
+    var powers = [0, 0, 0, 0, 0, 0];
+    var below = false;
+    items.forEach(function (entry) {
+      var item = entry.factor;
+      var parts = [];
+      below = below || entry.divides;
+      if (item.group !== null) {
+        var inner = unitValue(item.group, words, allBelow);
+        parts.push({ size: inner.factor, dimension: inner.dimension, power: item.power });
+      } else if (item.word !== null) {
+        var units = words[item.word];
+        units.forEach(function (unit, place) {
+          parts.push({ size: unit.factor, dimension: unit.dimension,
+            power: place === units.length - 1 ? item.power : 1 });
+        });
+      }
+      var sign = entry.divides || (allBelow && below) ? -1 : 1;
+      parts.forEach(function (part) {
+        factor *= Math.pow(part.size, sign * part.power);
+        for (var index = 0; index < 6; index += 1) {
+          powers[index] += sign * part.power * part.dimension[index];
+        }
+      });
+    });
+    return { factor: factor, dimension: powers };
+  }
+
+  function sameDimension(one, other) {
+    for (var index = 0; index < 6; index += 1) {
+      if (one[index] !== other[index]) { return false; }
+    }
+    return true;
+  }
+
+  /* The readings of the text of a unit, the standard one first: its size in SI units,
+     its dimension, and whether it is a temperature level. */
+  function unitReadings(text) {
+    var parser = new UnitParser(text);
+    var items = parser.sequence(0);
+    if (parser.peek() !== null) { throw new Unread(); }
+    var choices = parser.words.map(function (word) { return wordReadings(word); });
+    var lone = items;
+    while (lone.length === 1 && !lone[0].divides && lone[0].factor.group &&
+        lone[0].factor.power === 1) {
+      lone = lone[0].factor.group;  // brackets around the whole unit, as in 25.0 [degC]
+    }
+    var alone = lone.length === 1 && !lone[0].divides && lone[0].factor.word !== null;
+    var flags = parser.openQuotient ? [false, true] : [false];
+    var sizes = choices.map(function (choice) { return choice.length; }).concat([flags.length]);
+    var at = sizes.map(function () { return 0; });
+    var found = [];
+    for (var count = 0; count < 64; count += 1) {
+      var words = choices.map(function (choice, place) { return choice[at[place]]; });
+      var value = unitValue(items, words, flags[at[at.length - 1]]);
+      // The degree Celsius, standing alone.
+      var level = alone && lone[0].factor.power === 1 && words[0].length === 1 &&
+        words[0][0].level;
+      var reading = unitRead(value.factor, value.dimension, Boolean(level));
+      var seen = found.some(function (other) {
+        return other.factor === reading.factor && other.level === reading.level &&
+          sameDimension(other.dimension, reading.dimension);
+      });
+      if (!seen) { found.push(reading); }
+      // The next way: the last choice turns fastest.
+      var place = at.length - 1;
+      while (place >= 0) {
+        at[place] += 1;
+        if (at[place] < sizes[place]) { break; }
+        at[place] = 0;
+        place -= 1;
+      }
+      if (place < 0) { break; }
+    }
+    return found;
+  }
+
+  var Q_LEADING_WORDS = /^(?:.*[^0-9A-Za-z_])?(?:is|are|equals)(?![0-9A-Za-z_])\s*:?\s*/i;
+  var Q_LEADING_QUALIFIER =
+    /^\s*(?:approximately|approx\.?|about|roughly|around|exactly|precisely)\s+/i;
+  var Q_SEVERAL = /=[^=]*[;,]\s*[A-Za-z_][0-9A-Za-z_']*\s*=/;
+  /* A remark in words after the quantity: "12.5 m/s, directed downward". */
+  var Q_CLAUSE = /\s*[;,]\s+(?=[^0-9])/;
+
+  function tidy(text) {
+    return text.trim().replace(/\.+$/, "").trim();
+  }
+
+  /* The text without a closing remark in brackets, or null when it has none. */
+  function withoutLastBracket(text) {
+    if (text.charAt(text.length - 1) !== ")") { return null; }
+    var depth = 0;
+    for (var index = text.length - 1; index >= 0; index -= 1) {
+      if (text.charAt(index) === ")") {
+        depth += 1;
+      } else if (text.charAt(index) === "(") {
+        depth -= 1;
+        if (depth === 0) { return text.slice(0, index).trim() || null; }
+      }
+    }
+    return null;
+  }
+
+  /* The texts to try for one quantity, the most literal first. */
+  function quantityAttempts(text) {
+    var found = [];
+    function add(candidate) {
+      candidate = tidy(candidate || "");
+      if (candidate && found.indexOf(candidate) < 0) { found.push(candidate); }
+    }
+    function afterLastEquals(piece) {
+      return piece.slice(piece.lastIndexOf("=") + 1);
+    }
+    var pieces = text.split("\u2248");
+    var sides = [afterLastEquals(pieces[0])];
+    if (pieces.length > 1) { sides.push(afterLastEquals(pieces[pieces.length - 1])); }
+    sides.forEach(function (side) {
+      var starts = [
+        side,
+        side.replace(Q_LEADING_WORDS, ""),
+        side.replace(Q_LEADING_QUALIFIER, ""),
+        side.replace(Q_LEADING_WORDS, "").replace(Q_LEADING_QUALIFIER, "")
+      ];
+      starts.forEach(function (start, place) {
+        if (starts.indexOf(start) !== place) { return; }
+        add(start);
+        add(withoutLastBracket(tidy(start)));
+        var clause = Q_CLAUSE.exec(start);
+        add(clause ? start.slice(0, clause.index) : start);
+      });
+    });
+    return found;
+  }
+
+  /* A text as a number with a unit or alone, in every way of reading its number. */
+  function quantityOne(attempt) {
+    var found = [];
+    quantityNumbers(attempt).forEach(function (one) {
+      try {
+        found.push({ number: one.number, unit: one.rest,
+          readings: one.rest ? unitReadings(one.rest) : [] });
+      } catch (problem) {
+        if (!(problem instanceof Unread)) { throw problem; }
+      }
+    });
+    if (!found.length) { throw new Unread(); }
+    return found;
+  }
+
+  /* An answer as a number and a unit, in every way of reading its number: for each the
+     number, the text of the unit (empty when there is none) and the readings of the
+     unit.  The usual reading of the number comes first, and the one with a decimal
+     comma after it. */
+  function readQuantity(raw) {
+    var text = quantityNormal(raw);
+    if (Q_SEVERAL.test(text)) { throw new Unread(); }
+    var attempts = quantityAttempts(text);
+    var bare = null;
+    function hasUnit(one) {
+      return Boolean(one.unit);
+    }
+    for (var index = 0; index < attempts.length; index += 1) {
+      var found;
+      try {
+        found = quantityOne(attempts[index]);
+      } catch (problem) {
+        if (problem instanceof Unread) { continue; }
+        throw problem;
+      }
+      var withUnit = found.filter(hasUnit);
+      if (withUnit.length) { return withUnit; }
+      bare = bare || found;
+    }
+    if (bare) { return bare; }
+    throw new Unread();
+  }
+
+  /* Whether a number that is not within the tolerance is right as far as its figures go.
+     It shows fewer figures than were asked for, and the right answer is less than one
+     unit of its last place away.  A temperature on the other scale, such as 298 K for
+     25.3 degrees Celsius, is in that position even with three figures.  A number whose
+     last place is larger than the right answer itself tells nothing about its figures:
+     it must be the right answer rounded to that place.  `size` is the right answer as
+     a number on the scale of the answer, and `grain` is explained below. */
+  function asFarAsItGoes(number, reading, wanted, size, gap, grain) {
+    if (number.figures >= QUANTITY.figures && reading.level === wanted.level) { return false; }
+    var last = number.last * reading.factor;
+    return gap < last - grain && (last <= size + grain || 2 * gap <= last + grain);
+  }
+
+  var Q_RANK = { equal: 0, too_few_figures: 1, different: 2, wrong_unit: 3, no_unit: 4 };
+
+  /* One reading of an answer against the right answer: equal, too_few_figures (right
+     as far as its figures go), different, wrong_unit or no_unit.  `wanted` is the unit
+     of the right answer, and `right` its value in SI units, without the offset of a
+     temperature level. */
+  function quantityRelation(read, wanted, right) {
+    if (!read.unit) { return "no_unit"; }
+    var fitting = read.readings.filter(function (reading) {
+      return sameDimension(reading.dimension, wanted.dimension);
+    });
+    if (!fitting.length && read.unit === "C" &&
+        sameDimension(wanted.dimension, QUANTITY.units["\u00b0C"].dimension)) {
+      // A bare C where a temperature is asked for: the degree Celsius without its sign.
+      fitting = [unitRead(1, wanted.dimension, true)];
+    }
+    if (!fitting.length) { return "wrong_unit"; }
+    var allowed = QUANTITY.tolerance * Math.abs(right);
+    var best = "different";
+    fitting.forEach(function (reading) {
+      var given = read.number.value * reading.factor;
+      if (!isFinite(given)) { return; }
+      // By how much the zero of the answer's scale lies below that of the right answer's:
+      // kelvins against degrees Celsius.
+      var shift = (reading.level ? QUANTITY.offset : 0) - (wanted.level ? QUANTITY.offset : 0);
+      // The checker of the guide computes exactly, and the page in floating point.  So
+      // that a value exactly on a limit falls on the same side here as there, a limit is
+      // taken with the grain of the numbers that are compared.
+      var grain = 1e-13 * (Math.abs(given) + Math.abs(right) + Math.abs(shift));
+      var gap = Math.abs(given - right + shift);
+      var relation = gap <= allowed + grain ? "equal"
+        : asFarAsItGoes(read.number, reading, wanted, Math.abs(right - shift), gap, grain)
+          ? "too_few_figures" : "different";
+      if (Q_RANK[relation] < Q_RANK[best]) { best = relation; }
+    });
+    return best;
+  }
+
+  /* The outcome of an answer to a question that asks for a number with a unit: equal,
+     too_few_figures, different, wrong_unit, no_unit or empty.  `data` holds the right
+     answer: its value, and its unit in the plain form.  Where the number has two
+     readings, such as 1,234, the better outcome of the two counts. */
+  function quantity(text, data) {
+    var typed = String(text).replace(/^\s*answer\s*:/i, "").trim();
+    if (!typed) { return { result: "empty" }; }
+    var wanted = unitReadings(quantityNormal(data.unit))[0];
+    var right = data.value * wanted.factor;
+    var best = null;
+    readQuantity(typed).forEach(function (read) {
+      var relation = quantityRelation(read, wanted, right);
+      if (best === null || Q_RANK[relation] < Q_RANK[best]) { best = relation; }
+    });
+    return { result: best };
+  }
+
   /* Return the outcome of an answer: equal, approx, undefined, different, count
-     (with the number of values asked for), separate, unread or empty. */
+     (with the number of values asked for), separate, unread or empty; and for a
+     number with a unit also too_few_figures, wrong_unit and no_unit. */
   function check(text, data) {
     try {
+      if (data.kind === "quantity") { return quantity(text, data); }
       var plain = normal(text);
       if (!plain) { return { result: "empty" }; }
       if (data.kind === "number") { return number(plain, data); }
@@ -707,7 +1439,9 @@
     }
   }
 
-  if (typeof module !== "undefined" && module.exports) { module.exports = { check: check }; }
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { check: check, quantity: QUANTITY };
+  }
   if (typeof document === "undefined") { return; }
 
   var SAID = {
@@ -715,6 +1449,9 @@
     approx: "Close, but not exact. Give the exact value: a fraction, or with sqrt, pi or ln.",
     undefined: "Not quite: your answer has no value at some points where the right answer has one.",
     different: "Not right. Try again, or open the answers below.",
+    too_few_figures: "Right as far as it goes: give three significant figures.",
+    wrong_unit: "That unit does not fit what is asked for.",
+    no_unit: "Give your number with its unit, for example 12.5 m/s.",
     separate: "Separate the values with commas.",
     forbidden: "Give the value itself, not an expression with sin, cos or another such function.",
     unread: "This could not be read. Write it in the form described under the box.",
@@ -734,7 +1471,7 @@
         ? "Give " + found.count + (found.count === 1 ? " value." : " values, in the order asked for.")
         : SAID[found.result];
       said.className = "try-result" + (found.result === "equal" ? " try-right"
-        : found.result === "different" ? " try-wrong" : "");
+        : found.result === "different" || found.result === "wrong_unit" ? " try-wrong" : "");
     });
   }
 

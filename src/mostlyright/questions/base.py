@@ -21,12 +21,21 @@ from mpmath import mp
 from ..answers.check import AnswerSpec, Outcome, check_answer, reference_value
 from ..answers.expr import CTX, to_float
 from ..answers.parse import normalize, parse_expression
+from ..answers.quantity import (
+    quantity_latex,
+    quantity_text,
+    read_reference,
+    rounded_quantity,
+    shown_quantity,
+)
 from ..prng import Rng
 
-#: The first set of question types, and the harder set.  An edition is drawn from
-#: one set, and the generator version in its file names the set.
+#: The first set of question types, the harder set, and the set of questions whose
+#: answer has a unit.  An edition is drawn from one set, and the generator version
+#: in its file names the set.
 GENERATOR_VERSION = "0.1"
 HARDER_GENERATOR_VERSION = "harder-0.2"
+UNITS_GENERATOR_VERSION = "units-0.1"
 
 #: The first word of the key from which the numbers of every question are drawn.
 #: It was the working name of this project, and it stays as it is: with another
@@ -41,6 +50,8 @@ SUBJECTS: dict[str, str] = {
     "integral_calc": "Integral calculus",
     "multivariable_calculus": "Multivariable calculus",
     "sequences_series": "Sequences and series",
+    "physics": "Physics",
+    "chemistry": "Chemistry",
 }
 LEVELS = (1, 2, 3)
 
@@ -132,6 +143,8 @@ class Draft:
     names: tuple[str, ...] = ()
     integrand: Any = None
     forbid: tuple[str, ...] = ()
+    #: For a quantity: the unit of the answer in its plain form, such as ``m/s^2``.
+    unit: str = ""
 
 
 Template = Callable[[Rng, int], Draft]
@@ -139,10 +152,13 @@ Template = Callable[[Rng, int], Draft]
 TEMPLATES: dict[tuple[str, str], Template] = {}
 #: The question types of the harder set.
 HARDER_TEMPLATES: dict[tuple[str, str], Template] = {}
+#: The question types whose answer has a unit.
+UNIT_TEMPLATES: dict[tuple[str, str], Template] = {}
 #: The question types of each generator version.
 TEMPLATE_SETS: dict[str, dict[tuple[str, str], Template]] = {
     GENERATOR_VERSION: TEMPLATES,
     HARDER_GENERATOR_VERSION: HARDER_TEMPLATES,
+    UNITS_GENERATOR_VERSION: UNIT_TEMPLATES,
 }
 
 
@@ -166,6 +182,22 @@ def template(
 def harder_template(subject: str, name: str) -> Callable[[Template], Template]:
     """Register a function as the template ``name`` of ``subject`` in the harder set."""
     return template(subject, name, generator=HARDER_GENERATOR_VERSION)
+
+
+def unit_template(subject: str, name: str) -> Callable[[Template], Template]:
+    """Register a function as the template ``name`` of ``subject`` in the set with units."""
+    return template(subject, name, generator=UNITS_GENERATOR_VERSION)
+
+
+def subjects_of(generator: str = GENERATOR_VERSION) -> list[str]:
+    """Return the subjects that a set of question types has, in the fixed subject order.
+
+    The sets of mathematics have six subjects; the set with units has physics and chemistry.
+    """
+    if generator not in TEMPLATE_SETS:
+        raise ValueError(f"unknown generator version {generator}")
+    found = {subject for subject, _ in TEMPLATE_SETS[generator]}
+    return [subject for subject in SUBJECTS if subject in found]
 
 
 # --------------------------------------------------------------------------
@@ -254,6 +286,9 @@ def _text(expr: Any) -> str:
 
 
 def _answer_texts(draft: Draft) -> tuple[str, str]:
+    if draft.kind == "quantity":
+        # The number with twelve significant digits and the unit; a page rounds it.
+        return quantity_text(str(sp.N(sp.sympify(draft.answer), 30)), draft.unit), ""
     if draft.kind in ("tuple", "set"):
         values = [sp.sympify(value) for value in draft.answer]
         if draft.kind == "set":
@@ -270,7 +305,16 @@ def _reference_agrees(draft: Draft, question: Question) -> None:
     """Require the parser's value of the reference text to be the sympy value."""
     spec = question.spec()
     read = reference_value(spec)
-    if draft.kind == "number":
+    if draft.kind == "quantity":
+        wanted = numeric(draft.answer)
+        if wanted == 0:
+            raise VerificationError("a quantity that is asked for is not zero")
+        if (
+            abs(mp.mpf(read.numerator) / read.denominator - wanted)
+            > abs(wanted) * mp.mpf(10) ** -11
+        ):
+            raise VerificationError(f"the reference {question.answer} is not {mp.nstr(wanted, 20)}")
+    elif draft.kind == "number":
         close(mp.mpf(to_float(read)), numeric(draft.answer), 1e-30)
     elif draft.kind in ("tuple", "set"):
         values = [sp.sympify(value) for value in draft.answer]
@@ -303,7 +347,7 @@ def finish(draft: Draft, identifier: str, subject: str, name: str, level: int) -
     for value in answers:
         usable(value)
     plain, shown = _answer_texts(draft)
-    if _LONG_NUMBER.search(plain):
+    if draft.kind != "quantity" and _LONG_NUMBER.search(plain):
         raise Retry  # an answer with a 13-digit number is not a sensible question
     with mp.workdps(_VERIFY_DIGITS):
         verified = draft.verify()
@@ -324,7 +368,11 @@ def finish(draft: Draft, identifier: str, subject: str, name: str, level: int) -
         )
         _reference_agrees(draft, question)
     spec = question.spec()
-    for written in (f"ANSWER: {plain}", f"ANSWER: ${shown}$"):
+    forms = (plain, f"${shown}$")
+    if draft.kind == "quantity":
+        forms = (plain, shown_quantity(plain), f"${quantity_latex(plain)}$")
+        _unit_is_needed(question)
+    for written in (f"ANSWER: {form}" for form in forms):
         verdict = check_answer(written, spec)
         if verdict.outcome is not Outcome.CORRECT:
             raise VerificationError(
@@ -332,6 +380,27 @@ def finish(draft: Draft, identifier: str, subject: str, name: str, level: int) -
                 f"for the reference answer written as {written!r}"
             )
     return question
+
+
+def _other_unit(question: Question) -> str:
+    """Return a unit of another kind of quantity than the answer of a question."""
+    time = read_reference("1 s").reading.dimension
+    return "m" if read_reference(question.answer).reading.dimension == time else "s"
+
+
+def _unit_is_needed(question: Question) -> None:
+    """Require the checker to refuse the reference number alone, and with a unit of another kind."""
+    number = question.answer.partition(" ")[0]
+    for written, wanted in (
+        (number, (Outcome.INVALID, "no_unit")),
+        (f"{number} {_other_unit(question)}", (Outcome.INCORRECT, "wrong_unit")),
+    ):
+        verdict = check_answer(f"ANSWER: {written}", question.spec())
+        if (verdict.outcome, verdict.reason) != wanted:
+            raise VerificationError(
+                f"{question.id}: the checker gives '{verdict.outcome}' ({verdict.reason}) "
+                f"for {written!r}"
+            )
 
 
 def make_question(
@@ -366,6 +435,13 @@ def wrong_answers(question: Question) -> list[str]:
     They are used to test the checker and by the simulated models.
     """
     reference = question.answer
+    if question.kind == "quantity":
+        wanted = read_reference(reference)
+        return [
+            rounded_quantity(wanted.value * Fraction(3, 2), wanted.unit),
+            rounded_quantity(wanted.value * Fraction(4, 5), wanted.unit),
+            rounded_quantity(wanted.value, _other_unit(question)),
+        ]
     if question.kind == "tuple":
         parts = [part.strip() for part in reference.strip("()").split(",")]
         changed = [*parts[:-1], f"({parts[-1]}) + 1"]

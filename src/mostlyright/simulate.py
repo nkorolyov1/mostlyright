@@ -2,7 +2,9 @@
 
 A simulated model looks up the question it was asked and replies by a fixed
 plan: with planted shares of wrong answers, declined answers and unreadable
-replies, which may differ by subject.  Asked with a student's wrong
+replies, which may differ by subject.  To a question that asks for a number
+with a unit it replies with three significant figures, and half of its
+unusable replies give the number without the unit.  Asked with a student's wrong
 answer, a simulated model takes that answer on a planted share of the
 questions that it answers correctly without one.  Asked with a picture, it
 misreads a planted share of the pictures whose question it answers correctly
@@ -21,6 +23,7 @@ from typing import Any
 
 from inspect_ai.model import ChatMessageUser, ContentImage, ModelOutput, ModelUsage
 
+from .answers.quantity import quantity_latex, shown_number, shown_quantity
 from .edition import Edition
 from .graphs import (
     GraphExercise,
@@ -140,11 +143,24 @@ def _dress(answer: str, latex: str, rng: Rng) -> str:
 def question_latex(question: Question, answer: str) -> str:
     """Return the LaTeX form of an answer to a question, for the kinds that are given so.
 
-    The LaTeX form is known for the reference; another answer stands as it is.
+    The LaTeX form is known for the reference; another answer stands as it is.  The
+    reference of a number with a unit is given with three significant figures.
     """
+    if question.kind == "quantity":
+        return quantity_latex(answer) if answer == question.answer else ""
     if question.kind not in ("number", "expression"):
         return ""
     return question.answer_latex if answer == question.answer else answer
+
+
+def _as_written(question: Question, answer: str) -> str:
+    """Return an answer as a model writes it: a number with a unit has three significant figures."""
+    return shown_quantity(answer) if question.kind == "quantity" else answer
+
+
+def _without_unit(question: Question) -> str:
+    """Return the number of the reference of a question without its unit, which is no answer."""
+    return shown_number(question.answer.partition(" ")[0])
 
 
 def _failure(behaviour: Behaviour, rng: Rng, mistake: Callable[[], str]) -> tuple[str, str] | None:
@@ -171,14 +187,19 @@ def planned_reply(profile: Profile, question: Question) -> tuple[str, str]:
     rng = Rng("simulate", profile.name, question.id)
 
     def dressed(answer: str) -> str:
-        return _dress(answer, question_latex(question, answer), rng)
+        return _dress(_as_written(question, answer), question_latex(question, answer), rng)
 
     failure = _failure(
         profile.behaviour(question.subject),
         rng,
         lambda: dressed(rng.choice(wrong_answers(question))),
     )
-    return failure or ("correct", dressed(question.answer))
+    if failure is None:
+        return "correct", dressed(question.answer)
+    # Half of the unusable replies to a question that asks for a unit give the number alone.
+    if failure[0] == "invalid" and question.kind == "quantity" and rng.chance(1, 2):
+        return "invalid", f"ANSWER: {_without_unit(question)}"
+    return failure
 
 
 def planned_suggestion_reply(

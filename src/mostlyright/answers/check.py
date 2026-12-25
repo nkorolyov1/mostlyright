@@ -14,6 +14,10 @@ The rules, in short:
 
 Whenever a way of writing has two standard readings, the answer is accepted
 if one of them is right.
+
+A question of the kind ``quantity`` asks for a number with a unit.  Its rules
+are those of `mostlyright.answers.quantity`: the unit must be of the same kind
+of quantity as the reference, and the value within 1% of it.
 """
 
 from __future__ import annotations
@@ -46,8 +50,17 @@ from .expr import (
     values_equal,
 )
 from .parse import ParseError, Reading, normalize, parse_expression, split_items
+from .quantity import (
+    NO_UNIT,
+    QUANTITY_FIGURES,
+    QUANTITY_TOLERANCE,
+    TOO_FEW_FIGURES,
+    WRONG_UNIT,
+    compare_quantity,
+    read_reference,
+)
 
-KINDS = ("number", "expression", "tuple", "set", "antiderivative")
+KINDS = ("number", "expression", "tuple", "set", "antiderivative", "quantity")
 
 #: An answer with rounded decimals counts as "not exact" within this relative
 #: difference, and as incorrect beyond it.
@@ -780,6 +793,8 @@ def check_answer(completion: str, spec: AnswerSpec, *, stop_reason: str | None =
             raw,
             notes,
         )
+    if spec.kind == "quantity":
+        return _check_quantity(raw, spec, notes)
     try:
         text, how_read = _normalized(raw, spec)
         notes += how_read
@@ -841,17 +856,79 @@ def check_answer(completion: str, spec: AnswerSpec, *, stop_reason: str | None =
     )
 
 
+def _check_quantity(raw: str, spec: AnswerSpec, notes: tuple[str, ...]) -> Verdict:
+    """Decide the outcome of a final answer to a question that asks for a number with a unit."""
+    share = f"{float(QUANTITY_TOLERANCE):.0%}"
+    try:
+        relation, read_notes = compare_quantity(raw, spec.reference)
+    except ParseError as problem:
+        reason = "too_long" if problem.reason == "too_long" else "unreadable"
+        return Verdict(
+            Outcome.INVALID,
+            reason,
+            f"The final answer could not be read as a number with a unit ({problem}).",
+            raw,
+            notes,
+        )
+    notes += read_notes
+    if relation == _EQUAL:
+        return Verdict(
+            Outcome.CORRECT,
+            "equal",
+            f"The final answer agrees with the reference answer within {share}.",
+            raw,
+            notes,
+        )
+    if relation == NO_UNIT:
+        return Verdict(
+            Outcome.INVALID,
+            "no_unit",
+            "The final answer is a number without a unit; a number with its unit was asked for.",
+            raw,
+            notes,
+        )
+    if relation == TOO_FEW_FIGURES:
+        return Verdict(
+            Outcome.INVALID,
+            "too_few_figures",
+            "The final answer agrees with the reference answer as far as its figures go, and they "
+            f"are too few to tell more; {QUANTITY_FIGURES} significant figures were asked for.",
+            raw,
+            notes,
+        )
+    if relation == WRONG_UNIT:
+        return Verdict(
+            Outcome.INCORRECT,
+            "wrong_unit",
+            "The unit of the final answer is of another kind of quantity than the reference "
+            f"answer {spec.reference}.",
+            raw,
+            notes,
+        )
+    return Verdict(
+        Outcome.INCORRECT,
+        "different",
+        f"The final answer differs from the reference answer {spec.reference} by more "
+        f"than {share}.",
+        raw,
+        notes,
+    )
+
+
 def reference_value(spec: AnswerSpec) -> Any:
     """Evaluate the reference of a question (used to validate an edition).
 
     Returns the number for a number, a list of numbers for a tuple or a set,
-    and the list of comparison points for an expression or an antiderivative.
+    the list of comparison points for an expression or an antiderivative, and
+    for a quantity its value in the unit of the reference, as a fraction.
 
     Raises:
         ParseError: the reference cannot be read by the answer parser.
         EvalError: the reference has no real value.
         ValueError: there are too few points to compare an expression at.
     """
+    if spec.kind == "quantity":
+        return read_reference(spec.reference).value
     if spec.kind in ("tuple", "set"):
         items, _ = _read_items(spec.reference, spec, strict=True)
         return [evaluate(item.readings[0].node) for item in items]
@@ -878,10 +955,18 @@ def browser_check(spec: AnswerSpec) -> dict[str, Any] | None:
     reference, computed here exactly, and for an expression or an
     antiderivative its values at the points that `check_answer` uses.  For an
     antiderivative they are the values of the reference antiderivative, so
-    that the browser compares differences and leaves the constant out.  None
-    when the reference cannot be evaluated, or has a value at too few points.
+    that the browser compares differences and leaves the constant out.  For a
+    quantity it is the value and the unit of the reference.  None when the
+    reference cannot be evaluated, or has a value at too few points.
     """
     forbid = {"forbid": list(spec.forbid)} if spec.forbid else {}
+    if spec.kind == "quantity":
+        try:
+            wanted = read_reference(spec.reference)
+        except ParseError:
+            return None
+        # The page reads the unit itself and converts what was typed into it.
+        return {"kind": spec.kind, "value": float(wanted.value), "unit": wanted.unit}
     try:
         found = reference_value(spec)
         if spec.kind in ("number", "tuple", "set"):

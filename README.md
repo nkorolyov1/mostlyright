@@ -129,7 +129,7 @@ for any decision. Options of the task:
 | Option | Default | Meaning |
 |---|---|---|
 | `-T edition=NAME` | `pilot` | a packaged edition (`pilot`, `demo`, `second-2026-12` with the types of `pilot` drawn again, or `harder-2026-12` with harder questions) or the path of an edition file |
-| `-T subjects=a,b` | all six | subject keys to keep |
+| `-T subjects=a,b` | all of the edition | subject keys to keep |
 | `-T decline_option=false` | `true` | do not tell the model that it may answer `ANSWER: UNKNOWN` |
 
 U-MATH needs a judge model in the role `grader`. Run it from the root of the
@@ -317,6 +317,35 @@ them together. How the types were chosen, and what that means for the
 results, is in the [method, section 5](docs/METHOD.md#the-harder-questions).
 The page shows a harder question of the day as well.
 
+## Physics and chemistry
+
+A third set asks questions of first-year physics and chemistry, with ten
+question types in each subject. The answer to a question is a number with its
+unit, such as `12.5 m/s`, and the page gives the set a table of its own:
+
+```bash
+uv run mostlyright build-edition units-2027 --units --per-template 20 --salt "a public random value" --out units-2027.jsonl
+uv run mostlyright simulate --out out --units units-2027.jsonl
+```
+
+For real models, name the file in the file of models:
+
+```toml
+units_edition = "units-2027.jsonl"
+```
+
+A model then gets these questions after the harder questions and the three
+tests below, and before a second edition, inside the same request and
+spending limits. An answer is right when its unit measures the same kind of
+quantity as the reference and its value, converted, is within 1% of it. A
+unit of another kind makes it wrong; a number without its unit is unreadable.
+With 20 questions of each type, a subject has 200 of them. The same two rules
+hold as for the other sets, and no figure adds the sets together. Each of the
+two subjects has a page of its own on the site, with its answered questions
+for practice. Section 2 of the method has the table of question types, and
+[section 13](docs/METHOD.md#13-the-physics-and-chemistry-questions) the
+rules of the check.
+
 ## A second edition
 
 The questions and answers of an edition are public, so a later model could
@@ -335,10 +364,10 @@ For real models, name the file in the file of models, or the edition
 second_edition = "second-2026-12"
 ```
 
-A model then gets these questions last, after the harder questions and the
-three tests below, inside the same request and spending limits. The same
-rules and the same checker hold for both editions, and no figure adds them
-together. Where a type has few different questions, a new draw repeats some
+A model then gets these questions last, after the harder questions, the
+three tests below and the physics and chemistry questions, inside the same
+request and spending limits. The same rules and the same checker hold for
+both editions, and no figure adds them together. Where a type has few different questions, a new draw repeats some
 of them: the page says how many. The guide does not test whether a model did
 differently in the two editions; section 5 of [docs/METHOD.md](docs/METHOD.md)
 says why.

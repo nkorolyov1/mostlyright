@@ -20,6 +20,7 @@ from importlib import resources
 from typing import Any, TypeVar
 
 from .answers.check import AnswerSpec, browser_check
+from .answers.quantity import shown_quantity
 from .edition import Edition
 from .graphs import GraphExercise
 from .pictures import PICTURE, WORDS, Exercise
@@ -102,6 +103,27 @@ TOPICS = {
     "limit_of_sum": "limits of sums",
     "partial_fraction_series": "sums by partial fractions",
     "polynomial_series_sum": "sums of power series",
+    # The questions of physics and chemistry, where an answer has a unit.
+    "circular_motion": "circular motion",
+    "energy_conservation": "conservation of energy",
+    "heating_and_melting": "heating and melting",
+    "hydrostatic_pressure": "pressure in a liquid",
+    "incline_with_friction": "motion on an incline with friction",
+    "inelastic_collision": "inelastic collisions",
+    "oscillation_period": "oscillations",
+    "projectile_motion": "projectile motion",
+    "resistor_circuit": "resistor circuits",
+    "stopping_distance": "braking and stopping distances",
+    "amount_of_substance": "amounts of substance",
+    "electrolysis": "electrolysis",
+    "first_order_decay": "first-order decay",
+    "gas_volume": "volumes of gases",
+    "limiting_reagent": "limiting reagents",
+    "reaction_heat": "heats of reaction",
+    "reaction_mass": "masses in reactions",
+    "solution_concentration": "concentrations of solutions",
+    "titration": "titrations",
+    "weak_acid": "weak acids and bases",
 }
 
 #: The templates of each subject, in the order of `TOPICS`.  The page of a subject
@@ -183,6 +205,34 @@ HARDER_SUBJECT_TEMPLATES: dict[str, tuple[str, ...]] = {
         "limit_of_sum",
         "partial_fraction_series",
         "polynomial_series_sum",
+    ),
+}
+
+#: The same for the question types of physics and chemistry, where an answer has a unit.
+UNIT_SUBJECT_TEMPLATES: dict[str, tuple[str, ...]] = {
+    "physics": (
+        "circular_motion",
+        "energy_conservation",
+        "heating_and_melting",
+        "hydrostatic_pressure",
+        "incline_with_friction",
+        "inelastic_collision",
+        "oscillation_period",
+        "projectile_motion",
+        "resistor_circuit",
+        "stopping_distance",
+    ),
+    "chemistry": (
+        "amount_of_substance",
+        "electrolysis",
+        "first_order_decay",
+        "gas_volume",
+        "limiting_reagent",
+        "reaction_heat",
+        "reaction_mass",
+        "solution_concentration",
+        "titration",
+        "weak_acid",
     ),
 }
 
@@ -577,13 +627,15 @@ def _question(
     if edition is not None and edition.sha256 == report.condition.edition_sha256:
         question = next((item for item in edition.questions if item.id == key), None)
     if question is not None:
-        prompt, plain, latex = question.prompt, question.answer, question.answer_latex
+        prompt, latex = question.prompt, question.answer_latex
+        plain = shown_answer(question.kind, question.answer)
         spec: AnswerSpec | None = question.spec()
     else:
         metadata = (sample.metadata or {}) if sample is not None else {}
         rendered = sample.input if sample is not None and isinstance(sample.input, str) else ""
         prompt = question_of(rendered, str(metadata.get("kind", "")), metadata.get("variables"))
-        plain, latex = str(metadata.get("reference", "")), ""
+        plain = shown_answer(str(metadata.get("kind", "")), str(metadata.get("reference", "")))
+        latex = ""
         spec = _spec_of(metadata, key)
     answer = next(iter(run.answers[key] for run in runs if key in run.answers))
     return DailyQuestion(
@@ -599,6 +651,15 @@ def _question(
         from_file=made_from_question_file(report.condition.generator_version),
         check=check_text(spec),
     )
+
+
+def shown_answer(kind: str, answer: str) -> str:
+    """Return the right answer to a question as a page shows it, in plain form.
+
+    A number with its unit is shown as the question asks for it, with three significant
+    figures and the usual signs; its reference has more digits than a reader needs.
+    """
+    return shown_quantity(answer) if kind == "quantity" else answer
 
 
 def _spec_of(metadata: dict[str, Any], key: str) -> AnswerSpec | None:
@@ -654,7 +715,7 @@ def practice_questions(
                     subject=question.subject,
                     template=question.template,
                     prompt=question.prompt,
-                    answer=question.answer,
+                    answer=shown_answer(question.kind, question.answer),
                     answer_latex=question.answer_latex,
                     replies=replies,
                     check=check_text(question.spec()),
@@ -875,14 +936,16 @@ def build_daily(
     picture_parts: list[Part] | None = None,
     harder_edition: Edition | None = None,
     graph_parts: list[Part] | None = None,
+    units_edition: Edition | None = None,
 ) -> Daily:
     """Return the question of the day and the changes of the results, from the logs of a report.
 
     Every question shown so far comes with it, for the pages that keep them.  With the
     logs of the picture test, its questions and the picture of the day do too; with those
     of the graph test, its questions and the graph of the day; with those of the harder
-    questions, one of them and the changes of their results; and with those of the second
-    edition, the changes of its results.
+    questions, one of them and the changes of their results; with those of the physics and
+    chemistry questions, the changes of their results and, with their edition, the answered
+    ones to practise; and with those of the second edition, the changes of its results.
     """
     allowed = _allowed(report)
     counted = [part for part in parts if allowed(part.model)]
@@ -891,11 +954,15 @@ def build_daily(
     changes = events(history(counted, report.condition, rules), subjects)
     used = [part for run in runs for part in run.used]
     harder = None
+    practice = practice_questions(report, runs, edition)
     for name, other in editions(report):
         theirs, _ = join_runs(counted, other.condition)
         used += [part for run in theirs for part in run.used]
         if name == "harder":
             harder = harder_question(other, theirs, today, harder_edition)
+        elif name == "units":
+            # Its subjects are no subjects of the guide, so the two do not mix.
+            practice += practice_questions(other, theirs, units_edition)
         there = [subject["key"] for subject in other.subjects]
         changes += events(history(counted, other.condition, rules), there, part=name)
     # The newest day first; within a day, the changes of the first table come first, then
@@ -918,7 +985,7 @@ def build_daily(
         events=tuple(changes),
         shown=tuple((day, key) for day, key, _ in reversed(days)),
         questions=questions,
-        practice=practice_questions(report, runs, edition),
+        practice=practice,
         pictures=pictures,
         picture=picture_of(today, pictures),
         harder=harder,

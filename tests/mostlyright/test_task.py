@@ -19,9 +19,10 @@ from inspect_ai.model import (
 
 from mostlyright import answer_check, mostlyright
 from mostlyright.answers.check import AnswerSpec, Outcome, check_answer
-from mostlyright.edition import load_edition
+from mostlyright.edition import build_edition, load_edition, write_edition
+from mostlyright.questions import UNITS_GENERATOR_VERSION
 from mostlyright.simulate import PROFILES, planned_counts, planned_reply, responder
-from mostlyright.tasks import PROMPT_VERSION, render_prompt, reply_text
+from mostlyright.tasks import PROMPT_VERSION, form_hint, question_of, render_prompt, reply_text
 
 SCORER = answer_check.__name__
 
@@ -82,6 +83,61 @@ def test_planted_outcomes_are_recovered(tmp_path: Path, name: str) -> None:
         assert sum(score.value.values()) == 1.0
 
 
+@pytest.mark.parametrize("name", ["careless", "cautious"])
+def test_planted_outcomes_are_recovered_for_questions_with_a_unit(
+    tmp_path: Path, name: str
+) -> None:
+    """An edition of physics and chemistry, from its file, answered by a simulated model."""
+    edition = build_edition(
+        "units-task", per_template=3, salt="k", generator=UNITS_GENERATOR_VERSION
+    )
+    path = tmp_path / "units-task.jsonl"
+    write_edition(edition, path)
+    profile = PROFILES[name]
+    log = run_eval(
+        mostlyright(edition=str(path)),
+        model=get_model(profile.model, custom_outputs=responder(profile, edition)),
+        log_dir=str(tmp_path / "logs"),
+        display="none",
+    )[0]
+    assert log.status == "success"
+    assert log.samples is not None
+    assert len(log.samples) == 60
+    planned = {
+        (subject, outcome): count
+        for subject, row in planned_counts(profile, edition).items()
+        for outcome, count in row.items()
+        if count
+    }
+    assert _outcomes(log) == planned
+    assert {subject for subject, _ in planned} == {"physics", "chemistry"}
+    by_id = {question.id: question for question in edition.questions}
+    reasons = set()
+    for sample in log.samples:
+        question = by_id[str(sample.id)]
+        expected, reply = planned_reply(profile, question)
+        assert sample.scores is not None
+        score = sample.scores[SCORER]
+        assert score.metadata["outcome"] == expected
+        assert score.value[expected] == 1.0
+        assert sum(score.value.values()) == 1.0
+        # The log holds what the checker needs: the kind and the reference with its unit.
+        assert (sample.metadata["kind"], sample.metadata["reference"]) == (
+            "quantity",
+            question.answer,
+        )
+        assert sample.target == question.answer
+        assert score.metadata["reason"] == check_answer(reply, question.spec()).reason
+        reasons.add(score.metadata["reason"])
+    wanted = {"careless": {"equal", "different", "wrong_unit"}, "cautious": {"equal", "declined"}}
+    assert wanted[name] <= reasons
+    metadata = log.eval.metadata
+    assert metadata is not None
+    assert metadata["edition"] == "units-task"
+    assert metadata["edition_sha256"] == edition.sha256
+    assert metadata["edition_subjects"] == {"physics": 30, "chemistry": 30}
+
+
 def test_the_log_records_what_was_measured(tmp_path: Path) -> None:
     edition = load_edition("demo")
     log = run_eval(
@@ -130,6 +186,33 @@ def test_prompt_wording() -> None:
     assert "ANSWER: UNKNOWN" in with_option
     assert "UNKNOWN" not in without
     assert "Write ln for the natural logarithm" in without
+
+
+def test_the_wording_of_a_question_that_asks_for_a_number_with_a_unit() -> None:
+    edition = build_edition(
+        "units-task", per_template=1, salt="k", generator=UNITS_GENERATOR_VERSION
+    )
+    hint = (
+        "Give one number with its unit, rounded to three significant figures, for example "
+        "12.5 m/s, 0.250 mol/L or 4.20*10^-3 kg. Do not give a formula."
+    )
+    assert form_hint("quantity") == hint
+    assert PROMPT_VERSION == "1"
+    for question in edition.questions:
+        with_option = render_prompt(question, decline_option=True)
+        without = render_prompt(question, decline_option=False)
+        assert with_option.startswith(f"{question.prompt}\n\n{hint} ")
+        assert "ANSWER: <final answer>" in with_option
+        assert with_option.endswith("ANSWER: UNKNOWN")
+        assert "UNKNOWN" not in without
+        # A page shows the question alone: the instructions on the form are cut off.
+        for rendered in (with_option, without):
+            assert question_of(rendered, "quantity") == question.prompt
+            assert question_of(rendered, question.kind, question.variables) == question.prompt
+    # The examples of the hint are themselves read as numbers with a unit.
+    for example in ("12.5 m/s", "0.250 mol/L", "4.20*10^-3 kg"):
+        spec = AnswerSpec(kind="quantity", reference=example.replace("4.20*10^-3", "0.0042"))
+        assert check_answer(f"ANSWER: {example}", spec).outcome is Outcome.CORRECT
 
 
 def test_task_arguments() -> None:

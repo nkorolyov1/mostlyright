@@ -18,7 +18,7 @@ from mostlyright.edition import (
     repeated,
     write_edition,
 )
-from mostlyright.questions import HARDER_GENERATOR_VERSION, SUBJECTS
+from mostlyright.questions import HARDER_GENERATOR_VERSION, subjects_of
 
 #: The first published edition of the harder set, and the digest of its questions.
 HARDER, HARDER_DIGEST = (
@@ -37,8 +37,8 @@ SECOND, SECOND_DIGEST = (
 def test_packaged_editions() -> None:
     assert packaged_editions() == ["demo", HARDER, "pilot", SECOND]
     demo, pilot = load_edition("demo"), load_edition("pilot")
-    assert Counter(q.subject for q in demo.questions) == dict.fromkeys(SUBJECTS, 20)
-    assert Counter(q.subject for q in pilot.questions) == dict.fromkeys(SUBJECTS, 200)
+    assert Counter(q.subject for q in demo.questions) == dict.fromkeys(subjects_of(), 20)
+    assert Counter(q.subject for q in pilot.questions) == dict.fromkeys(subjects_of(), 200)
     assert len({q.id for q in pilot.questions}) == 1200
     assert len({q.prompt for q in pilot.questions}) == 1200
 
@@ -56,7 +56,8 @@ def test_the_published_harder_edition_has_a_hundred_questions_in_each_subject() 
     assert (harder.generator_version, harder.per_template) == (HARDER_GENERATOR_VERSION, 20)
     # The salt is the output value of a pulse of a public randomness beacon: 512 bits.
     assert len(harder.salt) == 128 and int(harder.salt, 16) > 0
-    assert Counter(q.subject for q in harder.questions) == dict.fromkeys(SUBJECTS, 100)
+    subjects = subjects_of(HARDER_GENERATOR_VERSION)
+    assert Counter(q.subject for q in harder.questions) == dict.fromkeys(subjects, 100)
     assert set(Counter((q.subject, q.template) for q in harder.questions).values()) == {20}
     assert len({q.id for q in harder.questions}) == 600
     prompts = {q.prompt for q in harder.questions}
@@ -89,7 +90,7 @@ def test_the_published_second_edition_draws_the_first_one_again() -> None:
     assert len(second.salt) == 128 and int(second.salt, 16) > 0
     types = Counter((q.subject, q.template, q.level, q.kind) for q in second.questions)
     assert types == Counter((q.subject, q.template, q.level, q.kind) for q in pilot.questions)
-    assert Counter(q.subject for q in second.questions) == dict.fromkeys(SUBJECTS, 200)
+    assert Counter(q.subject for q in second.questions) == dict.fromkeys(subjects_of(), 200)
     assert len({q.id for q in second.questions}) == 1200
     assert len({q.prompt for q in second.questions}) == 1200
     # A type with few different questions gives some of them in both editions.

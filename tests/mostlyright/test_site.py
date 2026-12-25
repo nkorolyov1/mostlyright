@@ -20,6 +20,7 @@ from mostlyright import fonts, icon, mostlyright
 from mostlyright.cli import main
 from mostlyright.daily import (
     SUBJECT_TEMPLATES,
+    UNIT_SUBJECT_TEMPLATES,
     Daily,
     DailyQuestion,
     PracticeQuestion,
@@ -61,6 +62,7 @@ from mostlyright.site import (
     US_COURSES,
     VISITS,
     WHY,
+    Step,
     changes,
     neighbours,
     plan,
@@ -610,13 +612,28 @@ def test_a_question_leads_to_the_questions_of_the_days_around_it() -> None:
     assert neighbours(alone, alone.questions[one]) == (None, None)
 
 
-def test_the_changes_ahead_are_listed_for_the_page_about() -> None:
-    steps = plan()
-    assert steps
-    for step in steps:
+def test_the_changes_ahead_are_listed_for_the_page_about(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The list may be empty: a step that is done is taken out, and gets a note with its date.
+    for step in plan():
         assert step.when and step.text and "  " not in step.text
         # A step tells readers what will be measured; it promises no result.
         assert step.text.endswith(".")
+    # A step is read with its lines joined, in the order of the file.
+    listed = tmp_path / "plan.toml"
+    listed.write_text(
+        '[[step]]\nwhen = "March  2027"\ntext = """Questions of a\nnew kind."""\n'
+        '[[step]]\nwhen = "Later"\ntext = "More of them."\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("mostlyright.site.resources.files", lambda _: tmp_path)
+    assert plan() == [
+        Step(when="March 2027", text="Questions of a new kind."),
+        Step(when="Later", text="More of them."),
+    ]
+    listed.write_text("# No step at present.\n", encoding="utf-8")
+    assert plan() == []
 
 
 def test_every_page_says_what_it_is_about_and_where_it_lives(
@@ -808,19 +825,32 @@ def test_the_page_cite_names_the_doi_of_the_program(site_logs: Path, tmp_path: P
 
 
 def test_the_page_about_says_why_what_comes_next_and_what_the_pages_keep(
-    site_logs: Path, tmp_path: Path
+    site_logs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     out = tmp_path / "site"
     _write_site(site_logs, out, "--address", ADDRESS, "--contact", CONTACT)
     about = (out / "about" / "index.html").read_text(encoding="utf-8")
     assert f"{MAIN}<h2>Why it exists</h2><p>{escape(WHY)}</p><h2>Who makes it</h2>" in about
     assert "<p>Mostly Right is made by A. Person.</p>" in about
-    assert '<h2 id="next">What comes next</h2><ul>' in about
-    for step in plan():
+    # What comes next is listed where there is a step, and left out where there is none.
+    steps = plan()
+    assert ('<h2 id="next">What comes next</h2><ul>' in about) == bool(steps)
+    for step in steps:
         assert f"<li><strong>{escape(step.when)}.</strong> {escape(step.text)}</li>" in about
-    assert '<a href="../method/#changes">What changed</a>' in about
+    assert ('<a href="../method/#changes">What changed</a>' in about) == bool(steps)
     assert f'<h2 id="privacy">Privacy</h2><p>{escape(PRIVACY)}</p>' in about
-    order = [about.index(f"<h2{mark}") for mark in (">Why", ">Who", ' id="next"', ">How it works")]
+    order = [about.index(f"<h2{mark}") for mark in (">Why", ">Who", ">How it works")]
+    assert order == sorted(order)
+    ahead = [Step(when="March 2027", text="Questions of a <new> kind."), Step("Later", "More.")]
+    monkeypatch.setattr("mostlyright.site.plan", lambda: ahead)
+    pages = render_site(collect(site_logs), None, site=Site(ADDRESS), author="A. Person")
+    listed = pages["about/index.html"]
+    assert (
+        '<h2 id="next">What comes next</h2><ul><li><strong>March 2027.</strong> Questions of a '
+        "&lt;new&gt; kind.</li><li><strong>Later.</strong> More.</li></ul><p>What was done is "
+        'listed, with its date, under <a href="../method/#changes">What changed</a>.</p>'
+    ) in listed
+    order = [listed.index(f"<h2{mark}") for mark in (">Why", ">Who", ' id="next"', ">How it")]
     assert order == sorted(order)
     # What the page says about privacy holds for every page: nothing is stored in the
     # browser, nothing is loaded from elsewhere and nothing is sent.
@@ -959,7 +989,7 @@ def test_a_source_of_a_table_needs_a_name_and_an_https_address(
 
 def test_a_subject_page_names_the_us_courses_of_its_topics(site_logs: Path) -> None:
     report = collect(site_logs)
-    assert set(US_COURSES) == set(SUBJECT_TEMPLATES)
+    assert set(US_COURSES) == set(SUBJECT_TEMPLATES) | set(UNIT_SUBJECT_TEMPLATES)
     for sentence in US_COURSES.values():
         assert sentence.startswith("In US colleges these topics usually belong to ")
     pages = render_site(report, None, site=Site(ADDRESS))
