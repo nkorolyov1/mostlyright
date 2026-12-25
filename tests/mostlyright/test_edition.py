@@ -8,17 +8,25 @@ from pathlib import Path
 
 import pytest
 
+from mostlyright.answers.check import browser_check, check_answer
+from mostlyright.answers.quantity import read_reference, rounded_quantity, shown_quantity
 from mostlyright.edition import (
     build_edition,
     load_edition,
     load_harder_edition,
     load_second_edition,
+    load_units_edition,
     packaged_editions,
     read_edition,
     repeated,
     write_edition,
 )
-from mostlyright.questions import HARDER_GENERATOR_VERSION, subjects_of
+from mostlyright.questions import (
+    HARDER_GENERATOR_VERSION,
+    UNIT_TEMPLATES,
+    UNITS_GENERATOR_VERSION,
+    subjects_of,
+)
 
 #: The first published edition of the harder set, and the digest of its questions.
 HARDER, HARDER_DIGEST = (
@@ -34,8 +42,15 @@ SECOND, SECOND_DIGEST = (
 )
 
 
+#: The first edition of the physics and chemistry set, and the digest of its questions.
+UNITS, UNITS_DIGEST = (
+    "units-2026-12",
+    "a4e16d7d0a8ecbf31517264ed95280997ee4a97eb086f9ffb5a2701dbcf3ccef",
+)
+
+
 def test_packaged_editions() -> None:
-    assert packaged_editions() == ["demo", HARDER, "pilot", SECOND]
+    assert packaged_editions() == ["demo", HARDER, "pilot", SECOND, UNITS]
     demo, pilot = load_edition("demo"), load_edition("pilot")
     assert Counter(q.subject for q in demo.questions) == dict.fromkeys(subjects_of(), 20)
     assert Counter(q.subject for q in pilot.questions) == dict.fromkeys(subjects_of(), 200)
@@ -155,3 +170,44 @@ def test_an_unknown_edition_is_named_in_the_error() -> None:
 def test_an_edition_needs_at_least_one_question_per_template() -> None:
     with pytest.raises(ValueError):
         build_edition("empty", per_template=0)
+
+
+def test_the_published_units_edition_has_two_hundred_questions_in_each_subject() -> None:
+    units = load_units_edition(UNITS)
+    assert (units.name, units.sha256) == (UNITS, UNITS_DIGEST)
+    assert (units.generator_version, units.per_template) == (UNITS_GENERATOR_VERSION, 20)
+    # The salt is the output value of a pulse of a public randomness beacon: 512 bits.
+    assert len(units.salt) == 128 and int(units.salt, 16) > 0
+    subjects = subjects_of(UNITS_GENERATOR_VERSION)
+    assert subjects == ["physics", "chemistry"]
+    assert Counter(q.subject for q in units.questions) == dict.fromkeys(subjects, 200)
+    assert set(Counter((q.subject, q.template) for q in units.questions).values()) == {20}
+    assert len(UNIT_TEMPLATES) == 20
+    assert {q.kind for q in units.questions} == {"quantity"}
+    assert len({q.id for q in units.questions}) == 400
+    assert len({q.prompt for q in units.questions}) == 400
+    # The edition can be made again from its name and its salt, question for question.
+    rebuilt = build_edition(
+        UNITS, per_template=units.per_template, salt=units.salt, generator=UNITS_GENERATOR_VERSION
+    )
+    assert rebuilt.sha256 == units.sha256 and rebuilt.questions == units.questions
+    # It is an edition of its own set: neither the harder table nor the first takes it.
+    with pytest.raises(ValueError, match="harder"):
+        load_harder_edition(UNITS)
+    with pytest.raises(ValueError, match="whose answer has a unit"):
+        load_units_edition("pilot")
+
+
+def test_every_answer_of_the_units_edition_is_right_as_asked_for_and_as_shown() -> None:
+    for question in load_units_edition(UNITS).questions:
+        spec = question.spec()
+        assert browser_check(spec), question.id
+        reference = read_reference(question.answer)
+        # With three significant figures, as the question asks for it, and as a page shows it.
+        asked = rounded_quantity(reference.value, reference.unit)
+        for text in (asked, shown_quantity(question.answer)):
+            verdict = check_answer(f"ANSWER: {text}", spec)
+            assert verdict.outcome.value == "correct", (question.id, text, verdict)
+        # Without its unit the same number is not an answer.
+        bare = check_answer(f"ANSWER: {asked.split(' ', 1)[0]}", spec)
+        assert (bare.outcome.value, bare.reason) == ("invalid", "no_unit"), question.id

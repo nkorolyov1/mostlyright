@@ -9,6 +9,6 @@
 # date.  Without a step, the page leaves the part out.
 
 [[step]]
-when = "From May 2027"
-text = """Questions of first-year physics and chemistry, where an answer has a
-unit."""
+when = "January 2027"
+text = """Questions of geometry: lengths, angles, areas and volumes of figures
+in the plane and in space, with a table of their own."""

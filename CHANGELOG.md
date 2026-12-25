@@ -14,7 +14,8 @@ The first release.
   `harder-2026-12` (600 questions of the size of an exam question). Every
   reference answer is computed in two independent ways.
 - Questions of first-year physics and chemistry, ten question types in each,
-  whose answer is a number with its unit.
+  whose answer is a number with its unit: the edition `units-2026-12` (400
+  questions).
 - A checker that reads the final answer of a reply and compares it with the
   reference answer by computation, with four outcomes: right, wrong, declined
   and invalid. For an answer with a unit it knows a table of units: any unit

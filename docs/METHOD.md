@@ -136,7 +136,7 @@ An edition is stored as a file with a SHA-256 digest of its questions. Every
 log records the digest, and `mostlyright verify-edition` generates the
 edition again and compares.
 
-Four editions ship with the package:
+Five editions ship with the package:
 
 | Edition | Questions | Use |
 |---|---|---|
@@ -144,6 +144,7 @@ Four editions ship with the package:
 | `demo` | 120 (5 per template, 20 per subject) | trying the tools; too small for any decision |
 | `harder-2026-12` | 600 of the harder set (20 per template, 100 per subject) | the first edition of the harder set; its salt comes from a public randomness beacon |
 | `second-2026-12` | 1,200 (50 per template, 200 per subject) | the second edition of the first set: the types of `pilot`, drawn again; its salt comes from a public randomness beacon |
+| `units-2026-12` | 400 of the physics and chemistry set (20 per template, 200 per subject) | the first edition of the physics and chemistry set; its salt comes from a public randomness beacon |
 
 The questions of a published edition can end up in the training data of later
 models. New editions therefore draw their numbers anew; where a type has few
@@ -178,6 +179,18 @@ of the edition is
 `28aac629462ccadef07c7bc62cc4c9d74e3af3311195d400cb445f37be3c75ce`.
 74 of its questions are also asked in `pilot`, in 14 of the 24 types: such a
 type has few different questions.
+
+The salt of `units-2026-12` is the output value of pulse 2079004 of the same
+chain, which carries the time 25 December 2026, 12:42 UTC:
+<https://beacon.nist.gov/beacon/2.0/chain/2/pulse/2079004>.
+The question types of the physics and chemistry set (generator `units-0.1`)
+and the rules of their check were in the public repository of the program
+before that minute (commit `3ef5bc4`, pushed at 12:29 UTC), so
+nobody could know or choose the 400 questions earlier, and anyone can make
+them again from the value. The value was fetched once, at 12:43 UTC,
+as the newest pulse of that moment, and the edition was made from it within
+minutes; no other value was tried. The digest of the edition is
+`a4e16d7d0a8ecbf31517264ed95280997ee4a97eb086f9ffb5a2701dbcf3ccef`.
 
 ### Editions made from a question file
 

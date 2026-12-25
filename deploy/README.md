@@ -458,13 +458,15 @@ answers are in. To take it off the page, remove the line; the logs stay.
 The guide can ask questions of first-year physics and chemistry, whose answer
 is a number with its unit, and show the results in a table of their own. Name
 their edition in the file of models, before the first table. The file of
-models of this bundle leaves it off. Make an edition ("Physics and chemistry"
-in the README of the project), copy the file to `/etc/mostlyright` and give
-its path:
+models of this bundle leaves it off: take the `#` away from its line.
 
 ```toml
-units_edition = "/etc/mostlyright/units-2027.jsonl"
+units_edition = "units-2026-12"
 ```
+
+That edition ships with the program: 400 questions. For another one, make it
+("Physics and chemistry" in the README of the project), copy its file to
+`/etc/mostlyright` and give the path of the file in that line.
 
 A model gets these questions in the sessions after its run, the harder
 questions and the tests below are finished, and before a second edition:

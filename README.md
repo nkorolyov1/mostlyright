@@ -77,6 +77,10 @@ Version 0.1. What has been done and what has not:
   24 types of `pilot`, drawn again on 25 December 2026 from a value of the
   same beacon. 74 of its 1,200 questions are also questions of `pilot`. The
   guide has asked it since that day.
+- The first edition of the questions of physics and chemistry is
+  `units-2026-12`: 400 questions of 20 types, drawn on 25 December 2026 from a
+  value of the same beacon, after the types and the rules of the check were
+  public. The guide has asked it since that day.
 - Real models have been asked since 21 December 2026: first the five models
   that cost nothing to call, in daily sessions on a server, and since
   22 December 2026 models of Anthropic through Claude Code, on the maker's
@@ -128,7 +132,7 @@ for any decision. Options of the task:
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-T edition=NAME` | `pilot` | a packaged edition (`pilot`, `demo`, `second-2026-12` with the types of `pilot` drawn again, or `harder-2026-12` with harder questions) or the path of an edition file |
+| `-T edition=NAME` | `pilot` | a packaged edition (`pilot`, `demo`, `second-2026-12` with the types of `pilot` drawn again, `harder-2026-12` with harder questions, or `units-2026-12` with questions of physics and chemistry) or the path of an edition file |
 | `-T subjects=a,b` | all of the edition | subject keys to keep |
 | `-T decline_option=false` | `true` | do not tell the model that it may answer `ANSWER: UNKNOWN` |
 
@@ -328,10 +332,11 @@ uv run mostlyright build-edition units-2027 --units --per-template 20 --salt "a 
 uv run mostlyright simulate --out out --units units-2027.jsonl
 ```
 
-For real models, name the file in the file of models:
+For real models, name the file in the file of models, or the edition
+`units-2026-12`, which ships with the package (400 questions):
 
 ```toml
-units_edition = "units-2027.jsonl"
+units_edition = "units-2026-12"
 ```
 
 A model then gets these questions after the harder questions and the three

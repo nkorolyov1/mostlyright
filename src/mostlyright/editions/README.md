@@ -10,6 +10,7 @@ the SHA-256 digest of its questions. Every other line is one question.
 | `demo` | 120 | to see that a model and its key work; too small for any decision |
 | `harder-2026-12` | 600 | the harder questions, for the second table of the guide |
 | `second-2026-12` | 1,200 | the second edition: the types of `pilot`, drawn again with new numbers |
+| `units-2026-12` | 400 | questions of physics and chemistry, whose answer is a number with its unit |
 
 `mostlyright verify-edition NAME` builds an edition again from its name and
 its salt, and compares the result with the file.
@@ -22,6 +23,10 @@ The salt of `second-2026-12` is the output value of pulse 2078836 of the same
 chain, of 25 December 2026, 09:54 UTC:
 <https://beacon.nist.gov/beacon/2.0/chain/2/pulse/2078836>.
 74 of its 1,200 questions are also questions of `pilot`.
+
+The salt of `units-2026-12` is the output value of pulse 2079004 of the same
+chain, of 25 December 2026, 12:42 UTC:
+<https://beacon.nist.gov/beacon/2.0/chain/2/pulse/2079004>.
 
 ## Licence
 

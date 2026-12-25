@@ -9,6 +9,20 @@
 [[change]]
 date = 2026-12-25
 part = "pages"
+text = """The guide asks questions of first-year physics and chemistry: 400 questions of 20 \
+types, ten in each subject, whose answer is a number with its unit. They were drawn from a \
+value that a public randomness beacon gave out on 25 December 2026 at 12:42 UTC, after the \
+question types and the rules of their check were public. An answer is right when its unit is of the \
+right kind and its value is within 1% of the computed one; a number without its unit is \
+counted as unreadable, not as wrong. A model is asked these questions after the further tests \
+and before the second edition. Their results have a table of their own and are never added to \
+those of the questions of mathematics, and each of the two subjects has a page of its own \
+with questions for practice. The page About had named these questions from May 2027; it now \
+names questions of geometry for January 2027."""
+
+[[change]]
+date = 2026-12-25
+part = "pages"
 text = """The guide has a second edition of its questions: 1,200 questions of the same 24 types, \
 drawn again with new numbers from a value that a public randomness beacon gave out on 25 \
 December 2026 at 09:54 UTC. 74 of them are also questions of the first edition, where a type \
