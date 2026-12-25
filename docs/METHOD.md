@@ -107,13 +107,14 @@ An edition is stored as a file with a SHA-256 digest of its questions. Every
 log records the digest, and `mostlyright verify-edition` generates the
 edition again and compares.
 
-Three editions ship with the package:
+Four editions ship with the package:
 
 | Edition | Questions | Use |
 |---|---|---|
 | `pilot` | 1,200 (50 per template, 200 per subject) | the first full edition; empty salt |
 | `demo` | 120 (5 per template, 20 per subject) | trying the tools; too small for any decision |
 | `harder-2026-12` | 600 of the harder set (20 per template, 100 per subject) | the first edition of the harder set; its salt comes from a public randomness beacon |
+| `second-2026-12` | 1,200 (50 per template, 200 per subject) | the second edition of the first set: the types of `pilot`, drawn again; its salt comes from a public randomness beacon |
 
 The questions of a published edition can end up in the training data of later
 models. New editions therefore draw their numbers anew; where a type has few
@@ -133,6 +134,21 @@ before that minute. The value was fetched once, at 07:02 UTC, as the newest
 pulse of that moment, and the edition was made from it within minutes; no
 other value was tried. The digest of the edition is
 `85dc2baf4656a0f8991a1bd790eb884bef29890878a0750d0390547477af5fa2`.
+
+The salt of `second-2026-12` is the output value of pulse 2078836 of the same
+chain, which carries the time 25 December 2026, 09:54 UTC:
+<https://beacon.nist.gov/beacon/2.0/chain/2/pulse/2078836>.
+The generator of the first set (`0.1`) is the one that made `pilot` on
+21 December 2026: it still makes that edition again, question for question.
+The public repository of the program held it before that minute (commit
+`0855305`, pushed at 09:20 UTC), so nobody could know or choose the 1,200
+questions earlier, and anyone can make them again from the value. The value
+was fetched once, at 09:55 UTC, as the newest pulse of that moment, and the
+edition was made from it within a minute; no other value was tried. The digest
+of the edition is
+`28aac629462ccadef07c7bc62cc4c9d74e3af3311195d400cb445f37be3c75ce`.
+74 of its questions are also asked in `pilot`, in 14 of the 24 types: such a
+type has few different questions.
 
 ### Editions made from a question file
 
@@ -453,6 +469,28 @@ Some types of the harder set were chosen because models had made mistakes on
 shorter ones (section 2). Its table therefore shows how models do on such
 questions, not how often a course asks them.
 
+### The second edition
+
+The file of models can also name a second edition of the questions of the
+guide (`second_edition`): the same types, drawn again with new numbers. It
+must come from the generator version of the edition of the guide and hold
+other questions; an edition made from a question file has none. A model is
+asked its questions last, after the further tests, by the same task and with
+the same prompt, settings and checker. A log made with another prompt, another
+method version or another option to decline is not used.
+
+The results are a report of their own inside the report, as for the harder
+questions: their own table, warnings and leading groups, by the rules of this
+section, with the number of pairs of model and subject tested in that edition
+alone. No figure adds the two editions.
+
+The guide makes no test of whether a model did differently in the two
+editions. A model has one run in each, and a second run with the same
+questions can already give slightly different counts (section 8), so a small
+difference between its two tables is not a finding. The page says how many
+questions of the second edition the first one asks as well; they are asked
+again like every other question.
+
 ## 6. How a result is published
 
 - A warning is written as a measured fact: model and version, subject, date
@@ -529,7 +567,8 @@ test, of the picture test and of the graph test of the versions above.
   the subject.
 - **Public templates.** The numbers of a new edition are new, but the
   question types are known. A model trained on these types would do better
-  here than on course work in general.
+  here than on course work in general. A second edition shows what depends on
+  the numbers of the questions; it cannot show this.
 - **Difficulty is not calibrated.** The three levels are the author's
   ordering. They have not been tested on students.
 - **One run for each effort shown.** The same model in a chat product, with
@@ -801,9 +840,9 @@ With 120 pictures and 10 models tested, a warning needs 22 wrong answers
 
 Version 1. A fourth measurement, made only when the file of models switches it
 on (`graph_test = true`), and only for the models that can be given a picture
-(`pictures = true`). Such a model is asked after everything else: the
-questions of the guide and, where they are switched on, the harder questions,
-the wrong-suggestion test and the picture test.
+(`pictures = true`). Such a model is asked after the questions of the guide
+and, where they are switched on, the harder questions, the wrong-suggestion
+test and the picture test. Only a second edition (section 5) is asked later.
 
 A first course in calculus often gives a function by its graph and not by a
 formula, and asks for a value, a slope, an area or the number of solutions of

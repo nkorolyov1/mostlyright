@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -11,8 +12,10 @@ from mostlyright.edition import (
     build_edition,
     load_edition,
     load_harder_edition,
+    load_second_edition,
     packaged_editions,
     read_edition,
+    repeated,
     write_edition,
 )
 from mostlyright.questions import HARDER_GENERATOR_VERSION, SUBJECTS
@@ -24,8 +27,15 @@ HARDER, HARDER_DIGEST = (
 )
 
 
+#: The second edition of the questions of the guide, and the digest of its questions.
+SECOND, SECOND_DIGEST = (
+    "second-2026-12",
+    "28aac629462ccadef07c7bc62cc4c9d74e3af3311195d400cb445f37be3c75ce",
+)
+
+
 def test_packaged_editions() -> None:
-    assert packaged_editions() == ["demo", HARDER, "pilot"]
+    assert packaged_editions() == ["demo", HARDER, "pilot", SECOND]
     demo, pilot = load_edition("demo"), load_edition("pilot")
     assert Counter(q.subject for q in demo.questions) == dict.fromkeys(SUBJECTS, 20)
     assert Counter(q.subject for q in pilot.questions) == dict.fromkeys(SUBJECTS, 200)
@@ -65,6 +75,54 @@ def test_the_published_harder_edition_can_be_generated_again() -> None:
     )
     assert rebuilt.sha256 == stored.sha256
     assert rebuilt.questions == stored.questions
+
+
+def test_the_published_second_edition_draws_the_first_one_again() -> None:
+    pilot = load_edition("pilot")
+    second = load_second_edition(SECOND, pilot)
+    assert (second.name, second.sha256) == (SECOND, SECOND_DIGEST)
+    assert (second.generator_version, second.per_template) == (
+        pilot.generator_version,
+        pilot.per_template,
+    )
+    # The salt is the output value of a pulse of a public randomness beacon: 512 bits.
+    assert len(second.salt) == 128 and int(second.salt, 16) > 0
+    types = Counter((q.subject, q.template, q.level, q.kind) for q in second.questions)
+    assert types == Counter((q.subject, q.template, q.level, q.kind) for q in pilot.questions)
+    assert Counter(q.subject for q in second.questions) == dict.fromkeys(SUBJECTS, 200)
+    assert len({q.id for q in second.questions}) == 1200
+    assert len({q.prompt for q in second.questions}) == 1200
+    # A type with few different questions gives some of them in both editions.
+    assert repeated(pilot, second) == 74
+    assert repeated(pilot, second) == len(
+        {q.prompt for q in pilot.questions} & {q.prompt for q in second.questions}
+    )
+    assert repeated(pilot, pilot) == 1200
+
+
+@pytest.mark.slow
+def test_the_published_second_edition_can_be_generated_again() -> None:
+    stored = load_edition(SECOND)
+    rebuilt = build_edition(SECOND, per_template=stored.per_template, salt=stored.salt)
+    assert rebuilt.sha256 == stored.sha256
+    assert rebuilt.questions == stored.questions
+
+
+def test_a_second_edition_holds_the_types_of_the_first_and_other_questions(
+    tmp_path: Path,
+) -> None:
+    demo = load_edition("demo")
+    with pytest.raises(ValueError, match="holds the questions of 'demo' itself"):
+        load_second_edition("demo", demo)
+    with pytest.raises(ValueError, match=r"of the set harder-0\.2, not 0\.1"):
+        load_second_edition(HARDER, demo)
+    again = build_edition("again", per_template=1, salt="another draw")
+    path = tmp_path / "again.jsonl"
+    write_edition(again, path)
+    assert load_second_edition(str(path), demo) == again
+    # A question file has no types to draw again.
+    with pytest.raises(ValueError, match="made from a question file"):
+        load_second_edition(str(path), replace(demo, generator_version="question-file-1"))
 
 
 def test_a_changed_file_is_refused(tmp_path: Path) -> None:

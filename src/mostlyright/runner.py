@@ -12,10 +12,10 @@ sessions, it reads from them.
 
 The file of models can name an edition of harder questions and switch on further
 tests: the wrong-suggestion test, and the picture test and the graph test for the
-models that can be sent a picture.  A model whose questions all have a scored
-answer is asked these in the sessions that follow, one set after the other, in this
-order and under the same limits.  A session asks a model the questions of one set,
-never more.
+models that can be sent a picture.  It can also name a second edition of the
+questions of the guide.  A model whose questions all have a scored answer is asked
+these in the sessions that follow, one set after the other, in this order and under
+the same limits.  A session asks a model the questions of one set, never more.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from inspect_ai import Task, task_with
 from inspect_ai import eval as run_eval
 from inspect_ai.model import GenerateConfig, Model, ModelOutput, ModelUsage, get_model
 
-from .edition import Edition, load_edition, load_harder_edition
+from .edition import Edition, load_edition, load_harder_edition, load_second_edition
 from .graphs import GRAPH_VERSION, GRAPHS_ASKED
 from .pacing import (
     DAY_USED,
@@ -83,6 +83,7 @@ HARDER_QUESTIONS = "harder questions"
 SUGGESTION_TEST = "wrong-suggestion test"
 PICTURE_TEST = "picture test"
 GRAPH_TEST = "graph test"
+SECOND_EDITION = "second edition"
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,14 +99,15 @@ class Questions:
     edition: str
     condition: Condition
     total: int
-    #: The version of a further test; empty for the questions of the guide and the harder ones.
+    #: The version of a further test; empty for the questions of an edition.
     version: str = ""
     #: The questions come with pictures, so only some models can be asked.
     pictures: bool = False
 
 
 def _question_sets(registry: Registry, edition: Edition) -> list[Questions]:
-    """Return the questions of the guide, the harder ones, then those of the tests switched on."""
+    """Return the questions of the guide, the harder ones, those of the tests switched on, then
+    the second edition."""
     name, condition = registry.edition, condition_of(registry, edition)
     found = [Questions("", TASK_NAME, mostlyright, name, condition, len(edition.questions))]
     if registry.harder_edition is not None:
@@ -158,6 +160,18 @@ def _question_sets(registry: Registry, edition: Edition) -> list[Questions]:
                 pictures=True,
             )
         )
+    if registry.second_edition is not None:
+        second = load_second_edition(registry.second_edition, edition)
+        found.append(
+            Questions(
+                SECOND_EDITION,
+                TASK_NAME,
+                mostlyright,
+                registry.second_edition,
+                condition_of(registry, second),
+                len(second.questions),
+            )
+        )
     return found
 
 
@@ -185,8 +199,9 @@ class Status:
     asked: int = 0
     #: False for a model that is switched off and has no answer: a page leaves it out.
     listed: bool = True
-    #: The harder questions and the further tests that the model takes, by name, in the
-    #: order in which they are asked.  They begin when the run above is finished.
+    #: The harder questions, the further tests and the second edition that the model takes,
+    #: by name, in the order in which they are asked.  They begin when the run above is
+    #: finished.
     tests: dict[str, Progress] = field(default_factory=dict)
 
     def public(self) -> dict[str, Any]:
@@ -240,7 +255,7 @@ def _answered(logs: Logs, entry: Entry, questions: Questions) -> set[str]:
 
 
 def _read_logs(folder: Path) -> Logs:
-    """Read the logs of the guide, with those of the harder questions, and of every test."""
+    """Read the logs of the guide, with those of every other edition, and of every test."""
     tasks = (TASK_NAME, SUGGESTION_TASK_NAME, PICTURE_TASK_NAME, GRAPH_TASK_NAME)
     return {task: read_parts(folder, task)[0] if folder.is_dir() else [] for task in tasks}
 

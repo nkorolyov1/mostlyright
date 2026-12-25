@@ -9,14 +9,16 @@ on the guide's page Method.
 The first release.
 
 - Questions of six subjects of university mathematics, made from templates:
-  the edition `pilot` (1,200 questions) and the edition `harder-2026-12` (600
-  questions of the size of an exam question). Every reference answer is
-  computed in two independent ways.
+  the edition `pilot` (1,200 questions), its second edition `second-2026-12`
+  (the same types, drawn again with new numbers) and the edition
+  `harder-2026-12` (600 questions of the size of an exam question). Every
+  reference answer is computed in two independent ways.
 - A checker that reads the final answer of a reply and compares it with the
   reference answer by computation, with four outcomes: right, wrong, declined
   and invalid.
-- Tasks for Inspect: the questions of the guide, the harder questions, the
-  wrong-suggestion test, the picture test and the graph test.
+- Tasks for Inspect: the questions of the guide, the harder questions, a
+  second edition, the wrong-suggestion test, the picture test and the graph
+  test.
 - A runner that asks several models inside the limits of their providers, in
   parts, and joins the parts.
 - A report with two rules fixed in advance (a warning and a leading group),

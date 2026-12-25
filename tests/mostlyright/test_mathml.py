@@ -10,7 +10,7 @@ from mostlyright.edition import load_edition
 from mostlyright.mathml import Unknown, latex_to_mathml, text_with_math
 
 
-@pytest.mark.parametrize("name", ["pilot", "demo", "harder-2026-12"])
+@pytest.mark.parametrize("name", ["pilot", "demo", "harder-2026-12", "second-2026-12"])
 def test_every_question_and_answer_of_a_packaged_edition_is_drawn(name: str) -> None:
     for question in load_edition(name).questions:
         for text in (question.prompt, f"${question.answer_latex}$"):

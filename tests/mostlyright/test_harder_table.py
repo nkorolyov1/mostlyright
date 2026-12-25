@@ -469,8 +469,8 @@ def test_the_page_shows_the_harder_question_after_the_question_of_the_day(
     assert "No AI model has answered it wrongly so far." in shown.split("</section>", 1)[0]
 
     # Every change has an identifier of its own in the feed, also on the same day.
-    kinds = Counter((event.kind, event.harder) for event in daily.events)
-    assert kinds["answers", True] == kinds["answers", False] == 1
+    kinds = Counter((event.kind, event.part) for event in daily.events)
+    assert kinds["answers", "harder"] == kinds["answers", ""] == 1
     feed = render_feed(report, daily)
     ids = re.findall(r"<id>([^<]+)</id>", feed)
     assert len(ids) == len(set(ids)) == len(daily.events) + 1
@@ -511,16 +511,17 @@ def _names(minimum: int = 100) -> SimpleNamespace:
         labels={"google/a": {"name": "Model A"}},
         efforts={"google/a": [""]},
         harder=SimpleNamespace(subjects=subjects),
+        second=None,
         rules={"minimum_questions": minimum},
     )
 
 
 def test_the_news_tell_the_two_sets_apart() -> None:
     few = [_part("google/a", "2027-01-10", ["correct"] * 8 + ["incorrect"] * 2, "algebra", 10)]
-    found = events(history(few, HARDER), ["algebra", "integral_calc"], harder=True)
-    assert [(event.kind, event.harder) for event in found] == [
-        ("answers", True),
-        ("finished", True),
+    found = events(history(few, HARDER), ["algebra", "integral_calc"], part="harder")
+    assert [(event.kind, event.part) for event in found] == [
+        ("answers", "harder"),
+        ("finished", "harder"),
     ]
     assert all(event.key.startswith("harder/2027-01-10/") for event in found)
     assert event_words(found[0], _names())[1] == (
@@ -536,7 +537,7 @@ def test_the_news_tell_the_two_sets_apart() -> None:
     ]
     words = {
         event.kind: event_words(event, _names())
-        for event in events(history(many, HARDER), ["algebra", "integral_calc"], harder=True)
+        for event in events(history(many, HARDER), ["algebra", "integral_calc"], part="harder")
     }
     assert words["finished"] == (
         "Model A finished the harder questions of 2 subjects",

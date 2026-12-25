@@ -170,6 +170,7 @@ def test_the_subjects_a_model_finishes_on_one_day_make_one_change() -> None:
         labels={"google/a": {"name": "Model A"}},
         efforts={"google/a": [""]},
         harder=None,
+        second=None,
         rules={"minimum_questions": 100},
     )
     assert event_words(finished, report) == (

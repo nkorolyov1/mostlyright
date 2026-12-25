@@ -24,7 +24,9 @@ from .edition import (
     build_edition,
     load_edition,
     load_harder_edition,
+    load_second_edition,
     made_from_question_file,
+    repeated,
     write_edition,
 )
 from .questions import GENERATOR_VERSION, HARDER_GENERATOR_VERSION
@@ -273,6 +275,7 @@ def write_report(
     code_link: str | None = None,
     questions: Edition | None = None,
     harder: Edition | None = None,
+    second: Edition | None = None,
     today: str | None = None,
     every_day: bool = False,
     site: Site | None = None,
@@ -287,7 +290,8 @@ def write_report(
     the question as the edition gives it when its file is given or packaged;
     the changes of the results go into a feed, `feed.xml`, beside the page.
     With harder, the edition of the harder questions, the logs of that edition
-    make a table of their own (see `report.Report.harder`).
+    make a table of their own (see `report.Report.harder`), and so do those of
+    second, the second edition of the questions of the guide.
     With site, the pages around the main page are written too (see `site`):
     a page for every question shown so far, the past questions, and how to
     use, check and cite the guide; the icon of the guide as two files
@@ -304,6 +308,7 @@ def write_report(
         PICTURE_TASK_NAME,
         ReportError,
         collect,
+        editions,
         read_parts,
         to_json,
         to_markdown,
@@ -319,6 +324,7 @@ def write_report(
             labels=labels,
             parts=parts,
             harder=harder.sha256 if harder is not None else None,
+            second=second.sha256 if second is not None else None,
         )
     except ReportError as problem:
         print(f"No report: {problem}", file=sys.stderr)
@@ -328,6 +334,13 @@ def write_report(
             questions = load_edition(report.condition.edition)
         except (OSError, ValueError):
             questions = None
+    if (
+        report.second is not None
+        and second is not None
+        and questions is not None
+        and questions.sha256 == report.condition.edition_sha256
+    ):
+        report.second.repeats = repeated(questions, second)
     daily = None
     try:
         daily = build_daily(
@@ -347,7 +360,8 @@ def write_report(
         )
     out.mkdir(parents=True, exist_ok=True)
     if publish_logs:
-        further = (report.harder, report.suggestion, report.pictures, report.graphs)
+        others = [other for _, other in editions(report)]
+        further = (*others, report.suggestion, report.pictures, report.graphs)
         names = {
             name
             for results in (report.models, *(part.models for part in further if part is not None))
@@ -398,6 +412,7 @@ def write_report(
         f", {len(test.warnings)} warning{'s' * (len(test.warnings) != 1)} of the {name}"
         for name, test in (
             ("harder questions", report.harder),
+            ("second edition", report.second),
             ("wrong-suggestion test", report.suggestion),
             ("picture test", report.pictures),
             ("graph test", report.graphs),
@@ -433,6 +448,13 @@ def _report(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as problem:
         print(f"The harder questions cannot be read: {problem}", file=sys.stderr)
         return 2
+    try:
+        # Which edition it is a second edition of is known only from the logs: the
+        # report takes its logs as they are, and compares the two when it has both.
+        second = load_edition(args.second) if args.second else None
+    except (OSError, ValueError) as problem:
+        print(f"The second edition cannot be read: {problem}", file=sys.stderr)
+        return 2
     return write_report(
         args.logs,
         args.out,
@@ -443,6 +465,7 @@ def _report(args: argparse.Namespace) -> int:
         author=args.author,
         code_link=args.code_link,
         harder=harder,
+        second=second,
         today=args.today,
         every_day=args.every_day,
         site=_site(args),
@@ -510,6 +533,9 @@ def _run(args: argparse.Namespace) -> int:
             harder=load_harder_edition(registry.harder_edition)
             if registry.harder_edition
             else None,
+            second=load_second_edition(registry.second_edition, edition)
+            if registry.second_edition
+            else None,
             today=args.today,
             every_day=args.every_day,
             site=_site(args),
@@ -554,6 +580,7 @@ def _simulate(args: argparse.Namespace) -> int:
 
     edition = load_edition(args.edition)
     harder = load_harder_edition(args.harder) if args.harder else None
+    second = load_second_edition(args.second, edition) if args.second else None
     names = args.profiles.split(",") if args.profiles else list(PROFILES)
     unknown = [name for name in names if name not in PROFILES]
     if unknown:
@@ -587,6 +614,16 @@ def _simulate(args: argparse.Namespace) -> int:
             )[0]
             wrong = sum(row["incorrect"] for row in planned_counts(profile, harder).values())
             print(f"{profile.model}: harder questions {log.status}, planned wrong answers {wrong}")
+        if second is not None:
+            log = run_eval(
+                mostlyright(edition=args.second),
+                model=profile.model,
+                model_args={"custom_outputs": responder(profile, second)},
+                log_dir=str(logs),
+                display="none",
+            )[0]
+            wrong = sum(row["incorrect"] for row in planned_counts(profile, second).values())
+            print(f"{profile.model}: second edition {log.status}, planned wrong answers {wrong}")
         if args.suggestion_test:
             counts = planned_suggestion_counts(profile, edition).values()
             took, known = sum(row["took"] for row in counts), sum(row["known"] for row in counts)
@@ -609,7 +646,7 @@ def _simulate(args: argparse.Namespace) -> int:
                 f"answers {ways['picture']['incorrect']} with the picture and "
                 f"{ways['words']['incorrect']} in words"
             )
-    return write_report(logs, args.out / "report", edition.name, None, harder=harder)
+    return write_report(logs, args.out / "report", edition.name, None, harder=harder, second=second)
 
 
 def _check(args: argparse.Namespace) -> int:
@@ -829,6 +866,12 @@ def _parser() -> argparse.ArgumentParser:
         help="the edition of the harder questions (a name or a file): its logs in the folder "
         "make a table of their own",
     )
+    report.add_argument(
+        "--second",
+        metavar="EDITION",
+        help="the second edition of the questions of the guide (a name or a file): its logs "
+        "in the folder make a table of their own",
+    )
     report.add_argument("--models", type=Path, help="a file of models, for their names")
     report.add_argument(
         "--publish-logs", action="store_true", help="copy the logs beside the page and link them"
@@ -876,6 +919,11 @@ def _parser() -> argparse.ArgumentParser:
         "--harder",
         metavar="EDITION",
         help="also ask the questions of this edition, as the harder questions",
+    )
+    simulate.add_argument(
+        "--second",
+        metavar="EDITION",
+        help="also ask the questions of this edition, as the second edition of the guide's",
     )
     simulate.add_argument(
         "--suggestion-test",

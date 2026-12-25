@@ -34,6 +34,7 @@ from .report import (
     Run,
     Snapshot,
     SubjectResult,
+    editions,
     history,
     join_runs,
     row_key,
@@ -338,8 +339,9 @@ class Event:
     pairs: int = 0
     #: For finished: each subject finished that day, with its result.
     finished: tuple[tuple[str, SubjectResult], ...] = ()
-    #: Whether the change is one of the results of the harder questions.
-    harder: bool = False
+    #: The edition whose results changed, by the name of its part of the report: harder
+    #: or second.  Empty for the edition of the guide.
+    part: str = ""
     #: The effort of the run that the change is about, or an empty text.
     effort: str = ""
     #: Whether that run is the first one that the guide had of its model.  The key of
@@ -351,7 +353,7 @@ class Event:
         """Return a text that names the event and stays the same in every new page."""
         who = self.model if self.original else row_key(self.model, self.effort)
         text = f"{self.day}/{self.kind}/{who}/{self.subject}"
-        return f"harder/{text}" if self.harder else text
+        return f"{self.part}/{text}" if self.part else text
 
 
 @dataclass(frozen=True, slots=True)
@@ -764,10 +766,11 @@ def _warned(snapshot: Snapshot | None) -> set[tuple[str, str]]:
     }
 
 
-def events(snapshots: list[Snapshot], subjects: list[str], *, harder: bool = False) -> list[Event]:
+def events(snapshots: list[Snapshot], subjects: list[str], *, part: str = "") -> list[Event]:
     """Return the changes between the results of consecutive days, the newest first.
 
-    With harder, they are the changes of the results of the harder questions.
+    With part, they are the changes of the results of another edition than the guide's:
+    the name of its part of the report.
     """
     found: list[Event] = []
     before: Snapshot | None = None
@@ -859,7 +862,7 @@ def events(snapshots: list[Snapshot], subjects: list[str], *, harder: bool = Fal
         today.extend(finished)
         found.extend(reversed(today))
         before = snapshot
-    return [replace(event, harder=harder) for event in reversed(found)]
+    return [replace(event, part=part) for event in reversed(found)]
 
 
 def build_daily(
@@ -877,8 +880,9 @@ def build_daily(
 
     Every question shown so far comes with it, for the pages that keep them.  With the
     logs of the picture test, its questions and the picture of the day do too; with those
-    of the graph test, its questions and the graph of the day; and with those of the harder
-    questions, one of them and the changes of their results.
+    of the graph test, its questions and the graph of the day; with those of the harder
+    questions, one of them and the changes of their results; and with those of the second
+    edition, the changes of its results.
     """
     allowed = _allowed(report)
     counted = [part for part in parts if allowed(part.model)]
@@ -887,14 +891,16 @@ def build_daily(
     changes = events(history(counted, report.condition, rules), subjects)
     used = [part for run in runs for part in run.used]
     harder = None
-    if report.harder is not None:
-        theirs, _ = join_runs(counted, report.harder.condition)
+    for name, other in editions(report):
+        theirs, _ = join_runs(counted, other.condition)
         used += [part for run in theirs for part in run.used]
-        harder = harder_question(report.harder, theirs, today, harder_edition)
-        there = [subject["key"] for subject in report.harder.subjects]
-        changes += events(history(counted, report.harder.condition, rules), there, harder=True)
-        # The newest day first; within a day, the changes of the first table come first.
-        changes.sort(key=lambda event: event.day, reverse=True)
+        if name == "harder":
+            harder = harder_question(other, theirs, today, harder_edition)
+        there = [subject["key"] for subject in other.subjects]
+        changes += events(history(counted, other.condition, rules), there, part=name)
+    # The newest day first; within a day, the changes of the first table come first, then
+    # those of the other editions in their order.
+    changes.sort(key=lambda event: event.day, reverse=True)
     latest = max((part.completed or part.created for part in used), default=report.latest_run)
     days = schedule(first_wrong(runs, allowed), today)
     last_shown = {key: (day, turns) for day, key, turns in days}

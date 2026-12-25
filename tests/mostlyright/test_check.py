@@ -257,3 +257,23 @@ def test_a_page_gets_the_values_to_check_an_answer_in_the_browser() -> None:
 
 def test_every_question_of_the_pilot_edition_can_be_checked_in_the_browser() -> None:
     assert all(browser_check(question.spec()) for question in load_edition("pilot").questions)
+
+
+def test_two_questions_of_the_second_edition_have_no_check_in_the_browser() -> None:
+    """Antiderivatives with a logarithm: too few of their points lie where it has a value.
+
+    The checker itself compares derivatives, which have a value at every point; the pages
+    offer no box for a question without a check, and show no question of this edition.
+    """
+    questions = load_edition("second-2026-12").questions
+    without = [question for question in questions if not browser_check(question.spec())]
+    assert [question.id for question in without] == [
+        "second-2026-12/integral_calc/antiderivative/036",
+        "second-2026-12/integral_calc/antiderivative/048",
+    ]
+    for question in without:
+        assert "log(x)" in question.answer
+        for answer in (question.answer, question.answer.replace("log(x)", "ln|x|") + " + C"):
+            assert check_answer(f"ANSWER: {answer}", question.spec()).outcome.value == "correct"
+        wrong = question.answer.replace("log(x)", "2*log(x)")
+        assert check_answer(f"ANSWER: {wrong}", question.spec()).outcome.value == "incorrect"

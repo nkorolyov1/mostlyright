@@ -9,6 +9,7 @@ the SHA-256 digest of its questions. Every other line is one question.
 | `pilot` | 1,200 | a full run |
 | `demo` | 120 | to see that a model and its key work; too small for any decision |
 | `harder-2026-12` | 600 | the harder questions, for the second table of the guide |
+| `second-2026-12` | 1,200 | the second edition: the types of `pilot`, drawn again with new numbers |
 
 `mostlyright verify-edition NAME` builds an edition again from its name and
 its salt, and compares the result with the file.
@@ -16,6 +17,11 @@ its salt, and compares the result with the file.
 The salt of `harder-2026-12` is the output value of pulse 2077223 of chain 2
 of the NIST Randomness Beacon, of 24 December 2026, 07:01 UTC:
 <https://beacon.nist.gov/beacon/2.0/chain/2/pulse/2077223>.
+
+The salt of `second-2026-12` is the output value of pulse 2078836 of the same
+chain, of 25 December 2026, 09:54 UTC:
+<https://beacon.nist.gov/beacon/2.0/chain/2/pulse/2078836>.
+74 of its 1,200 questions are also questions of `pilot`.
 
 ## Licence
 

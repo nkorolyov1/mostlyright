@@ -9,6 +9,17 @@
 [[change]]
 date = 2026-12-25
 part = "pages"
+text = """The guide has a second edition of its questions: 1,200 questions of the same 24 types, \
+drawn again with new numbers from a value that a public randomness beacon gave out on 25 \
+December 2026 at 09:54 UTC. 74 of them are also questions of the first edition, where a type \
+has few different questions. A model is asked the second edition after all its other questions. \
+Its results have a table of their own on the main page and on the page of each subject, by the \
+same rules, and are never added to those of the first edition. The page About had named a \
+second edition for February 2027."""
+
+[[change]]
+date = 2026-12-25
+part = "pages"
 text = """A page of practice questions opens at its title. Until now it opened scrolled down to \
 the question shown, with the title of the page out of sight. As before, the address names the \
 question shown, and a link with such an address opens at that question."""

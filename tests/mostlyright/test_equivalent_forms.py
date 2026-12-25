@@ -125,3 +125,8 @@ def test_forms_written_by_sympy_for_the_demo_edition() -> None:
 @pytest.mark.slow
 def test_forms_written_by_sympy_for_the_pilot_edition() -> None:
     check_edition("pilot")
+
+
+@pytest.mark.slow
+def test_forms_written_by_sympy_for_the_second_edition() -> None:
+    check_edition("second-2026-12")

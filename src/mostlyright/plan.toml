@@ -9,13 +9,6 @@
 # date.  Without a step, the page leaves the part out.
 
 [[step]]
-when = "February 2027"
-text = """A second edition of the questions: the same types of question,
-drawn again with new numbers, so that the answers of the first edition are of
-little use. A few questions can come out the same, where a type has few
-different ones."""
-
-[[step]]
 when = "From May 2027"
 text = """Questions of first-year physics and chemistry, where an answer has a
 unit."""

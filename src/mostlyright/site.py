@@ -7,7 +7,8 @@ after its identifier, which never changes: a link on a worksheet stays good.
 The folders above it list the past questions of its subject and its topic,
 and a trail at the top of the page leads to them.  Each subject has a page of
 its own as well, in a folder named after its key: how each model did in it, in the
-questions of the guide and in the harder ones, and its past questions.
+questions of the guide, in the harder ones and in those of the second edition, and its
+past questions.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import hashlib
 import re
 import tomllib
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html import escape, unescape
 from importlib import resources
 from typing import Any
@@ -35,24 +36,26 @@ from .naming import NAME, TITLE
 from .page import (
     GRAPHS_ADDRESS,
     MAIN,
+    OTHERS,
     PICTURES_ADDRESS,
     Citation,
     Site,
     addressed,
     all_in,
+    also_tables,
     band,
     citation,
     cite_body,
     document,
     few_note,
     framed,
-    harder_kind,
     latest_answers,
     long_date,
     mail_link,
     menu,
     method_section,
     names_list,
+    other_kind,
     picture_item,
     practice_address,
     practice_count,
@@ -72,7 +75,15 @@ from .page import (
     version_day,
     with_plan,
 )
-from .report import INDEPENDENCE_NOTE, REPLIES_NOTE, Report, awaited, efforts_shown, percent
+from .report import (
+    INDEPENDENCE_NOTE,
+    REPLIES_NOTE,
+    Report,
+    awaited,
+    editions,
+    efforts_shown,
+    percent,
+)
 
 #: The licence of the questions, the reports and the logs.
 LICENCE = "Creative Commons Attribution 4.0 International licence (CC BY 4.0)"
@@ -440,29 +451,41 @@ def _counts(report: Report, key: str, name: str, *, others: str = "the other sub
     return f"{words}{subject_detail(report, key, name)}"
 
 
-def _harder_part(report: Report, key: str, name: str) -> str:
-    """Return how the models did on the harder questions of a subject, or nothing."""
-    harder = report.harder
-    if harder is None:
+def _other_part(report: Report, part: str, key: str, name: str) -> str:
+    """Return how the models did in a subject on the questions of another edition, or nothing.
+
+    `part` is the name of that edition's part of the report: harder or second.
+    """
+    other: Report | None = getattr(report, part)
+    if other is None:
         return ""
-    found = next((item for item in harder.subjects if item["key"] == key), None)
+    found = next((item for item in other.subjects if item["key"] == key), None)
     if found is None:
         return ""
-    generated = not made_from_question_file(harder.condition.generator_version)
-    topics = _topics(HARDER_SUBJECT_TEMPLATES, key) if generated else ""
+    generated = not made_from_question_file(other.condition.generator_version)
+    topics = _topics(HARDER_SUBJECT_TEMPLATES, key) if generated and part == "harder" else ""
     cover = f" They cover {escape(topics)}." if topics else ""
-    few = int(found["questions"]) < int(harder.rules["minimum_questions"])
-    note = f" {few_note(harder)}" if few else ""
-    counts = _counts(harder, key, name, others="the harder questions of the other subjects")
+    few = int(found["questions"]) < int(other.rules["minimum_questions"])
+    note = f" {few_note(other)}" if few else ""
+    words = OTHERS[part]
+    counts = _counts(other, key, name, others=f"{words.these} of the other subjects")
     return (
-        '<section class="harder" id="harder" aria-labelledby="harder-title">'
-        f'<h2 class="card-head" id="harder-title">Harder questions in {escape(name)}</h2>'
-        f"<p>{int(found['questions']):,} other questions, {escape(harder_kind(harder))}.{cover} "
-        "They are checked in the same way, and their results are never added to those "
+        f'<section class="{part}" id="{part}" aria-labelledby="{part}-title">'
+        f'<h2 class="card-head" id="{part}-title">{words.title} in {escape(name)}</h2>'
+        f"<p>{int(found['questions']):,} other questions, {escape(other_kind(part, other))}."
+        f"{cover} They are checked in the same way, and their results are never added to those "
         f"above.{note}</p>"
-        f"{subject_card(harder, key, name, legend=False)}{subject_warnings(harder, key, level=3)}"
+        f"{subject_card(other, key, name, legend=False)}{subject_warnings(other, key, level=3)}"
         f"{f'<h3>Their counts and intervals</h3>{counts}' if counts else ''}</section>"
     )
+
+
+def _other_parts(report: Report, key: str, name: str) -> tuple[str, str]:
+    """Return the tables of the other editions for a subject, and the sentence that leads there."""
+    found = {part: _other_part(report, part, key, name) for part, _ in editions(report)}
+    # Only the editions that ask questions of this subject have a table on its page.
+    here = replace(report, **{part: None for part, text in found.items() if not text})
+    return "".join(found.values()), also_tables(here, " in this subject")
 
 
 def _past_questions(report: Report, daily: Daily | None, key: str, root: str) -> str:
@@ -528,12 +551,7 @@ def _subject_page(report: Report, daily: Daily | None, key: str, name: str) -> s
         if words
         else ""
     )
-    harder = _harder_part(report, key, name)
-    more = (
-        ' There is also a <a href="#harder">table of harder questions</a> in this subject.'
-        if harder
-        else ""
-    )
+    harder, more = _other_parts(report, key, name)
     source = " (from a question file)" if imported else ""
     inner = (
         f"{_trail([(root, 'Results')])}<h1>{escape(name)}</h1>"
@@ -929,15 +947,17 @@ def _versions(report: Report) -> str:
             escape(condition.generator_version),
             "a template or the random stream changes",
         ))
-    if report.harder is not None:
-        theirs = report.harder.condition
-        more = sum(int(subject["questions"]) for subject in report.harder.subjects)
+    for part, other in editions(report):
+        theirs = other.condition
+        more = sum(int(subject["questions"]) for subject in other.subjects)
         rows.append((
-            "Harder questions",
+            OTHERS[part].title,
             f"edition {escape(theirs.edition)}, {more:,} questions, generator "
             f"{escape(theirs.generator_version)}; SHA-256 digest "
             f"<code>{escape(theirs.edition_sha256)}</code>",
-            "any question or answer of this set changes",
+            "any question or answer of this edition changes"
+            if part == "second"
+            else "any question or answer of this set changes",
         ))
     if report.suggestion is not None:
         rows.append((
@@ -1038,6 +1058,7 @@ def _method_page(
         report.tested_pairs,
         question_file=made_from_question_file(report.condition.generator_version),
         harder=report.harder,
+        second=report.second,
         suggestion=report.suggestion,
         pictures=report.pictures,
         graphs=report.graphs,
@@ -1075,16 +1096,18 @@ def _method_page(
 
 
 def _harder_edition(report: Report) -> str:
-    """Return which edition the harder questions are, or nothing when there are none."""
-    if report.harder is None:
-        return ""
-    condition = report.harder.condition
-    total = sum(int(subject["questions"]) for subject in report.harder.subjects)
-    return (
-        f"<p>The harder questions are edition {escape(condition.edition)}: {total:,} questions in "
-        f"{len(report.harder.subjects)} subjects, with the SHA-256 digest "
-        f'<code class="digest">{escape(condition.edition_sha256)}</code>.</p>'
-    )
+    """Return which editions the harder questions and the second edition are, or nothing."""
+    found = ""
+    for part, other in editions(report):
+        condition = other.condition
+        total = sum(int(subject["questions"]) for subject in other.subjects)
+        what = "The second edition is" if part == "second" else "The harder questions are"
+        found += (
+            f"<p>{what} edition {escape(condition.edition)}: {total:,} questions in "
+            f"{len(other.subjects)} subjects, with the SHA-256 digest "
+            f'<code class="digest">{escape(condition.edition_sha256)}</code>.</p>'
+        )
+    return found
 
 
 def _dataset(report: Report, daily: Daily | None, *, site: Site, author: str | None) -> str:

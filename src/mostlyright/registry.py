@@ -30,8 +30,10 @@ model of the file: after that, a model is asked every second question of each
 type of the guide again, with a student's wrong answer.
 ``picture_test = true`` switches on the picture test for the models marked
 ``pictures = true``, which can be sent a picture.
-``graph_test = true`` switches on the graph test for the same models; it comes
-last.
+``graph_test = true`` switches on the graph test for the same models.
+``second_edition`` names a second edition of the questions of the guide: the
+same types of question, drawn again with new numbers.  It is asked last, and
+it has a table of its own on the page.
 """
 
 from __future__ import annotations
@@ -58,6 +60,7 @@ _TOP_KEYS = {
     "suggestion_test",
     "picture_test",
     "graph_test",
+    "second_edition",
     "limits",
     "model",
 }
@@ -217,8 +220,10 @@ class Registry:
     suggestion_test: bool = False
     #: Ask the picture test after that, of the models that can be sent a picture.
     picture_test: bool = False
-    #: Ask the graph test last, of the same models.
+    #: Ask the graph test after that, of the same models.
     graph_test: bool = False
+    #: The second edition of the questions of the guide, asked last.
+    second_edition: str | None = None
 
     @property
     def labels(self) -> dict[str, dict[str, Any]]:
@@ -465,6 +470,11 @@ def parse_registry(text: str) -> Registry:
     harder = _text(raw["harder_edition"], "harder_edition") if "harder_edition" in raw else None
     if harder == edition:
         raise RegistryError(f"harder_edition must name another edition than edition, {edition!r}")
+    second = _text(raw["second_edition"], "second_edition") if "second_edition" in raw else None
+    if second is not None and second in (edition, harder):
+        raise RegistryError(
+            f"second_edition must name another edition than edition and harder_edition, {second!r}"
+        )
     return Registry(
         edition=edition,
         decline_option=bool(raw.get("decline_option", True)),
@@ -474,6 +484,7 @@ def parse_registry(text: str) -> Registry:
         suggestion_test=_switch(raw, "suggestion_test"),
         picture_test=_switch(raw, "picture_test"),
         graph_test=_switch(raw, "graph_test"),
+        second_edition=second,
     )
 
 

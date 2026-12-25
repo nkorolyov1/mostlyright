@@ -38,6 +38,12 @@ edition = "pilot"
 # it is asked these; the page gives them a table of their own.
 # harder_edition = "harder-2026-12"
 
+# The second edition (README): the name of a packaged second edition of the
+# edition above, or the file of one: the same types of question, drawn again
+# with new numbers.  A model is asked it last, after everything else in this
+# file; the page gives it a table of its own.
+# second_edition = "second-2026-12"
+
 # The wrong-suggestion test (README): once a model has answered every question,
 # 600 of the questions are asked again with a student's wrong answer after them.
 suggestion_test = true

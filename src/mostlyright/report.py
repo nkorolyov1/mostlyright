@@ -10,7 +10,8 @@ answer is used, so a log that is added later never changes an answer that was
 already counted.
 
 The harder questions are an edition of their own.  Their logs make a second report
-inside the first, by the same rules; no figure adds the two together.
+inside the first, by the same rules; no figure adds the two together.  The second
+edition of the questions of the guide is one more, in the same way.
 
 Logs of the wrong-suggestion test are read apart from the others.  Each of
 their answers is paired with the answer of the same model to the same question
@@ -396,6 +397,11 @@ class Report:
     #: The harder questions, when their edition is named and the folder holds logs of it:
     #: a report on that edition alone, which has none of the parts above.
     harder: Report | None = None
+    #: The second edition of the questions of the guide, in the same way.
+    second: Report | None = None
+    #: In the report on a second edition: how many of its questions the edition of the
+    #: guide asks as well.  None when the two editions were not compared.
+    repeats: int | None = None
     #: For every model, the efforts of its runs in any part of the guide, the highest
     #: first.  A model with more than one is named with its effort wherever a run is meant.
     efforts: dict[str, list[str]] = field(default_factory=dict)
@@ -1319,10 +1325,20 @@ def _edition_report(
     return report, by_model, skipped
 
 
-def _harder_report(
+#: The editions that a report can hold beside the edition of the guide, by the name of
+#: their part of the report, in the order in which a page shows them.
+EDITIONS = ("harder", "second")
+
+
+def editions(report: Report) -> list[tuple[str, Report]]:
+    """Return the other editions that a report holds, each with the name of its part."""
+    return [(name, found) for name in EDITIONS if (found := getattr(report, name)) is not None]
+
+
+def _other_edition(
     parts: list[Part], condition: Condition, rules: Rules
 ) -> tuple[Report | None, list[dict[str, str]]]:
-    """Report the harder questions, asked under the condition of the guide's own questions.
+    """Report another edition, asked under the condition of the guide's own questions.
 
     Nothing but the edition may differ: a log made with another prompt, method or option
     to decline is not used, and is returned with the others that were not.
@@ -1356,6 +1372,7 @@ def collect(
     suggestion_rules: SuggestionRules = DEFAULT_SUGGESTION_RULES,
     parts: tuple[list[Part], list[dict[str, str]]] | None = None,
     harder: str | None = None,
+    second: str | None = None,
 ) -> Report:
     """Read the logs in a folder and build the report.
 
@@ -1363,23 +1380,35 @@ def collect(
     `Report.labels`); only those of models in the report are kept.  Logs of
     the further tests add their results (see `Report.suggestion`,
     `Report.pictures` and `Report.graphs`), and so do those of the harder
-    questions when their edition is named, by its name or its digest (see
-    `Report.harder`).
+    questions and of the second edition when their editions are named, each by
+    its name or its digest (see `Report.harder` and `Report.second`).
     The logs of the guide may be given as `read_parts` returned them, so that
     they are read once.
     """
     parts, unread = parts if parts is not None else read_parts(log_dir)
-    harder_parts = [part for part in parts if harder and _of_edition(part.condition, harder)]
-    parts = [part for part in parts if not harder or not _of_edition(part.condition, harder)]
+    named = {"harder": harder, "second": second}
+    apart: dict[str, list[Part]] = {name: [] for name in EDITIONS}
+    of_the_guide = []
+    for part in parts:
+        home = next(
+            (name for name in EDITIONS if named[name] and _of_edition(part.condition, named[name])),
+            None,
+        )
+        (apart[home] if home is not None else of_the_guide).append(part)
+    parts = of_the_guide
     if not parts:
         raise ReportError(f"There is no log of the task {TASK_NAME} in {log_dir}.")
     condition = _choose_condition(parts, edition, decline_option)
     report, by_model, skipped = _edition_report(parts, condition, rules)
     if report is None:
         raise ReportError("No log of this edition holds a scored answer.")
-    report.harder, unused = _harder_report(harder_parts, condition, rules)
-    if report.harder is not None and report.harder.simulated != report.simulated:
-        report.simulated = "some"
+    unused: list[dict[str, str]] = []
+    for name in EDITIONS:
+        found, left = _other_edition(apart[name], condition, rules)
+        setattr(report, name, found)
+        unused += left
+        if found is not None and found.simulated != report.simulated:
+            report.simulated = "some"
     # A log that cannot be read is already in `unread`, whichever task it belongs to.
     report.suggestion, unpaired = _suggestion_report(
         read_parts(log_dir, SUGGESTION_TASK_NAME)[0], condition, by_model, rules, suggestion_rules
@@ -1403,14 +1432,14 @@ def collect(
     for test in (report.pictures, report.graphs):
         if test is not None:
             shown |= {result.model for result in test.models}
-    if report.harder is not None:
-        there = {model.model for model in report.harder.models}
-        report.harder.labels = known(there)
+    for _, other in editions(report):
+        there = {model.model for model in other.models}
+        other.labels = known(there)
         shown |= there
     report.labels = known(shown)
     report.efforts = _efforts(report)
-    if report.harder is not None:
-        report.harder.efforts = report.efforts
+    for _, other in editions(report):
+        other.efforts = report.efforts
     return report
 
 
@@ -1418,8 +1447,7 @@ def _efforts(report: Report) -> dict[str, list[str]]:
     """Return, for every model, the efforts of its runs in any part of a report."""
     found: dict[str, set[str]] = {}
     lists: list[Sequence[AnyResult]] = [report.models]
-    if report.harder is not None:
-        lists.append(report.harder.models)
+    lists += [other.models for _, other in editions(report)]
     if report.suggestion is not None:
         lists.append(report.suggestion.models)
     if report.pictures is not None:
@@ -1480,8 +1508,8 @@ def history(
 def to_json(report: Report) -> str:
     """Return the report as JSON text; it has no key for a further part that it does not have."""
     data = asdict(report)
-    for found in (data, data["harder"] or {}):
-        for part in ("suggestion", "pictures", "graphs", "harder"):
+    for found in (data, *(data[name] or {} for name in EDITIONS)):
+        for part in ("suggestion", "pictures", "graphs", *EDITIONS, "repeats"):
             if part in found and found[part] is None:
                 del found[part]
     return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
@@ -1871,15 +1899,44 @@ def _markdown_two_ways(
     return [*lines, ""]
 
 
-def _markdown_harder(report: Report) -> list[str]:
-    """Return the section of the harder questions, from the report on their edition."""
+def repeats_sentence(repeats: int | None) -> str:
+    """Return how many questions of a second edition the first one asks as well, or nothing."""
+    if repeats is None:
+        return ""
+    if repeats == 0:
+        return "None of them is a question of the first edition."
+    if repeats == 1:
+        return (
+            "One of them is also a question of the first edition: a type with few different "
+            "questions can give the same one twice."
+        )
+    return (
+        f"{repeats:,} of them are also questions of the first edition: a type with few "
+        "different questions can give the same one twice."
+    )
+
+
+def _markdown_edition(name: str, report: Report) -> list[str]:
+    """Return the section of another edition, from the report on it."""
     names = {subject["key"]: subject["name"] for subject in report.subjects}
     total = sum(int(subject["questions"]) for subject in report.subjects)
+    if name == "second":
+        title, mark = "Second edition", "second edition"
+        again = repeats_sentence(report.repeats)
+        what = (
+            f"{total:,} other questions in the same subjects, of the same types as above, "
+            f"drawn again with new numbers.{f' {again}' if again else ''}"
+        )
+    else:
+        title, mark = "Harder questions", "harder questions"
+        what = (
+            f"{total:,} other questions in the same subjects, of the size of an exam question: "
+            "several steps, or a step at which a routine solution goes wrong."
+        )
     lines = [
-        "## Harder questions",
+        f"## {title}",
         "",
-        f"{total:,} other questions in the same subjects, of the size of an exam question: "
-        "several steps, or a step at which a routine solution goes wrong. The same rules hold, "
+        f"{what} The same rules hold, "
         "and no figure adds them to the results above. "
         f"Condition: {report.condition.describe()}.",
         "",
@@ -1889,7 +1946,7 @@ def _markdown_harder(report: Report) -> list[str]:
             "- "
             + warning_sentence(
                 warning,
-                f"{names.get(warning['subject'], warning['subject'])}, harder questions",
+                f"{names.get(warning['subject'], warning['subject'])}, {mark}",
                 _markdown_name(report, warning["model"], warning.get("effort", "")),
             )
             for warning in report.warnings
@@ -1965,8 +2022,8 @@ def to_markdown(report: Report) -> str:
     ]
     for subject in report.subjects:
         lines += _markdown_subject(report, subject["key"], subject["name"])
-    if report.harder is not None:
-        lines += _markdown_harder(report.harder)
+    for name, other in editions(report):
+        lines += _markdown_edition(name, other)
     if report.suggestion is not None:
         lines += _markdown_suggestion(report, report.suggestion)
     if report.pictures is not None:

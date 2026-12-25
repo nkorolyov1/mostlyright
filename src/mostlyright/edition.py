@@ -179,6 +179,43 @@ def load_edition(name_or_path: str) -> Edition:
     )
 
 
+def load_second_edition(name_or_path: str, first: Edition) -> Edition:
+    """Load an edition as the second edition of the questions of the guide.
+
+    It holds the question types of the guide's own edition, drawn again.  An edition of
+    other types is refused, and so is one that holds the guide's own questions: the page
+    says that these are the same types of question with new numbers, and that would be
+    untrue of it.
+    """
+    edition = load_edition(name_or_path)
+    if made_from_question_file(first.generator_version):
+        raise ValueError(
+            f"edition '{first.name}' was made from a question file, so its questions "
+            "cannot be drawn again: it has no second edition"
+        )
+    if edition.generator_version != first.generator_version:
+        raise ValueError(
+            f"edition '{edition.name}' is no second edition of '{first.name}': its questions "
+            f"are of the set {edition.generator_version}, not {first.generator_version}"
+        )
+    if edition.sha256 == first.sha256:
+        raise ValueError(f"edition '{edition.name}' holds the questions of '{first.name}' itself")
+    return edition
+
+
+def repeated(first: Edition, second: Edition) -> int:
+    """Return how many questions of the second edition the first one asks as well.
+
+    A type with few different questions can give the same one in two draws.  Two questions
+    are the same when they are of the same type and read the same.
+    """
+    asked = {(question.subject, question.template, question.prompt) for question in first.questions}
+    return sum(
+        (question.subject, question.template, question.prompt) in asked
+        for question in second.questions
+    )
+
+
 def load_harder_edition(name_or_path: str) -> Edition:
     """Load an edition for the table of harder questions.
 

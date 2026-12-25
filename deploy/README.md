@@ -453,6 +453,30 @@ before the tests below: 600 more questions with 20 of each type, inside the
 same daily limits and spending limits. The table is on the page once the first
 answers are in. To take it off the page, remove the line; the logs stay.
 
+## The second edition
+
+The guide can ask the questions of its edition again with new numbers, and
+show the results in a table of their own. Name the second edition in the file
+of models, before the first table. The file of models of this bundle leaves
+it off: take the `#` away from its line
+`# second_edition = "second-2026-12"`. That edition ships with the program
+and belongs to the edition `pilot`. For another one, make it ("A second
+edition" in the README of the project), copy the file to `/etc/mostlyright`
+and give its path instead:
+
+```toml
+second_edition = "second-2026-12"
+```
+
+A model gets these questions last, in the sessions after its run, the harder
+questions and the tests below are finished: 1,200 more questions, inside the
+same daily limits and spending limits. The table is on the page once the first
+answers are in. To take it off the page, remove the line; the logs stay.
+
+A program of the guide from before the second edition does not know the line
+`second_edition` and refuses a file of models that has it. Install the program
+first, then the file.
+
 ## The wrong-suggestion test
 
 The guide can also count how often a model takes a student's wrong answer.
@@ -495,9 +519,9 @@ in the line `graph_test = false`. It asks the same models as the picture test,
 those with `pictures = true` in their block, and needs nothing else: the
 picture test can stay off.
 
-It adds 240 requests for a model, after everything else: 120 questions about
-functions given by their graph, each with the picture of the graph and in
-words. The page shows the results in a section of its own, with a page of all
+It adds 240 requests for a model, after everything else but a second edition:
+120 questions about functions given by their graph, each with the picture of
+the graph and in words. The page shows the results in a section of its own, with a page of all
 the graphs for practice. Results that were made on another computer are shown
 whether the test is on here or not.
 

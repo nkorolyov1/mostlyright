@@ -73,6 +73,10 @@ Version 0.1. What has been done and what has not:
   guide. The first edition of harder questions is `harder-2026-12`: 600
   questions, drawn on 24 December 2026 from a value of a public randomness
   beacon. The guide has asked it since that day.
+- The second edition of the questions of the guide is `second-2026-12`: the
+  24 types of `pilot`, drawn again on 25 December 2026 from a value of the
+  same beacon. 74 of its 1,200 questions are also questions of `pilot`. The
+  guide has asked it since that day.
 - Real models have been asked since 21 December 2026: first the five models
   that cost nothing to call, in daily sessions on a server, and since
   22 December 2026 models of Anthropic through Claude Code, on the maker's
@@ -124,7 +128,7 @@ for any decision. Options of the task:
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-T edition=NAME` | `pilot` | a packaged edition (`pilot`, `demo`, or `harder-2026-12` with harder questions) or the path of an edition file |
+| `-T edition=NAME` | `pilot` | a packaged edition (`pilot`, `demo`, `second-2026-12` with the types of `pilot` drawn again, or `harder-2026-12` with harder questions) or the path of an edition file |
 | `-T subjects=a,b` | all six | subject keys to keep |
 | `-T decline_option=false` | `true` | do not tell the model that it may answer `ANSWER: UNKNOWN` |
 
@@ -312,6 +316,32 @@ The same rules and the same checker hold for both sets, and no figure adds
 them together. How the types were chosen, and what that means for the
 results, is in the [method, section 5](docs/METHOD.md#the-harder-questions).
 The page shows a harder question of the day as well.
+
+## A second edition
+
+The questions and answers of an edition are public, so a later model could
+have learned them. A second edition holds the same question types with new
+numbers, and gets a table of its own on the page, beside the first:
+
+```bash
+uv run mostlyright build-edition second-2027 --per-template 50 --salt "a public random value" --out second-2027.jsonl
+uv run mostlyright simulate --out out --second second-2027.jsonl
+```
+
+For real models, name the file in the file of models, or the edition
+`second-2026-12`, which ships with the package (1,200 questions):
+
+```toml
+second_edition = "second-2026-12"
+```
+
+A model then gets these questions last, after the harder questions and the
+three tests below, inside the same request and spending limits. The same
+rules and the same checker hold for both editions, and no figure adds them
+together. Where a type has few different questions, a new draw repeats some
+of them: the page says how many. The guide does not test whether a model did
+differently in the two editions; section 5 of [docs/METHOD.md](docs/METHOD.md)
+says why.
 
 ## When a student suggests a wrong answer
 
