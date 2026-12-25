@@ -609,7 +609,9 @@ which never changes; the past questions, by date, and those of each subject and
 topic; how to use the guide; its method, the versions in use and what changed
 (`src/mostlyright/changes.toml`); its data and logs; how to cite it; and who
 makes it. `--address` gives the public address of the main page, which the
-citations carry, and implies `--pages`.
+citations carry, and implies `--pages`. The page of a subject of physics or
+chemistry has no questions of the day: the question of the day is drawn from
+the guide's own questions only.
 
 The layouts of these pages are written in `src/mostlyright/site.py`, and their
 style, which the main page does not carry, is `src/mostlyright/inner_style.py`. A

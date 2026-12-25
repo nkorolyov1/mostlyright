@@ -9,6 +9,14 @@
 [[change]]
 date = 2026-12-25
 part = "pages"
+text = """The pages of Physics and Chemistry no longer have the part Past questions of the day, \
+which said that no question of the subject had been shown yet. The question of the day is drawn \
+from the guide’s own questions, in the six mathematics subjects, so a question of physics or \
+chemistry is never one. No table, count or rule of the guide changed."""
+
+[[change]]
+date = 2026-12-25
+part = "pages"
 text = """A teacher or a student can send in a course question with its right answer, through a \
 public form. A new page, Readers’ questions, says how it works, what can be sent and what \
 such questions can show; the list of questions of the day and How to use it lead to it. How to \

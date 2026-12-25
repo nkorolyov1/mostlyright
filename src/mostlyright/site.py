@@ -759,7 +759,8 @@ def _subject_page(
     """Return the page of one subject: how each model did in it, and its past questions.
 
     For a subject of the physics and chemistry set, `report` is the report on that set and
-    `guide` the report of the guide, whose subjects the page lists as the other ones.
+    `guide` the report of the guide, whose subjects the page lists as the other ones.  Such a
+    subject has no past questions of the day: none of its questions is ever one.
     """
     root = "../" * str(subject_address(key)).count("/")
     others, more = _other_parts(report, key, name)
@@ -782,7 +783,11 @@ def _subject_page(
     if counts is not None:
         words, plot, table = counts
         parts.append(_Part("Counts and intervals", "counts", words, plot, table))
-    parts += [*others, *_past_questions(report, daily, key, root)]
+    parts += others
+    # The question of the day is drawn from the guide's own questions only.  A subject of the
+    # physics and chemistry set can never have one, so its page has no part that waits for it.
+    if guide is None:
+        parts += _past_questions(report, daily, key, root)
     listed = f"{subject_list(report, other, leave_out=key)}{_further_list(report, guide, other)}"
     if listed:
         parts.append(_Part("Other subjects", "others", body=listed))

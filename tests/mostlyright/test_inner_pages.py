@@ -347,8 +347,14 @@ def test_the_parts_of_a_subject_follow_what_its_report_holds(
     assert parts("every test", "algebra") == [counts, harder, second, past, others]
     assert parts("no wrong answer yet", "algebra") == [counts, second, past, others]
     assert parts("no test", "algebra") == [counts, past, others]
-    assert parts("every test", "physics") == [counts, past, others]
+    # The question of the day is never one of physics or chemistry, so no part waits for it.
+    assert parts("every test", "physics") == [counts, others]
+    assert parts("every test", "chemistry") == [counts, others]
     assert parts("no question of the day", "chemistry") == [counts, others]
+    for (state, path), (page, _) in built.items():
+        if path in {"subjects/physics/index.html", "subjects/chemistry/index.html"}:
+            assert "Past questions of the day" not in page, (state, path)
+            assert "No question of this subject has been shown yet" not in page, (state, path)
     assert parts("a subject not begun", "algebra") == [warnings, counts, others]
     assert parts("a subject not begun", "sequences_series") == [others]
 
