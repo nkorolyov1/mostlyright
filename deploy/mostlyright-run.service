@@ -28,10 +28,13 @@ EnvironmentFile=-/etc/mostlyright/site.env
 # main page: a page for every question of the day, the past questions, and how
 # to use, check and cite the guide.  --code-link is the address of the code,
 # which the page links, and --report-link the address of its form for mistakes
-# (README), to which each question leads readers: give them only for a public
-# repository, because a link to a private one leads nowhere.  --counts-visits
-# makes the page About say what the web server notes of a visit: keep it only
-# while the web server is set up as README, "Counting visits", describes.
+# (README), to which each question leads readers.  --question-link is the
+# address of its form for a question that a reader sends in, and writes the
+# page Readers' questions, which leads to it.  Give these three only for a
+# public repository, because a link to a private one leads nowhere.
+# --counts-visits makes the page About say what the web server notes of a
+# visit: keep it only while the web server is set up as README, "Counting
+# visits", describes.
 # --country-table names the source of the table of countries of that count on
 # the page About: keep it only while that table is installed (the same part).
 # --every-day says on the page that new answers come every day: leave it out
@@ -48,6 +51,7 @@ ExecStart=/opt/mostlyright/venv/bin/mostlyright run \
     --address https://mostlyright.org/ \
     --code-link https://github.com/nkorolyov1/mostlyright \
     --report-link https://github.com/nkorolyov1/mostlyright/issues/new?template=mistake.yml \
+    --question-link https://github.com/nkorolyov1/mostlyright/issues/new?template=question.yml \
     --counts-visits \
     --country-table "IP Geolocation by DB-IP=https://db-ip.com"
 

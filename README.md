@@ -537,6 +537,25 @@ Before you rely on it:
   made from a question file says so, and does not claim that its answers were
   computed twice.
 
+## Readers' questions
+
+Teachers and students can also send in a single question with its right answer,
+through a public form at GitHub: `.github/ISSUE_TEMPLATE/question.yml`. The
+question must have one exact answer, in one of the six mathematics subjects.
+
+`--question-link` gives the address of the form,
+`https://github.com/OWNER/REPO/issues/new?template=question.yml`, and implies
+`--pages`. The site then has the page Readers' questions (`readers/`), which
+says how it works and leads to the form, and the pages Questions and How to use
+it lead to that page; with `--code-link` too, How to use it also has a part on
+the two ways to put exercises of one's own to the models. Without the option
+none of this is on the site. Give it only for a public repository, and create
+the label `reader-question` there first (`gh label create reader-question`).
+
+A question that is sent in is taken in by hand, in batches, after its answer
+has been computed again. **The program does not show such questions yet**: the
+page says that no question has been added there yet.
+
 ## What the guide has found so far
 
 The main page opens with up to three results of its tables, each in a

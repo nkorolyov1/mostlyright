@@ -998,6 +998,10 @@ class Site:
     #: up the country of a network; the page About then says that visits are counted
     #: by country, and names the source with a link.  Used only with `counts_visits`.
     country_table: tuple[str, str] | None = None
+    #: The address of the form where readers send in a question with its right answer
+    #: (a GitHub issue form); the page Readers' questions exists only with it, and so
+    #: do the links that lead to that page.  Only for a public repository, too.
+    question_link: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

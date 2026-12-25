@@ -33,6 +33,7 @@ ExecStart=/opt/mostlyright/venv/bin/mostlyright run \
     --address https://mostlyright.org/ \
     --code-link https://github.com/nkorolyov1/mostlyright \
     --report-link https://github.com/nkorolyov1/mostlyright/issues/new?template=mistake.yml \
+    --question-link https://github.com/nkorolyov1/mostlyright/issues/new?template=question.yml \
     --counts-visits \
     --country-table "IP Geolocation by DB-IP=https://db-ip.com" \
     --page-only

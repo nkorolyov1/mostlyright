@@ -12,6 +12,12 @@ Say what you expected and why. Each report is read; a confirmed mistake is
 corrected, and the correction is listed on the guide's page Method under "What
 changed".
 
+## Send in a question
+
+A question of your course can be put to every AI model of the guide. Open an
+issue with the form "Send in a question" and give its right answer, which must
+be exact, so that a program can compute and check it.
+
 ## Say what the guide should measure
 
 If you teach a course and find that a type of question, a subject or a

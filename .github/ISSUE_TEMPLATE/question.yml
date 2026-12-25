@@ -1,0 +1,100 @@
+# The form where readers of the guide send in a question with its right answer.
+# The pages "Readers' questions" and "How to use it" link to it.  The label
+# `reader-question` must exist in the repository.
+name: Send in a question
+description: A course question with its right answer, to put to every AI model of the guide.
+title: "Question: "
+labels: ["reader-question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for sending a question. Before you start:
+
+        - This form is a public entry at GitHub under your GitHub name. The question and its answer are public from the moment you send them. Do not put names or other personal details into the question.
+        - The guide computes the answer again before the question is used. If the computation does not agree with your answer, you get a reply here.
+        - Questions are added in batches, so it can take a few weeks. Not every question can be used: it needs one exact answer, in one of the six subjects below.
+        - When your question is used, every AI model of the guide is asked it, and a page of the guide shows what each of them answered. The link to that page is posted here.
+  - type: dropdown
+    id: subject
+    attributes:
+      label: Subject
+      options:
+        - Precalculus review
+        - Algebra
+        - Differential calculus
+        - Integral calculus
+        - Multivariable calculus
+        - Sequences and series
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: The question
+      description: >-
+        As you would give it to a student, in English. Formulas in LaTeX between dollar signs
+        are welcome, for example $\int_0^1 x^2 \, dx$. If the answer has several values, say
+        in the question in which order to give them.
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: The answer is
+      options:
+        - One number
+        - A formula
+        - An antiderivative
+        - Several values in a fixed order
+        - A set of values
+    validations:
+      required: true
+  - type: input
+    id: answer
+    attributes:
+      label: The right answer
+      description: >-
+        Exact, never a rounded decimal: 7/3, sqrt(2), pi/4, e^2 - 1 or ln(5). For an
+        antiderivative, leave out the constant of integration.
+    validations:
+      required: true
+  - type: textarea
+    id: working
+    attributes:
+      label: Your working
+      description: >-
+        How you got the answer, in a few lines. It is not needed, but it helps to check the
+        answer.
+  - type: dropdown
+    id: role
+    attributes:
+      label: You are
+      description: >-
+        Not needed. The page of your question then says that a teacher or a student sent
+        it in.
+      options:
+        - A teacher
+        - A student
+        - Someone else
+  - type: input
+    id: credit
+    attributes:
+      label: Your name, if the page of your question should show it
+      description: >-
+        Leave it empty to stay unnamed on that page. This form itself is public at GitHub
+        under your GitHub name.
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Before you send
+      options:
+        - label: I wrote this question myself, or I am free to publish it.
+          required: true
+        - label: >-
+            I agree that the question and its answer are published under the licence
+            CC BY 4.0, like the guide’s own questions, and that the question is sent to the
+            companies that run the AI models that the guide asks.
+          required: true
+        - label: The question is not part of an exam or of graded work that is still in use.
+          required: true

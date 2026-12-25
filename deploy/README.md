@@ -300,8 +300,14 @@ address of its form for mistakes,
 answers of every question end with a link that opens that form with the
 question named, and the method page says what becomes of a report. Create
 the label `mistake` in the repository first (`gh label create mistake`).
-While a repository is private, leave both out: the form opens for nobody
-else.
+`--question-link` is the address of the form where readers send in a question
+with its right answer,
+`https://github.com/OWNER/REPO/issues/new?template=question.yml`. With it the
+site has the page Readers' questions, and the pages Questions and How to use
+it lead there. Create the label `reader-question` first
+(`gh label create reader-question`), and give the option only when somebody
+will answer what is sent in: the pages promise a reply. While a repository is
+private, leave all three out: the forms open for nobody else.
 
 Two more options are added in the same way when there is something to give:
 `--contact` with an e-mail address that readers can write to, which the pages

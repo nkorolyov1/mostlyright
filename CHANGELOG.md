@@ -43,6 +43,9 @@ The first release.
   that copy a citation, and tables that become lists on a phone. With
   simulated models every page says so, as the main page does.
 - An importer for a teacher's own file of questions.
+- A form at GitHub where teachers and students send in a question with its right
+  answer, and the page Readers' questions that leads to it (`--question-link`).
+  The program does not show the questions that are sent in yet.
 - A count of the visits of a published guide, by page, by country and by
   linking site, that keeps no address of a reader. The page About names the
   source of the table of countries when the count has one.

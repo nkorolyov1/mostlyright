@@ -204,7 +204,7 @@ def _site_address(text: str) -> str:
 
 
 def _form_address(text: str) -> str:
-    """Accept the https address of the form where readers report a mistake."""
+    """Accept the https address of a form for readers: to report a mistake, to send a question."""
     if not text.startswith("https://"):
         raise argparse.ArgumentTypeError("give an address that begins with https://")
     if any(sign in text for sign in ' {}"<>#'):
@@ -239,6 +239,7 @@ def _site(args: argparse.Namespace) -> Site | None:
         args.pages
         or args.address
         or args.report_link
+        or args.question_link
         or args.contact
         or args.doi
         or args.counts_visits
@@ -251,6 +252,7 @@ def _site(args: argparse.Namespace) -> Site | None:
         doi=args.doi,
         counts_visits=args.counts_visits,
         country_table=args.country_table,
+        question_link=args.question_link,
     )
 
 
@@ -786,6 +788,13 @@ def _daily_arguments(command: argparse.ArgumentParser) -> None:
         help="the address of the form where readers report a mistake, such as the issue form "
         "of a public repository on GitHub; the link under the answers of each question fills "
         "in the question (implies --pages)",
+    )
+    command.add_argument(
+        "--question-link",
+        type=_form_address,
+        help="the address of the form where readers send in a question with its right answer, "
+        "such as the issue form of a public repository on GitHub; writes the page Readers' "
+        "questions, which leads to it (implies --pages)",
     )
     command.add_argument(
         "--contact",

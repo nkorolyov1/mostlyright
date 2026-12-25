@@ -9,6 +9,16 @@
 [[change]]
 date = 2026-12-25
 part = "pages"
+text = """A teacher or a student can send in a course question with its right answer, through a \
+public form. A new page, Readers’ questions, says how it works, what can be sent and what \
+such questions can show; the list of questions of the day and How to use it lead to it. How to \
+use it also has a new part, Your own exercises, for a teacher who has exercises with worked-out \
+answers. No question has been added yet, and no model has been asked one. No table, count or \
+rule of the guide changed."""
+
+[[change]]
+date = 2026-12-25
+part = "pages"
 text = """The pages behind the main page have new layouts. The page of a subject opens with the \
 drawing of the subject and its table of right answers. On the page of a subject, on Method and \
 on Data and logs, a bar under the top of the page leads to its parts. A practice question and a \

@@ -351,7 +351,7 @@ def _places(report: Report, daily: Daily | None) -> dict[str, _Place]:
     return {key: place for key, place in found.items() if place is not None}
 
 
-def _archive(report: Report, daily: Daily | None) -> _Page:
+def _archive(report: Report, daily: Daily | None, *, site: Site) -> _Page:
     """Return the list of the questions of the day, the newest first, by month."""
     inner = (
         "<h1>Questions of the day</h1>"
@@ -378,7 +378,43 @@ def _archive(report: Report, daily: Daily | None) -> _Page:
                 )
             ]
             inner += f'<p class="by-subject">By subject: {names_list(links)}.</p>'
+    if site.question_link:
+        inner += (
+            '<p class="by-subject">You can send in a question of your own with its right '
+            f"answer: {_readers_link()}.</p>"
+        )
     return _Page("Questions of the day", "questions/", "../", "questions", inner, main)
+
+
+def _readers_link() -> str:
+    """Return the link from another page of the menu to the page of the readers' questions."""
+    return f'<a href="../{READERS_ADDRESS}">Readers’ questions</a>'
+
+
+def _listed(items: Sequence[str]) -> str:
+    return "".join(f"<li>{item}</li>" for item in items)
+
+
+def _readers(report: Report, question_link: str) -> _Page:
+    """Return the page that asks readers for questions, as it stands before the first one."""
+    show = [text.format(minimum=int(report.rules["minimum_questions"])) for text in READERS_SHOW]
+    inner = (
+        f"{_trail([('../questions/', 'Questions')])}<h1>Readers’ questions</h1>"
+        '<p class="lead">Teachers and students can send in a course question with its right '
+        "answer. If it can be checked by computation, every AI model of the guide is asked it, and "
+        "a page shows what each of them answered.</p>"
+        f'<p class="go"><a href="{escape(question_link, quote=True)}">Send in a question</a> '
+        "with its right answer. It takes a few minutes and needs an account at GitHub.</p>"
+        '<p class="so-far">No question has been added here yet: yours can be among the first.</p>'
+    )
+    parts = [
+        _Part("How it works", body=f'<ol class="steps">{_listed(READERS_STEPS)}</ol>'),
+        _Part("What can be sent", body=f'<ul class="rules">{_listed(READERS_RULES)}</ul>'),
+        _Part("What these questions show", body=f'<ul class="rules">{_listed(show)}</ul>'),
+    ]
+    return _Page(
+        "Readers’ questions", "questions/", "../", "questions", inner, _parts(parts), within=True
+    )
 
 
 def _listing(report: Report, daily: Daily, place: _Place, *, of_topic: bool) -> _Page:
@@ -1053,6 +1089,9 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
         if subjects
         else ""
     )
+    parts = [_syllabus(site), _own_question(report, readers=bool(site.question_link))]
+    if site.question_link and code_link:
+        parts.append(_own_exercises(report, code_link))
     main = (
         '<div class="two"><section class="reader"><h2>If you are a student</h2><ul class="advice">'
         '<li>Before you ask a model about your course, find your subject in the <a href="../">'
@@ -1075,13 +1114,16 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
         "<li>The table shows, subject by subject, which models were right most often and which "
         "ones were wrong often enough to need checking. You can use it to tell students which "
         f"models to check with care.</li>{teach}{own}{feed}</ul></section></div>"
-        f"{_parts([_syllabus(site), _own_question(report)])}"
+        f"{_parts(parts)}"
     )
     return _Page("How to use it", "use/", "../", "use", inner, main)
 
 
-def _own_question(report: Report) -> _Part:
-    """Return how a reader can use the results for a question of their own."""
+def _own_question(report: Report, *, readers: bool) -> _Part:
+    """Return how a reader can use the results for a question of their own.
+
+    With readers, the reader can also send the question in, and the part says so.
+    """
     from .tasks import closing_instructions  # the pages are built after a run is read
 
     words = closing_instructions(decline_option=report.condition.decline_option)
@@ -1097,14 +1139,60 @@ def _own_question(report: Report) -> _Part:
         "with your course notes or your teacher. If they agree, that is a good sign, not a "
         "proof: two models can make the same mistake.</li>"
     )
+    cannot, send = (
+        "The guide cannot check a question of your own: it measures the models on its own "
+        "questions, whose right answers are known.",
+        "",
+    )
+    if readers:
+        cannot = (
+            "The guide cannot check a question of your own on the spot: it measures the models "
+            "on questions whose right answers are known."
+        )
+        send = (
+            "<p>If you know the right answer to your question, you can send it in. If it "
+            "can be checked by computation, every model of the guide is asked it, and a page "
+            "shows what each of them answered: "
+            f"{_readers_link()}.</p>"
+        )
     return _Part(
         "Your own question",
         "own",
+        intro=f"<p>{cannot} What it measured can still help you.</p>",
+        body=f'<ol class="steps">{steps}</ol>{send}',
+        on_heading=True,
+    )
+
+
+def _own_exercises(report: Report, code_link: str) -> _Part:
+    """Return the two ways in which a teacher can put exercises of their own to the models."""
+    minimum = int(report.rules["minimum_questions"])
+    readme = (
+        f'<a href="{escape(code_link, quote=True)}#your-own-questions">The instructions are in '
+        "the README of the program.</a>"
+    )
+    ways = (
+        "Send single questions in. Each one is public with its answer from the moment you send "
+        "it. If it can be checked by computation, every model of the guide is asked it, and its "
+        f"page shows each answer: {_readers_link()}.",
+        "Measure a whole set yourself. The guide’s program is free and open. It reads a file "
+        "with your questions and answers, asks the models you choose and builds pages like "
+        "these, on your own computer. Your questions then go only to the providers of the "
+        f"models you choose. {readme}",
+    )
+    return _Part(
+        "Your own exercises",
+        "exercises",
         intro=(
-            "<p>The guide cannot check a question of your own: it measures the models on its own "
-            "questions, whose right answers are known. What it measured can still help you.</p>"
+            "<p>A teacher who has exercises with worked-out answers can put them to the models "
+            "in two ways.</p>"
         ),
-        body=f'<ol class="steps">{steps}</ol>',
+        body=(
+            f'<ul class="rules">{_listed(ways)}</ul>'
+            "<p>Both ways need questions with one exact answer, in the six mathematics subjects "
+            "of the guide. A small set gives counts, not verdicts: a warning or a leading group "
+            f"needs at least {minimum} questions in a subject.</p>"
+        ),
         on_heading=True,
     )
 
@@ -1567,6 +1655,50 @@ WHY = (
     "teacher can look it up before relying on an answer."
 )
 
+#: The folder of the page Readers' questions, which exists only with the address of the form.
+READERS_ADDRESS = "readers/"
+
+#: How a question that a reader sends in gets its page.
+READERS_STEPS = (
+    "Send a question of your course with its right answer, through a public form at GitHub. "
+    "What you send is public there at once, under your GitHub name. Say how you got the answer if "
+    "you can.",
+    "The guide computes the answer again and publishes the computation with the question. If it "
+    "does not agree with your answer, you get a reply at GitHub and the question waits.",
+    "The question joins the next batch of readers’ questions. Every AI model of the guide is then "
+    "asked it, with the instructions that every question of the guide carries.",
+    "The question gets a page of its own, at an address that does not change. It shows the right "
+    "answer, the final answer of every model and whether it was right. You get the link at "
+    "GitHub.",
+)
+
+#: What a reader can send in; the form asks for the same (`.github/ISSUE_TEMPLATE/question.yml`).
+READERS_RULES = (
+    "A question of Precalculus review, Algebra, Differential calculus, Integral calculus, "
+    "Multivariable calculus or Sequences and series, as you would give it to a student.",
+    "It needs one exact answer: a number, a formula, an antiderivative, several values in a fixed "
+    "order or a set of values. A proof, an explanation or an answer in words cannot be checked by "
+    "computation.",
+    "It must be yours to publish: written by you, or free to publish. It is published under the "
+    "licence CC BY 4.0, like the guide’s own questions, and it is sent to the companies "
+    "that run the models.",
+    "Not a question of an exam or of graded work that is still in use: once it is here, anyone "
+    "can read it with its answer.",
+)
+
+#: What the answers to the readers' questions can say, and what they cannot; `{minimum}` is the
+#: number of questions in a subject that the rules of the report ask for.
+READERS_SHOW = (
+    "They are counted on their own. Their results are never added to the tables of the guide’s "
+    "own questions.",
+    "They give counts, not verdicts: a percentage, a warning or a leading group needs at least "
+    "{minimum} questions in a subject.",
+    "They were not drawn by chance, and a model may have met a question like them before. A count "
+    "says what happened on these questions, not how a model does in a subject.",
+    "The right answer of such a question comes from its sender. The guide computes it again "
+    "before the question is used.",
+)
+
 #: What the pages do with a reader's data, for the page About.  Each statement is checked
 #: by the tests of the pages: no page stores anything, loads from elsewhere or sends.
 PRIVACY = (
@@ -1703,7 +1835,7 @@ def render_site(
         logs: the logs are published in the folder `logs` beside the main page.
     """
     pages = {
-        "questions/index.html": _archive(report, daily),
+        "questions/index.html": _archive(report, daily, site=site),
         "use/index.html": _use(report, daily, site=site, code_link=code_link),
         "method/index.html": _method_page(
             report, report_link=site.report_link, contact=site.contact
@@ -1718,6 +1850,8 @@ def render_site(
             table=site.country_table,
         ),
     }
+    if site.question_link:
+        pages[f"{READERS_ADDRESS}index.html"] = _readers(report, site.question_link)
     for subject in report.subjects:
         folder = subject_address(subject["key"])
         if folder is not None:
