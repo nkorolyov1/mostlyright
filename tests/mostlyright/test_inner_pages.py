@@ -541,10 +541,11 @@ def test_the_page_of_a_question_has_the_marks_of_the_main_page(
         assert not marks
     assert page.count('class="sheet-marks"') == bool(outcomes)
     # The verdicts of the table below are those that the marks count.
-    [table] = _tree(page).all("table", "replies")
-    assert [row.children[2].classes for row in table.all("tbody")[0].all("tr")] == [
-        [f"o-{outcome}"] for outcome in outcomes
-    ]
+    tables = _tree(page).all("table", "replies")
+    assert len(tables) == bool(outcomes)
+    assert [
+        row.children[2].classes for table in tables for row in table.all("tbody")[0].all("tr")
+    ] == [[f"o-{outcome}"] for outcome in outcomes]
     # The sheet is headed by the name of the question, as the lists have it, and its identifier.
     name = escape(topic(state.report, question))
     assert (

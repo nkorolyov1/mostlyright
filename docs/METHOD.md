@@ -1208,3 +1208,77 @@ own. Its results are never added to those of the questions of mathematics.
 
 This document is licensed under CC BY 4.0: see `LICENSE-DATA` in the root of
 the repository.
+
+## 14. Readers' questions
+
+Teachers and students can send in a question with its right answer through a
+public form. These questions are a set of their own. An answer to them
+is checked as section 4 says. The two rules of section 5, the warning and the
+leading group, are not applied to them.
+
+### Taking in
+
+A person takes the questions in, in batches. Each batch is an edition made
+from a question file (section 2), with the generator version
+`question-file-readers-1` and a digest of its own, and it does not change
+after that. A question is used when it has one exact answer of a kind that a
+question file can hold, in one of the six subjects.
+
+The answer comes from the sender, and the guide computes it again. The person
+who takes the question in writes a computation in the syntax of SymPy, and
+the program carries it out when the batch is made:
+
+- A number, the values of a tuple in their order and the values of a set in
+  any order are compared one by one, and there must be as many as in the
+  answer. Two values agree when they differ by at most 10^-25, or 10^-25 of
+  the sender's value if that is larger than 1, evaluated with 50 digits.
+- An expression is compared in the same way at the points at which the
+  checker compares an answer (section 4), at no fewer than four of them.
+- An antiderivative is differentiated, by the checker and by SymPy, and its
+  derivative is compared with the integrand, by SymPy to the same 25 digits.
+
+A batch is refused when a computation is missing, when SymPy cannot finish
+it, when its result does not agree with the answer, and when it only writes
+the answer down again. The computation can name only a fixed list of
+functions; its text is never run as a program. It is published with the
+question.
+
+Whether the computation is the one that the question asks for is read by a
+person. No program checks it.
+
+### Asking
+
+The questions are asked and checked like the questions of the guide: the same
+instructions, the same settings, the same checker, one scored answer for each
+question in a run. A batch is asked in a pass of its own at the start of a
+session, before the questions that are open otherwise, because the questions
+are few and their senders wait. The requests and the cost count against the
+same limits. A question that gets no scored answer is asked again in the next
+session and holds nothing else back.
+
+### What is shown
+
+Each question has a page at an address made of its number, with the right
+answer, the computation, the final answer of every run and its verdict. The
+page names the sender's public entry, and the sender only when a name was
+given to be shown.
+
+For each run the right, the wrong, and the declined or unreadable answers are
+counted over all batches. There is no percentage, no warning and no leading
+group, also when there are 100 questions or more in a subject, and the counts
+are never added to those of other questions. Answers of simulated models are
+shown only in a report of simulated models.
+
+### What they do not show
+
+- **How a model does in a subject.** The questions were not drawn by chance.
+  People send what they find interesting or hard, or what a model got wrong.
+- **That a model had not met a question before.** A question can come from a
+  book or a page that a model was trained on, and it is public at GitHub
+  before any model is asked.
+- **That the question is well put.** The wording is the sender's. A question
+  that can be read in two ways can count against a model that read it in the
+  other way.
+- **An independent answer.** The computation is written by a person who knows
+  the sender's answer. It shows that the two agree, and it is published so
+  that anyone can check that it is the right one.

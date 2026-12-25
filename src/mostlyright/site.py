@@ -35,9 +35,14 @@ from .daily import (
     UNIT_SUBJECT_TEMPLATES,
     Daily,
     DailyQuestion,
+    Reply,
+    check_text,
+    shown_answer,
 )
 from .edition import made_from_question_file
 from .fonts import credit as typeface_credit
+from .inner_style import BATCH_STYLE, READERS_STYLE
+from .mathml import text_with_math
 from .naming import NAME, TITLE
 from .page import (
     GRAPHS_ADDRESS,
@@ -49,6 +54,9 @@ from .page import (
     addressed,
     all_in,
     also_tables,
+    answer_box,
+    answer_marks,
+    answers_table,
     art,
     band,
     banner,
@@ -61,18 +69,23 @@ from .page import (
     framed,
     further_subjects,
     latest_answers,
+    log_name,
     long_date,
     mail_link,
+    marks,
     menu,
     method_rules,
     names_list,
+    number_word,
     other_kind,
+    paired,
     picture_item,
     practice_address,
     practice_count,
     practice_item,
     question_address,
     question_block,
+    reply_name,
     report_address,
     runs_parts,
     structured,
@@ -87,9 +100,12 @@ from .page import (
     version_day,
     with_plan,
 )
+from .questions import SUBJECTS
 from .report import (
     INDEPENDENCE_NOTE,
     REPLIES_NOTE,
+    ReadersQuestion,
+    ReadersReport,
     Report,
     awaited,
     editions,
@@ -383,6 +399,10 @@ def _archive(report: Report, daily: Daily | None, *, site: Site) -> _Page:
             '<p class="by-subject">You can send in a question of your own with its right '
             f"answer: {_readers_link()}.</p>"
         )
+    elif report.readers is not None:
+        inner += (
+            f'<p class="by-subject">Questions that readers have sent in: {_readers_link()}.</p>'
+        )
     return _Page("Questions of the day", "questions/", "../", "questions", inner, main)
 
 
@@ -391,29 +411,207 @@ def _readers_link() -> str:
     return f'<a href="../{READERS_ADDRESS}">Readers’ questions</a>'
 
 
+def _readers_so_far(questions: Sequence[ReadersQuestion]) -> str:
+    """Return how many questions readers have sent in, and how many were answered wrongly."""
+    count = len(questions)
+    wrong = sum(
+        any(answer.outcome == "incorrect" for answer in question.answers) for question in questions
+    )
+    so_far = f"{upper_first(number_word(count))} question{'s' * (count != 1)} so far."
+    if not any(question.answers for question in questions):
+        return f"{so_far} No model has answered {'it' if count == 1 else 'them'} yet."
+    if not wrong:
+        return f"{so_far} No model has answered {'it' if count == 1 else 'any of them'} wrongly."
+    which = (
+        "It was"
+        if count == 1
+        else f"{upper_first(number_word(wrong))} of them {'was' if wrong == 1 else 'were'}"
+    )
+    return f"{so_far} {which} answered wrongly by at least one model."
+
+
+def _readers_replies(question: ReadersQuestion) -> tuple[Reply, ...]:
+    """Return the final answers to a question that a reader sent in, without the replies."""
+    return tuple(
+        Reply(answer.model, answer.outcome, answer.given, "", effort=answer.effort)
+        for answer in question.answers
+    )
+
+
+def _readers_parts(report: Report, readers: ReadersReport) -> list[_Part]:
+    """Return the list of the questions that readers sent in, and the counts of every run."""
+    rows = []
+    for found in readers.questions:
+        question, replies = found.question, _readers_replies(found)
+        rows.append(
+            f'<li><span class="no">Question <span class="day">{found.number}</span></span>'
+            f'<a href="{found.number}/">{escape(SUBJECTS[question.subject])}</a>'
+            f'<span class="words">{text_with_math(question.prompt)}</span>'
+            f"{marks(replies) if replies else ''}</li>"
+        )
+    parts = [_Part("The questions", body=f'<ul class="diary">{"".join(rows)}</ul>')]
+    if not readers.runs:
+        return parts
+    names = ("Right", "Wrong", "Declined or unreadable", "Questions")
+    lines = ""
+    for run, row in paired(readers.runs):
+        counts = (run.correct, run.incorrect, run.declined + run.invalid, run.answered)
+        cells = "".join(
+            f'<td data-label="{name}" class="num">{count:,}</td>'
+            for name, count in zip(names, counts, strict=True)
+        )
+        lines += f'{row}<th scope="row">{reply_name(report, run)}</th>{cells}</tr>'
+    heads = "".join(f'<th scope="col" class="num">{name}</th>' for name in names)
+    minimum = int(report.rules["minimum_questions"])
+    parts.append(
+        _Part(
+            "Right and wrong answers so far",
+            body=(
+                "<p>Counts, not verdicts: a percentage, a warning or a leading group needs at "
+                f"least {minimum} questions in a subject.</p>"
+                '<div class="scroll stacks"><table class="versions versions-wide"><thead><tr>'
+                f'<th scope="col">Model</th>{heads}</tr></thead><tbody>{lines}</tbody></table>'
+                "</div>"
+            ),
+        )
+    )
+    return parts
+
+
 def _listed(items: Sequence[str]) -> str:
     return "".join(f"<li>{item}</li>" for item in items)
 
 
-def _readers(report: Report, question_link: str) -> _Page:
-    """Return the page that asks readers for questions, as it stands before the first one."""
+def _readers(report: Report, question_link: str | None) -> _Page:
+    """Return the page that asks readers for questions and lists those that were sent in.
+
+    Without the address of the form it asks for none, and only lists them.
+    """
+    found = report.readers
     show = [text.format(minimum=int(report.rules["minimum_questions"])) for text in READERS_SHOW]
-    inner = (
-        f"{_trail([('../questions/', 'Questions')])}<h1>Readers’ questions</h1>"
-        '<p class="lead">Teachers and students can send in a course question with its right '
-        "answer. If it can be checked by computation, every AI model of the guide is asked it, and "
-        "a page shows what each of them answered.</p>"
+    lead, so_far = (
+        "Teachers and students can send in a course question with its right answer. If it can "
+        "be checked by computation, every AI model of the guide is asked it, and a page shows "
+        "what each of them answered.",
+        "No question has been added here yet: yours can be among the first.",
+    )
+    if found is not None:
+        lead = (
+            "Questions that teachers and students have sent in, each with its right answer. "
+            "Every AI model of the guide is asked each of them, and its answer is checked by "
+            "computation."
+        )
+        so_far = _readers_so_far(found.questions)
+    go = (
         f'<p class="go"><a href="{escape(question_link, quote=True)}">Send in a question</a> '
         "with its right answer. It takes a few minutes and needs an account at GitHub.</p>"
-        '<p class="so-far">No question has been added here yet: yours can be among the first.</p>'
+        if question_link
+        else ""
     )
-    parts = [
-        _Part("How it works", body=f'<ol class="steps">{_listed(READERS_STEPS)}</ol>'),
-        _Part("What can be sent", body=f'<ul class="rules">{_listed(READERS_RULES)}</ul>'),
-        _Part("What these questions show", body=f'<ul class="rules">{_listed(show)}</ul>'),
-    ]
+    inner = (
+        f"{_trail([('../questions/', 'Questions')])}<h1>Readers’ questions</h1>"
+        f'<p class="lead">{lead}</p>{go}<p class="so-far">{so_far}</p>'
+    )
+    parts = _readers_parts(report, found) if found is not None else []
+    if question_link:
+        parts += [
+            _Part("How it works", body=f'<ol class="steps">{_listed(READERS_STEPS)}</ol>'),
+            _Part("What can be sent", body=f'<ul class="rules">{_listed(READERS_RULES)}</ul>'),
+        ]
+    parts.append(_Part("What these questions show", body=f'<ul class="rules">{_listed(show)}</ul>'))
     return _Page(
-        "Readers’ questions", "questions/", "../", "questions", inner, _parts(parts), within=True
+        "Readers’ questions",
+        "questions/",
+        "../",
+        "questions",
+        inner,
+        _parts(parts),
+        within=True,
+        head=f"<style>{READERS_STYLE}</style>" if found is not None else "",
+    )
+
+
+def _readers_facts(found: ReadersQuestion) -> str:
+    """Return the column beside a question that a reader sent in: who, when, and the check."""
+    who = f"a {found.sent_by}"
+    if found.name:
+        who = f"{found.name}, {who}"
+    again = (
+        f"<code>{escape(found.computation)}</code> agrees with the sender’s answer to 25 digits"
+        if found.computation
+        else "the derivative of the answer agrees with the integrand to 25 digits"
+    )
+    facts = (
+        (
+            "Sent in by",
+            f'<a href="{escape(found.entry, quote=True)}" rel="noreferrer">{escape(who)}</a>',
+        ),
+        ("Added", long_date(found.added)),
+        ("Computed again", again),
+        ("Licence", "CC BY 4.0"),
+    )
+    rows = "".join(f"<dt>{name}</dt><dd>{value}</dd>" for name, value in facts)
+    return (
+        '<aside class="side" aria-label="About this question"><section class="side-part">'
+        f"<h2>About this question</h2><dl>{rows}</dl></section></aside>"
+    )
+
+
+def _readers_question(
+    report: Report, daily: Daily | None, found: ReadersQuestion, *, report_link: str | None
+) -> _Page:
+    """Return the page of one question that a reader sent in."""
+    root, question, replies = "../../", found.question, _readers_replies(found)
+    title, subject = f"Readers’ question {found.number}", SUBJECTS[question.subject]
+    # The line of the marks says how many answers are wrong.
+    told = "" if replies else " No AI model has answered it yet."
+    answers = answers_table(
+        report,
+        replies,
+        (question.answer_latex, shown_answer(question.kind, question.answer)),
+        source="as its sender gave it; the guide computed it again",
+        working=False,
+        question=question.id,
+        report_link=report_link,
+    )
+    main = (
+        '<section class="today question sheet-one" aria-label="The question">'
+        f'<p class="sheet-head"><span class="sheet-topic">{title}</span>'
+        f"<span>{escape(subject)}</span></p>"
+        f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
+        f"{answer_marks(replies)}"
+        f'<p class="today-try">Solve it yourself first.{told}</p>'
+        f"{answer_box(check_text(question.spec()), 'question')}{answers}"
+        '<p class="today-turns">The answers of models that answer this question later are '
+        "added here; the question stays the same.</p>"
+        f"{_practice_link(daily, question.subject, subject, root)}</section>"
+        f"{_readers_facts(found)}"
+    )
+    return _Page(
+        title,
+        "questions/",
+        root,
+        "question",
+        f'{_trail([("../", "Readers’ questions")])}<h1 class="day-title">{title}</h1>',
+        main,
+        within=True,
+        desk=True,
+        described=(
+            f"{subject}: a course question that a reader sent in with its right answer. Solve it "
+            "first, then see what each AI model answered."
+        ),
+    )
+
+
+def _practice_link(daily: Daily | None, key: str, name: str, root: str) -> str:
+    """Return the link to the practice questions of a subject, or nothing before the first."""
+    folder = practice_address(key)
+    if folder is None or not practice_count(daily, key):
+        return ""
+    return (
+        '<p class="practice-link"><a class="button button-main" '
+        f'href="{root}{escape(folder, quote=True)}">Practice '
+        f"with more questions in {escape(name)}</a></p>"
     )
 
 
@@ -837,16 +1035,9 @@ def _question_page(
         address=site.address,
         question=question.id,
     )
-    practice = ""
-    folder = practice_address(question.subject)
-    if folder is not None and practice_count(daily, question.subject):
-        names = {subject["key"]: subject["name"] for subject in report.subjects}
-        practice = (
-            '<p class="practice-link"><a class="button button-main" '
-            f'href="{root}{escape(folder, quote=True)}">Practice '
-            f"with more questions in {escape(names.get(question.subject, question.subject))}"
-            "</a></p>"
-        )
+    names = {subject["key"]: subject["name"] for subject in report.subjects}
+    name = names.get(question.subject, question.subject)
+    practice = _practice_link(daily, question.subject, name, root)
     block = question_block(
         report, question, ident="question", report_link=site.report_link, marks=True
     )
@@ -1391,6 +1582,7 @@ def _method_page(
         suggestion=report.suggestion,
         pictures=report.pictures,
         graphs=report.graphs,
+        readers=report.readers is not None,
         settings='listed under <a href="../data/#runs">Runs</a>',
         plan=with_plan(report.labels.values()),
         efforts=efforts_shown(report),
@@ -1509,6 +1701,21 @@ def _dataset(report: Report, daily: Daily | None, *, site: Site, author: str | N
     return structured(facts)
 
 
+def _readers_batches(report: Report, log_links: str | None) -> str:
+    """Return the editions of the questions that readers sent in, with their logs, or nothing."""
+    found = ""
+    for batch in report.readers.batches if report.readers is not None else ():
+        count = int(batch["questions"])
+        names = [log_name(name, log_links) for name in batch["log_files"]]
+        logs = f" Logs: {', '.join(names)}." if names else ""
+        found += (
+            f'<p class="batch">Readers’ questions, batch {escape(batch["edition"])}: {count:,} '
+            f"question{'s' * (count != 1)}, SHA-256 digest "
+            f'<code class="digest">{escape(batch["edition_sha256"])}</code>.{logs}</p>'
+        )
+    return found
+
+
 def _data(
     report: Report, daily: Daily | None, *, logs: bool, site: Site, author: str | None
 ) -> _Page:
@@ -1546,6 +1753,7 @@ def _data(
         f"{len(report.subjects)} subjects. Its SHA-256 digest, "
         f'<code class="digest">{escape(condition.edition_sha256)}</code>, identifies the '
         f"questions and their answers exactly.</p>{_harder_edition(report)}"
+        f"{_readers_batches(report, '../logs/' if logs else None)}"
     )
     words, runs = runs_parts(report, "../logs/" if logs else None, labelled=True)
     licence = (
@@ -1557,6 +1765,11 @@ def _data(
         "and the rest of the logs. The replies were generated by AI models, and their reuse "
         "can also depend on the terms of the maker of the model.</p>"
     )
+    if report.readers is not None:
+        licence += (
+            "<p>Readers’ questions belong to their senders, who have published them under the "
+            "licence CC BY 4.0.</p>"
+        )
     parts = [
         _Part("The questions", "questions", body=questions),
         _Part("Runs", "runs", body=words, wide=runs, on_heading=True),
@@ -1570,7 +1783,8 @@ def _data(
         inner,
         _parts(parts),
         bar=_bar([listed, *parts]),
-        head=_dataset(report, daily, site=site, author=author),
+        head=_dataset(report, daily, site=site, author=author)
+        + (f"<style>{BATCH_STYLE}</style>" if report.readers is not None else ""),
     )
 
 
@@ -1660,7 +1874,8 @@ WHY = (
     "teacher can look it up before relying on an answer."
 )
 
-#: The folder of the page Readers' questions, which exists only with the address of the form.
+#: The folder of the page Readers' questions, which exists only with the address of the form
+#: or with questions that were sent in.
 READERS_ADDRESS = "readers/"
 
 #: How a question that a reader sends in gets its page.
@@ -1855,8 +2070,12 @@ def render_site(
             table=site.country_table,
         ),
     }
-    if site.question_link:
+    if site.question_link or report.readers is not None:
         pages[f"{READERS_ADDRESS}index.html"] = _readers(report, site.question_link)
+    for sent in report.readers.questions if report.readers is not None else ():
+        pages[f"{READERS_ADDRESS}{sent.number}/index.html"] = _readers_question(
+            report, daily, sent, report_link=site.report_link
+        )
     for subject in report.subjects:
         folder = subject_address(subject["key"])
         if folder is not None:

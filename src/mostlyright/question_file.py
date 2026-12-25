@@ -26,13 +26,16 @@ meant: ``1/2x`` is read as one half of x, not as 1/(2x).
 An edition made from a question file has the generator version
 `QUESTION_FILE_GENERATOR`, so that the guide says where its questions come
 from.  Its questions have the template ``question_file`` and the level 0.
+
+A file whose name is ``readers-`` and four digits is a batch of questions that
+readers sent in.  It has more keys, and every answer is computed again (see `readers`).
 """
 
 from __future__ import annotations
 
 import re
 import tomllib
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -69,7 +72,13 @@ from .answers.expr import (
     values_equal,
 )
 from .answers.parse import ParseError, normalize, parse_expression, split_items
-from .edition import QUESTION_FILE_GENERATOR, Edition, digest, packaged_editions
+from .edition import (
+    QUESTION_FILE_GENERATOR,
+    READERS_NAME,
+    Edition,
+    digest,
+    packaged_editions,
+)
 from .naming import NAME
 from .questions import Question, subjects_of
 from .questions.base import latex
@@ -85,7 +94,7 @@ MAX_PROMPT = 5_000
 MAX_ANSWER = 500
 MAX_VALUES = 20
 _MAX_VARIABLES = 3
-_MINIMUM_AGREEMENT = 4
+MINIMUM_AGREEMENT = 4
 
 _TOP_KEYS = frozenset({"name", "subject", "question"})
 _QUESTION_KEYS = frozenset({
@@ -113,7 +122,7 @@ class QuestionFileError(ValueError):
         self.problems = tuple(problems)
 
 
-class _Problem(ValueError):
+class Problem(ValueError):
     """One thing wrong with one question."""
 
 
@@ -137,10 +146,39 @@ def read_question_file(path: Path) -> Edition:
 
 def parse_question_file(text: str, source: str = "the question file") -> Edition:
     """Make an edition from the text of a question file (see `read_question_file`)."""
+    from .readers import parse_batch  # it needs this module
+
     try:
         raw = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         raise QuestionFileError([f"{source} is not valid TOML: {error}"]) from error
+    name = raw.get("name")
+    if isinstance(name, str) and READERS_NAME.fullmatch(name):
+        return parse_batch(raw).edition
+    if name in packaged_editions():
+        raise QuestionFileError([
+            f"the name {name} belongs to an edition of {NAME}; choose another",
+            *_file_problems(raw),
+        ])
+    return edition_of(raw, QUESTION_FILE_GENERATOR)
+
+
+def edition_of(
+    raw: Mapping[str, Any],
+    generator_version: str,
+    *,
+    confirm: Callable[[Question, int], Question] | None = None,
+    label: Callable[[int], str] = "question {}".format,
+) -> Edition:
+    """Make an edition from the content of a question file.
+
+    Args:
+        raw: the content, with the keys of every question file only.
+        generator_version: the version that the edition gets.
+        confirm: a further check of a question, given with its place in the file; it
+            returns the question to store.
+        label: how a problem names the question at a place.
+    """
     problems = _file_problems(raw)
     if problems:
         raise QuestionFileError(problems)
@@ -152,19 +190,20 @@ def parse_question_file(text: str, source: str = "the question file") -> Edition
         if isinstance(prompt, str) and prompt.strip():
             first = prompts.setdefault(prompt.strip(), position)
             if first != position:
-                problems.append(f"question {position}: it has the same text as question {first}")
+                problems.append(f"{label(position)}: it has the same text as question {first}")
                 continue
         try:
-            questions.append(_question(entry, position, name, raw.get("subject")))
-        except _Problem as problem:
-            problems.append(f"question {position}: {problem}")
+            question = _question(entry, position, name, raw.get("subject"))
+            questions.append(confirm(question, position) if confirm is not None else question)
+        except Problem as problem:
+            problems.append(f"{label(position)}: {problem}")
     if problems:
         raise QuestionFileError(problems)
     return Edition(
         name=name,
         salt="",
         per_template=0,
-        generator_version=QUESTION_FILE_GENERATOR,
+        generator_version=generator_version,
         questions=tuple(questions),
         sha256=digest(questions),
     )
@@ -185,8 +224,6 @@ def _file_problems(raw: Mapping[str, Any]) -> list[str]:
             "name must be the name of the edition: up to 40 small letters, digits and "
             'hyphens, such as "calculus-midterm-2027"'
         )
-    elif name in packaged_editions():
-        problems.append(f"the name {name} belongs to an edition of {NAME}; choose another")
     subject = raw.get("subject")
     if subject is not None and subject not in subjects_of():
         problems.append(f"unknown subject {subject!r}; choose from {', '.join(subjects_of())}")
@@ -205,45 +242,45 @@ def _file_problems(raw: Mapping[str, Any]) -> list[str]:
 
 def _question(entry: Any, position: int, edition: str, default_subject: str | None) -> Question:
     if not isinstance(entry, dict):
-        raise _Problem("write each question as a [[question]] table")
+        raise Problem("write each question as a [[question]] table")
     unknown = sorted(set(entry) - _QUESTION_KEYS)
     if unknown:
-        raise _Problem(
+        raise Problem(
             f"unknown keys {', '.join(unknown)}; a question has {', '.join(sorted(_QUESTION_KEYS))}"
         )
     subject = entry.get("subject", default_subject)
     if subject is None:
-        raise _Problem("give its subject, or one subject for the whole file")
+        raise Problem("give its subject, or one subject for the whole file")
     if subject not in subjects_of():
-        raise _Problem(f"unknown subject {subject!r}; choose from {', '.join(subjects_of())}")
+        raise Problem(f"unknown subject {subject!r}; choose from {', '.join(subjects_of())}")
     prompt = _prompt(entry.get("prompt"))
     kind = entry.get("kind")
     if kind not in FILE_KINDS:
-        raise _Problem(f"kind must be one of {', '.join(FILE_KINDS)}")
+        raise Problem(f"kind must be one of {', '.join(FILE_KINDS)}")
     variables = _list(entry, "variables", _LETTER, "one letter other than e, such as x")
     if {"e", "E"} & set(variables):
-        raise _Problem("e is the number e and cannot be a variable")
+        raise Problem("e is the number e and cannot be a variable")
     names = _list(entry, "names", _LABEL, "a short name such as x or y1")
     forbid = _forbidden(entry)
     _kind_rules(kind, variables, names, entry)
     if "answer" not in entry:
-        raise _Problem("it has no answer")
+        raise Problem("it has no answer")
     constants = _INTEGRATION_CONSTANTS if kind == "antiderivative" else ()
     texts = _answer_texts(entry["answer"], kind)
     nodes = [_read(text, variables, constants, "answer") for text in texts]
     for node in nodes:
         used = function_names(node) & set(forbid)
         if used:
-            raise _Problem(f"the answer uses {', '.join(sorted(used))}, which forbid excludes")
+            raise Problem(f"the answer uses {', '.join(sorted(used))}, which forbid excludes")
         if any(depends_on(node, constant) for constant in constants):
-            raise _Problem("leave out the constant of integration")
+            raise Problem("leave out the constant of integration")
     integrand = None
     if kind == "antiderivative":
         integrand = _read(_text(entry["integrand"], "integrand"), variables, (), "integrand")
     if kind in ("tuple", "set"):
         nodes = _values_in_order(nodes, kind)
         if names and len(names) != len(nodes):
-            raise _Problem(f"names has {len(names)} entries for {len(nodes)} values")
+            raise Problem(f"names has {len(names)} entries for {len(nodes)} values")
     elif kind == "number":
         _value(nodes[0])
     question = Question(
@@ -260,19 +297,19 @@ def _question(entry: Any, position: int, edition: str, default_subject: str | No
         integrand=plain_text(integrand) if integrand is not None else None,
         forbid=forbid,
     )
-    _reference_points(question)
+    reference_points(question)
     question = replace(question, answer_latex=_latex_form(question, nodes))
     return replace(question, verified=_confirm(question, nodes, integrand, written=texts))
 
 
 def _prompt(raw: Any) -> str:
     if not isinstance(raw, str) or not raw.strip():
-        raise _Problem("it has no prompt: the text of the question")
+        raise Problem("it has no prompt: the text of the question")
     prompt = raw.strip()
     if len(prompt) > MAX_PROMPT:
-        raise _Problem(f"the prompt is longer than {MAX_PROMPT:,} characters")
+        raise Problem(f"the prompt is longer than {MAX_PROMPT:,} characters")
     if "\x00" in prompt:
-        raise _Problem("the prompt holds a null character")
+        raise Problem("the prompt holds a null character")
     return prompt
 
 
@@ -283,22 +320,22 @@ def _list(
     if isinstance(raw, str):
         raw = [raw]
     if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
-        raise _Problem(f'{key} must be a list of texts, such as ["x", "y"]')
+        raise Problem(f'{key} must be a list of texts, such as ["x", "y"]')
     for item in raw:
         if not pattern.fullmatch(item):
-            raise _Problem(f"{item!r} in {key} is not {what}")
+            raise Problem(f"{item!r} in {key} is not {what}")
     if len(set(raw)) != len(raw):
-        raise _Problem(f"{key} lists a name twice")
+        raise Problem(f"{key} lists a name twice")
     return tuple(raw)
 
 
 def _forbidden(entry: Mapping[str, Any]) -> tuple[str, ...]:
     raw = entry.get("forbid", [])
     if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
-        raise _Problem('forbid must be a list of function names, such as ["sin", "cos"]')
+        raise Problem('forbid must be a list of function names, such as ["sin", "cos"]')
     unknown = sorted(set(raw) - _FUNCTION_NAMES)
     if unknown:
-        raise _Problem(
+        raise Problem(
             f"forbid names unknown functions {', '.join(unknown)}; the names are "
             f"{', '.join(sorted(_FUNCTION_NAMES))}"
         )
@@ -309,45 +346,45 @@ def _kind_rules(kind: str, variables: tuple[str, ...], names: tuple[str, ...], e
     """Refuse settings that do not belong to the kind of answer."""
     if kind in ("expression", "antiderivative"):
         if not variables:
-            raise _Problem(f'an {kind} needs its variables, such as variables = ["x"]')
+            raise Problem(f'an {kind} needs its variables, such as variables = ["x"]')
         if len(variables) > _MAX_VARIABLES:
-            raise _Problem(f"an {kind} has at most {_MAX_VARIABLES} variables")
+            raise Problem(f"an {kind} has at most {_MAX_VARIABLES} variables")
     elif variables:
-        raise _Problem("variables belong only to an expression or an antiderivative")
+        raise Problem("variables belong only to an expression or an antiderivative")
     if kind == "antiderivative":
         if len(variables) != 1:
-            raise _Problem("an antiderivative has one variable")
+            raise Problem("an antiderivative has one variable")
         if variables[0] in _INTEGRATION_CONSTANTS:
-            raise _Problem(f"{variables[0]} is read as a constant of integration")
+            raise Problem(f"{variables[0]} is read as a constant of integration")
         if "integrand" not in entry:
-            raise _Problem("an antiderivative needs its integrand")
+            raise Problem("an antiderivative needs its integrand")
     elif "integrand" in entry:
-        raise _Problem("integrand belongs only to an antiderivative")
+        raise Problem("integrand belongs only to an antiderivative")
     if kind == "expression":
         if len(names) > 1:
-            raise _Problem("an expression has at most one name: the variable it gives, such as y")
+            raise Problem("an expression has at most one name: the variable it gives, such as y")
         if set(names) & set(variables):
-            raise _Problem("the name of an expression cannot also be one of its variables")
+            raise Problem("the name of an expression cannot also be one of its variables")
     elif names and kind != "tuple":
-        raise _Problem("names belong only to a tuple or an expression")
+        raise Problem("names belong only to a tuple or an expression")
 
 
 def _text(raw: Any, what: str) -> str:
     if isinstance(raw, bool):
-        raise _Problem(f"the {what} must be a text or a whole number, not true or false")
+        raise Problem(f"the {what} must be a text or a whole number, not true or false")
     if isinstance(raw, float):
-        raise _Problem(f'write the {what} as an exact value in quotes, such as "1/2", not 0.5')
+        raise Problem(f'write the {what} as an exact value in quotes, such as "1/2", not 0.5')
     if isinstance(raw, int):
         return str(raw)
     if not isinstance(raw, str):
-        raise _Problem(f'the {what} must be a text, such as "3/4"')
+        raise Problem(f'the {what} must be a text, such as "3/4"')
     return raw
 
 
 def _answer_texts(raw: Any, kind: str) -> list[str]:
     if kind not in ("tuple", "set"):
         if isinstance(raw, list):
-            raise _Problem(f"the answer of a {kind} is one value, not a list")
+            raise Problem(f"the answer of a {kind} is one value, not a list")
         return [_text(raw, "answer")]
     if isinstance(raw, list):
         texts = [_text(item, "answer") for item in raw]
@@ -355,13 +392,13 @@ def _answer_texts(raw: Any, kind: str) -> list[str]:
         try:
             texts = split_items(normalize(_text(raw, "answer")))
         except ParseError as error:
-            raise _Problem(f"the answer cannot be read: {_reason(error)}") from error
+            raise Problem(f"the answer cannot be read: {_reason(error)}") from error
     if not texts:
-        raise _Problem("the answer has no values")
+        raise Problem("the answer has no values")
     if len(texts) > MAX_VALUES:
-        raise _Problem(f"the answer has more than {MAX_VALUES} values")
+        raise Problem(f"the answer has more than {MAX_VALUES} values")
     if kind == "tuple" and len(texts) < 2:
-        raise _Problem('a tuple has two values or more; for one value use kind = "number"')
+        raise Problem('a tuple has two values or more; for one value use kind = "number"')
     return texts
 
 
@@ -369,9 +406,9 @@ def _read(text: str, variables: Sequence[str], constants: Sequence[str], what: s
     """Read one value or expression as the answer reader reads a reference answer."""
     shown = text.strip()
     if not shown:
-        raise _Problem(f"the {what} is empty")
+        raise Problem(f"the {what} is empty")
     if len(shown) > MAX_ANSWER:
-        raise _Problem(f"the {what} is longer than {MAX_ANSWER} characters")
+        raise Problem(f"the {what} is longer than {MAX_ANSWER} characters")
     try:
         node = parse_expression(
             normalize(shown), variables=variables, constants=constants, strict=True
@@ -382,13 +419,13 @@ def _read(text: str, variables: Sequence[str], constants: Sequence[str], what: s
             if error.reason == "unknown_name"
             else ""
         )
-        raise _Problem(f"the {what} {shown!r} cannot be read: {_reason(error)}{hint}") from error
+        raise Problem(f"the {what} {shown!r} cannot be read: {_reason(error)}{hint}") from error
     if has_decimal(node):
-        raise _Problem(
+        raise Problem(
             f"the {what} {shown!r} has a decimal; write exact values, such as 1/2 or sqrt(2)"
         )
     if any(isinstance(part, Inf) for part in _parts(node)):
-        raise _Problem(f"the {what} {shown!r} is infinite, which the guide does not ask for")
+        raise Problem(f"the {what} {shown!r} is infinite, which the guide does not ask for")
     return node
 
 
@@ -400,9 +437,9 @@ def _value(node: Node) -> Any:
     try:
         value = evaluate(node)
     except (EvalError, TooComplex) as error:
-        raise _Problem(f"the answer {plain_text(node)} has no exact real value: {error}") from error
+        raise Problem(f"the answer {plain_text(node)} has no exact real value: {error}") from error
     if CTX.isinf(to_float(value)):
-        raise _Problem(f"the answer {plain_text(node)} is infinite")
+        raise Problem(f"the answer {plain_text(node)} is infinite")
     return value
 
 
@@ -414,7 +451,7 @@ def _values_in_order(nodes: list[Node], kind: str) -> list[Node]:
     for later, value in enumerate(values):
         for earlier in range(later):
             if values_equal(values[earlier], value):
-                raise _Problem(
+                raise Problem(
                     f"the set gives the value {plain_text(nodes[later])} twice; "
                     "a set lists every value once"
                 )
@@ -444,18 +481,18 @@ def _confirm(
     SymPy then differentiates it a second time, on its own.
     """
     spec = question.spec()
-    points = _reference_points(question)
+    points = reference_points(question)
     forms = [question.answer, f"${question.answer_latex}$", _joined(written, question.kind)]
     for form in forms:
         verdict = check_answer(f"ANSWER: {form}", spec)
         if verdict.outcome is Outcome.CORRECT:
             continue
         if question.kind == "antiderivative" and verdict.reason == "different":
-            raise _Problem(
+            raise Problem(
                 f"the derivative of the answer {question.answer} is not the integrand "
                 f"{question.integrand}"
             )
-        raise _Problem(f"the answer checker does not accept {form!r}: {verdict.detail}")
+        raise Problem(f"the answer checker does not accept {form!r}: {verdict.detail}")
     if integrand is None:
         return "answer from the question file; not computed a second time"
     count = _derivative_agrees(nodes[0], integrand, question.variables[0], points)
@@ -465,15 +502,15 @@ def _confirm(
     )
 
 
-def _reference_points(question: Question) -> Any:
+def reference_points(question: Question) -> Any:
     """Read the stored answer as the checker will; for an expression, find its test points."""
     try:
         return reference_value(question.spec())
     except _READ_ERRORS as error:
         if question.kind not in ("expression", "antiderivative"):
-            raise _Problem(f"the answer {question.answer} cannot be checked: {error}") from error
+            raise Problem(f"the answer {question.answer} cannot be checked: {error}") from error
         where = "the integrand" if question.kind == "antiderivative" else "the answer"
-        raise _Problem(
+        raise Problem(
             f"{where} has a real value at too few points between -3 and 3, where "
             "answers are compared"
         ) from error
@@ -487,19 +524,27 @@ def _derivative_agrees(answer: Node, integrand: Node, variable: str, points: Any
     difference = sp.diff(to_sympy(answer, symbols), symbol) - target
     agreed = 0
     for point in points:
-        at = {symbol: sp.Rational(point[variable].numerator, point[variable].denominator)}
-        gap, size = (_number(expr.subs(at)) for expr in (difference, target))
+        gap, size = (sympy_at(expr, symbols, point) for expr in (difference, target))
         if gap is None or size is None:
             continue
         if abs(gap) > 1e-25 * max(1.0, abs(size)):
-            raise _Problem("SymPy finds that the derivative of the answer is not the integrand")
+            raise Problem("SymPy finds that the derivative of the answer is not the integrand")
         agreed += 1
-    if agreed < _MINIMUM_AGREEMENT:
-        raise _Problem("SymPy could not compare the derivative of the answer with the integrand")
+    if agreed < MINIMUM_AGREEMENT:
+        raise Problem("SymPy could not compare the derivative of the answer with the integrand")
     return agreed
 
 
-def _number(expr: Any) -> complex | None:
+def sympy_at(expr: Any, symbols: Mapping[str, Any], point: Mapping[str, Any]) -> complex | None:
+    """Return the value of a SymPy expression at a point of the answer checker."""
+    at = {
+        symbol: sp.Rational(point[name].numerator, point[name].denominator)
+        for name, symbol in symbols.items()
+    }
+    return exact_number(expr.subs(at))
+
+
+def exact_number(expr: Any) -> complex | None:
     """Return the value of a SymPy number to 50 digits, or None when it has none."""
     value = expr.evalf(50)
     if not value.is_number or value.has(sp.nan, sp.zoo, sp.oo, -sp.oo):
@@ -552,7 +597,7 @@ def recheck(edition: Edition) -> list[str]:
                 else None
             )
             verified = _confirm(question, nodes, integrand, written=texts)
-        except (_Problem, ParseError) as problem:
+        except (Problem, ParseError) as problem:
             problems.append(f"{question.id}: {problem}")
             continue
         if verified != question.verified:
@@ -605,7 +650,7 @@ def _shown(node: Node) -> tuple[str, int]:
             second = _wrapped(right, _ATOM if isinstance(right, Neg) else level + 1)
             spacing = " " if level == _SUM else ""
             return f"{first}{spacing}{op}{spacing}{second}", level
-    raise _Problem(f"{node} cannot be written as an answer")
+    raise Problem(f"{node} cannot be written as an answer")
 
 
 def _parts(node: Node) -> Iterator[Node]:

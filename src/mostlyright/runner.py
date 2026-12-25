@@ -16,6 +16,10 @@ models that can be sent a picture.  It can also name a second edition of the
 questions of the guide.  A model whose questions all have a scored answer is asked
 these in the sessions that follow, one set after the other, in this order and under
 the same limits.  A session asks a model the questions of one set, never more.
+
+The file can also name batches of questions that readers sent in (see `readers`).
+They are few and their senders wait, so every batch is asked in a pass of its own at
+the start of a session, before the pass that is described above.
 """
 
 from __future__ import annotations
@@ -51,6 +55,7 @@ from .pacing import (
     limits_in_force,
 )
 from .pictures import ASKED, PICTURE_VERSION
+from .readers import Batch, load_batches
 from .registry import Entry, Registry
 from .report import (
     GRAPH_TASK_NAME,
@@ -110,6 +115,18 @@ class Questions:
     version: str = ""
     #: The questions come with pictures, so only some models can be asked.
     pictures: bool = False
+
+    @property
+    def edition_name(self) -> str:
+        """Return the name of the edition, also when the task is given a file."""
+        return self.condition.edition
+
+
+def _batch(registry: Registry, batch: Batch) -> Questions:
+    """Return a batch of readers' questions, which are asked as those of the guide are."""
+    found = batch.edition
+    condition = condition_of(registry, found)
+    return Questions("", TASK_NAME, mostlyright, batch.source, condition, len(found.questions))
 
 
 def _question_sets(registry: Registry, edition: Edition) -> list[Questions]:
@@ -220,7 +237,8 @@ class Status:
     listed: bool = True
     #: The harder questions, the further tests and the second edition that the model takes,
     #: by name, in the order in which they are asked.  They begin when the run above is
-    #: finished.
+    #: finished.  The batches of readers' questions stand before them; they are asked
+    #: first, whatever the state of the run.
     tests: dict[str, Progress] = field(default_factory=dict)
 
     def public(self) -> dict[str, Any]:
@@ -524,6 +542,92 @@ def _after(plan: _Plan, log: Any, logs: Logs, state: Path) -> None:
         _note(plan, f"{total - len(answered)} questions have no scored answer yet")
 
 
+@dataclass(slots=True)
+class _Session:
+    """What the passes of one session share."""
+
+    registry: Registry
+    logs: Path
+    state: Path
+    environ: Mapping[str, str]
+    dry_run: bool
+    display: str
+    #: The logs as they are now: read again after each pass that asked something.
+    known: Logs
+    #: The share of a subscription that is used, by model, as the last pass left it.
+    used: dict[str, float] = field(default_factory=dict)
+    #: In a dry run: how many requests the earlier passes would have sent, by model.
+    planned: dict[str, int] = field(default_factory=dict)
+    #: A pass was interrupted: nothing more is asked in this session.
+    interrupted: bool = False
+
+
+def _would_ask(plan: _Plan, session: _Session) -> None:
+    """Note what a pass would ask of a model; nothing is asked in a dry run."""
+    before = session.planned.get(plan.entry.id, 0)
+    left = max(0, plan.meter.left_today - before) if plan.meter else None
+    open_now = plan.questions.total - len(plan.answered)
+    asked = open_now if left is None else min(open_now, left)
+    session.planned[plan.entry.id] = before + asked
+    _note(plan, f"would ask up to {asked} of {open_now} open questions")
+
+
+def _go_on(plans: list[_Plan], session: _Session) -> None:
+    """Take over what the earlier passes of the session left behind."""
+    for plan in plans:
+        if plan.stopper is None:
+            continue
+        if session.interrupted:
+            _note(plan, "not asked: the session was interrupted")
+            plan.stopper = None
+        elif plan.allowance is not None and plan.entry.id in session.used:
+            plan.allowance.used = session.used[plan.entry.id]
+            if not plan.allowance.allows():
+                _note(plan, f"{PLAN_USED}: {plan.allowance.used:.0%} is used")
+                plan.stopper = None
+
+
+def _pass(session: _Session, sets: list[Questions]) -> list[Status]:
+    """Ask every model the questions of one of these sets; return where the models stand."""
+    registry, state, environ = session.registry, session.state, session.environ
+    plans = _plan(registry, sets, session.known, state, environ)
+    if session.dry_run:
+        for plan in plans:
+            if plan.stopper is not None:
+                _would_ask(plan, session)
+        return [plan.status for plan in plans]
+    _go_on(plans, session)
+    ready = _tasks(plans, registry, environ)
+    if ready:
+        session.logs.mkdir(parents=True, exist_ok=True)
+        meters = {plan.entry.id: plan.meter for plan in ready if plan.meter is not None}
+        purses = {plan.entry.id: plan.purse for plan in ready if plan.purse is not None}
+        allowances = {plan.entry.id: plan.allowance for plan in ready if plan.allowance}
+        with limits_in_force(meters, purses, allowances):
+            written = run_eval(
+                [plan.task for plan in ready],
+                model=None,
+                log_dir=str(session.logs),
+                max_tasks=len(ready),
+                max_samples=max(plan.entry.connections for plan in ready),
+                fail_on_error=FAIL_AFTER,
+                log_buffer=1,
+                display=session.display,  # type: ignore[arg-type]
+            )
+        session.known = _read_logs(session.logs)
+        # A model takes part in a pass once.  An interrupted session can
+        # return fewer logs than it had tasks, so the logs are found by model.
+        by_model = {str(log.eval.model): log for log in written}
+        for plan in ready:
+            log = by_model.get(plan.entry.id)
+            _after(plan, log, session.known, state)
+            if log is None or log.status == "cancelled":
+                session.interrupted = True
+            if plan.allowance is not None:
+                session.used[plan.entry.id] = plan.allowance.used
+    return [plan.status for plan in plans]
+
+
 def run_once(
     registry: Registry,
     logs: Path,
@@ -547,42 +651,21 @@ def run_once(
     """
     environ = os.environ if environ is None else environ
     sets = _question_sets(registry, load_edition(registry.edition))
-    plans = _plan(registry, sets, _read_logs(logs), state, environ)
-    if dry_run:
-        for plan in plans:
-            if plan.stopper is not None:
-                left = plan.meter.left_today if plan.meter else None
-                open_now = plan.questions.total - len(plan.answered)
-                _note(
-                    plan,
-                    f"would ask up to {open_now if left is None else min(open_now, left)} "
-                    f"of {open_now} open questions",
-                )
-        return [plan.status for plan in plans]
-    ready = _tasks(plans, registry, environ)
-    if ready:
-        logs.mkdir(parents=True, exist_ok=True)
-        meters = {plan.entry.id: plan.meter for plan in ready if plan.meter is not None}
-        purses = {plan.entry.id: plan.purse for plan in ready if plan.purse is not None}
-        allowances = {plan.entry.id: plan.allowance for plan in ready if plan.allowance}
-        with limits_in_force(meters, purses, allowances):
-            written = run_eval(
-                [plan.task for plan in ready],
-                model=None,
-                log_dir=str(logs),
-                max_tasks=len(ready),
-                max_samples=max(plan.entry.connections for plan in ready),
-                fail_on_error=FAIL_AFTER,
-                log_buffer=1,
-                display=display,  # type: ignore[arg-type]
-            )
-        now = _read_logs(logs)
-        # A model takes part in a session once.  An interrupted session can
-        # return fewer logs than it had tasks, so the logs are found by model.
-        by_model = {str(log.eval.model): log for log in written}
-        for plan in ready:
-            _after(plan, by_model.get(plan.entry.id), now, state)
-    return [plan.status for plan in plans]
+    batches = [_batch(registry, batch) for batch in load_batches(registry.readers)]
+    session = _Session(registry, logs, state, environ, dry_run, display, _read_logs(logs))
+    # Each batch of readers' questions has a pass of its own, so that no session is spent
+    # on a few questions, and none of them can keep a model from the questions of the guide.
+    passes = [_pass(session, [batch]) for batch in batches]
+    statuses = _pass(session, sets)
+    for batch, held in zip(reversed(batches), reversed(passes), strict=True):
+        for status, found in zip(statuses, held, strict=True):
+            progress = Progress(found.state, found.answered, found.total, found.asked)
+            status.tests = {batch.edition_name: progress, **status.tests}
+            # What holds a model back is said once, not again for every pass.
+            if found.note and found.note not in status.note.split("; "):
+                note = f"{batch.edition_name}: {found.note}"
+                status.note = f"{note}; {status.note}" if status.note else note
+    return statuses
 
 
 def write_status(statuses: list[Status], path: Path) -> None:

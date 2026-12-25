@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass
 from importlib import resources
@@ -33,6 +34,17 @@ DEFAULT_PER_TEMPLATE = 50
 #: The generator version of an edition made from a question file: its
 #: questions and answers were written by a person (see `question_file`).
 QUESTION_FILE_GENERATOR = "question-file-1"
+
+
+#: The generator version of a batch of questions that readers sent in, which is made from a
+#: question file too (see `readers`), and the names of such batches.
+READERS_GENERATOR = "question-file-readers-1"
+READERS_NAME = re.compile(r"readers-[0-9]{4}")
+
+
+def is_readers_batch(generator_version: str) -> bool:
+    """Tell by its generator version whether an edition is a batch of readers' questions."""
+    return generator_version == READERS_GENERATOR
 
 
 def made_from_question_file(generator_version: str) -> bool:
@@ -251,5 +263,10 @@ def load_harder_edition(name_or_path: str) -> Edition:
         raise ValueError(
             f"edition '{edition.name}' holds no harder questions. "
             "Build one that does with: mostlyright build-edition NAME --harder --out FILE.jsonl"
+        )
+    if is_readers_batch(edition.generator_version):
+        raise ValueError(
+            f"edition '{edition.name}' is a batch of readers' questions, which are counted on "
+            "their own"
         )
     return edition

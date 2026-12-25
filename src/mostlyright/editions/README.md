@@ -12,8 +12,14 @@ the SHA-256 digest of its questions. Every other line is one question.
 | `second-2026-12` | 1,200 | the second edition: the types of `pilot`, drawn again with new numbers |
 | `units-2026-12` | 400 | questions of physics and chemistry, whose answer is a number with its unit |
 
+A batch of questions that readers sent in is an edition too, named `readers-`
+and four digits. Beside its `.jsonl` file stands the question file from which
+it was made, `.toml`, with the sender's public entry and the computation of
+each answer. No batch is packaged yet.
+
 `mostlyright verify-edition NAME` builds an edition again from its name and
-its salt, and compares the result with the file.
+its salt, and compares the result with the file. A batch of readers'
+questions is made again from its question file, with every computation.
 
 The salt of `harder-2026-12` is the output value of pulse 2077223 of chain 2
 of the NIST Randomness Beacon, of 24 December 2026, 07:01 UTC:

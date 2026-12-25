@@ -521,3 +521,22 @@ INNER_STYLE = """
   .guide .runs td.num::before{position:static;display:block;width:auto;line-height:1.3}
 }
 """  # ruff: ignore[line-too-long]
+
+#: The list of the questions that readers sent in, on its page alone: a question has its
+#: number in place of the day, its text and the marks of its answers.
+READERS_STYLE = """
+.diary .no{font:600 .875rem/1.3 var(--sans);color:var(--ink-2);white-space:nowrap}
+
+.diary .no .day{margin:0 0 0 .3rem}
+
+.diary .words{grid-column:2;margin-top:.25rem;font-size:1rem}
+
+.diary .marks{grid-column:2;margin-top:.625rem}
+
+@media (max-width:40rem){.diary .words,.diary .marks{grid-column:1}}
+"""
+
+#: The batches of those questions on the Data page: the long name of a log breaks on a phone.
+BATCH_STYLE = """
+.guide .batch code{overflow-wrap:anywhere}
+"""

@@ -552,9 +552,64 @@ the two ways to put exercises of one's own to the models. Without the option
 none of this is on the site. Give it only for a public repository, and create
 the label `reader-question` there first (`gh label create reader-question`).
 
-A question that is sent in is taken in by hand, in batches, after its answer
-has been computed again. **The program does not show such questions yet**: the
-page says that no question has been added there yet.
+A question that is sent in is taken in by hand, in batches. A batch is a
+question file as above whose name is `readers-` and four digits. It has a few
+more keys:
+
+```toml
+name = "readers-0001"
+added = 2027-01-15
+
+[[question]]
+number = 1            # counted over all batches: the page is readers/1/ for good
+entry = "https://github.com/OWNER/REPO/issues/12"
+sent_by = "teacher"   # or "student" or "reader"
+name = "A. Person"    # only when the sender asked for it
+subject = "integral_calc"
+prompt = "Find the exact value of $\\int_0^1 \\frac{1}{1+x^2} \\, dx$."
+kind = "number"
+answer = "pi/4"
+computation = "integrate(1/(1 + x**2), (x, 0, 1))"
+```
+
+The answer is the sender's. `computation` is yours, in the syntax of SymPy:
+whole numbers, letters, tuples, lists and the usual functions, such as
+`integrate`, `diff`, `limit`, `summation`, `solve`, `solveset` and `Matrix`.
+An antiderivative has none, because its derivative is compared with the
+integrand. Make the edition and keep the two files side by side:
+
+```bash
+uv run mostlyright import-edition readers-0001.toml --out readers-0001.jsonl
+uv run mostlyright verify-edition readers-0001.jsonl
+```
+
+The command computes every answer again and refuses the batch when a
+computation is missing, fails, only writes the answer down again or does not
+agree with the sender's answer to 25 digits; it names every problem at once.
+It cannot tell whether a computation is the one that the question asks for:
+read that yourself. It refuses a number that would fill the memory when
+written out, such as a power of over 10,000 digits or the factorial of a
+number beyond 10,000, and it sets no limit of time: stop a computation that
+runs on. To ship a batch with the program, put both files into
+`src/mostlyright/editions`. Then name the batches in the file of models,
+before the first table:
+
+```toml
+readers = ["readers-0001"]
+```
+
+At the start of a session every model is asked the open questions of each
+batch, and then its other questions as usual, inside the same request and
+spending limits. The page Readers' questions lists the questions with the
+answers so far as counts, each question has a page of its own, and no figure
+adds them to another table. `mostlyright report` takes the batches with
+`--readers`, once for each. Keep every batch in the list: without its name the
+pages of its questions are no longer written.
+
+The facts about a sender stand in the question file alone. A name can be
+corrected or taken out there, and no answer of a model is lost. A question
+that is in a packaged batch cannot be changed without a new batch: how a
+question is corrected or withdrawn must be settled before the first batch.
 
 ## What the guide has found so far
 

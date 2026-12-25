@@ -77,6 +77,7 @@ from .report import (
     ModelResult,
     PictureReport,
     PictureResult,
+    ReadersRun,
     Report,
     Share,
     SubjectResult,
@@ -801,7 +802,7 @@ def _effort(report: Report, model: str, effort: str) -> str:
     return f'<span class="effort">{escape(effort_label(report, model, effort))}</span>'
 
 
-def _reply_name(report: Report, reply: Reply) -> str:
+def reply_name(report: Report, reply: Reply | ReadersRun) -> str:
     """Return the name of the model of a reply for a row of a table, with its effort."""
     name = escape(shown_name(report, reply.model))
     if not efforts_shown(report):
@@ -809,12 +810,12 @@ def _reply_name(report: Report, reply: Reply) -> str:
     return f'<span class="who">{name}</span>{_effort(report, reply.model, reply.effort)}'
 
 
-_Run = TypeVar("_Run", ModelResult, SuggestionResult, PictureResult, GraphResult, Reply)
+_Run = TypeVar("_Run", ModelResult, SuggestionResult, PictureResult, GraphResult, Reply, ReadersRun)
 #: A run with its logs and its settings: all of these but a reply.
 _Ran = TypeVar("_Ran", ModelResult, SuggestionResult, PictureResult, GraphResult)
 
 
-def _paired(results: Iterable[_Run]) -> Iterator[tuple[_Run, str]]:
+def paired(results: Iterable[_Run]) -> Iterator[tuple[_Run, str]]:
     """Yield each result with the start of its row in a table.
 
     A run that follows another run of its model is marked: a wide table then names the
@@ -1115,7 +1116,7 @@ def utc_long_date(moment: str) -> str:
 _SMALL_NUMBERS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 
 
-def _number(count: int) -> str:
+def number_word(count: int) -> str:
     """Return a count as running text writes it: in words up to nine, in figures above."""
     return _SMALL_NUMBERS[count] if 0 <= count < len(_SMALL_NUMBERS) else f"{count:,}"
 
@@ -1328,12 +1329,32 @@ def subject_tiles(
 def answer_marks(replies: Sequence[Reply]) -> str:
     """Return a mark for each answer to a question, and how many there are and are wrong.
 
-    The marks stand in the order of the answers.  An answer that is neither right nor
-    wrong, declined or unreadable, has a mark of its own.  Empty before the first answer.
+    Empty before the first answer.
     """
     count = len(replies)
     if not count:
         return ""
+    wrong = sum(1 for reply in replies if reply.outcome == "incorrect")
+    if count == 1:
+        told = f"One answer from an AI model. It is {'wrong' if wrong else 'not wrong'}."
+    else:
+        told = f"{number_word(count).capitalize()} answers from AI models. " + (
+            "None of them is wrong."
+            if not wrong
+            else "One is wrong."
+            if wrong == 1
+            else f"{number_word(wrong).capitalize()} are wrong."
+        )
+    return f'<div class="sheet-marks">{marks(replies)}<p>{told}</p></div>'
+
+
+def marks(replies: Sequence[Reply]) -> str:
+    """Return a mark for each answer to a question, which a screen reader hears as counts.
+
+    The marks stand in the order of the answers.  An answer that is neither right nor
+    wrong, declined or unreadable, has a mark of its own.
+    """
+    count = len(replies)
     right = sum(1 for reply in replies if reply.outcome == "correct")
     wrong = sum(1 for reply in replies if reply.outcome == "incorrect")
     kinds = {"correct": "correct", "incorrect": "incorrect"}
@@ -1341,20 +1362,7 @@ def answer_marks(replies: Sequence[Reply]) -> str:
     heard = f"{right:,} right, {wrong:,} wrong"
     if count - right - wrong:
         heard += f", {count - right - wrong:,} declined or unreadable"
-    if count == 1:
-        told = f"One answer from an AI model. It is {'wrong' if wrong else 'not wrong'}."
-    else:
-        told = f"{_number(count).capitalize()} answers from AI models. " + (
-            "None of them is wrong."
-            if not wrong
-            else "One is wrong."
-            if wrong == 1
-            else f"{_number(wrong).capitalize()} are wrong."
-        )
-    return (
-        f'<div class="sheet-marks"><span class="marks" role="img" aria-label="{heard}">'
-        f"{drawn}</span><p>{told}</p></div>"
-    )
+    return f'<span class="marks" role="img" aria-label="{heard}">{drawn}</span>'
 
 
 def question_sheet(report: Report, daily: Daily | None) -> str:
@@ -1368,7 +1376,7 @@ def question_sheet(report: Report, daily: Daily | None) -> str:
         return ""
     question = daily.question
     count = len(question.replies)
-    shown = "the answer" if count == 1 else f"the {_number(count)} answers" if count else "more"
+    shown = "the answer" if count == 1 else f"the {number_word(count)} answers" if count else "more"
     return (
         '<div class="sheet"><div class="sheet-page">'
         '<p class="sheet-head"><span class="sheet-tag">Question of the day</span>'
@@ -1406,7 +1414,7 @@ def _hero(
     who = (
         "One AI model answers"
         if models == 1
-        else f"{_number(models).capitalize()} AI models answer the same"
+        else f"{number_word(models).capitalize()} AI models answer the same"
     )
     # A question file may hold any subject, and an edition of questions with units holds
     # physics and chemistry; the other generated questions are all of mathematics.
@@ -1423,7 +1431,7 @@ def _hero(
         go += f'<a class="button" href="{escape(use_link, quote=True)}">How to use it</a>'
     return (
         f'<div class="hero"><div class="hero-text"><h1>{HEADLINE}</h1>'
-        f'<p class="lead">{who} {_plural(total, kind)}, in {_number(subjects)} '
+        f'<p class="lead">{who} {_plural(total, kind)}, in {number_word(subjects)} '
         f"subject{'s' * (subjects != 1)}. Every answer is checked by computation, not by another "
         "AI model.</p>"
         f'<p class="hero-go">{go}</p>'
@@ -1827,22 +1835,22 @@ def _no_wrong_answer(report: Report) -> Found | None:
     if len(runs) == 1:
         text = f"{names[0]} has {finished('its')}."
     elif len(found) == len(runs):
-        which = "Both" if len(runs) == 2 else f"All {_number(len(runs))}"
+        which = "Both" if len(runs) == 2 else f"All {number_word(len(runs))}"
         text = f"{which} models have {finished('their')}."
     else:
-        text = f"{_number(len(found)).capitalize()} of the {_number(len(runs))} models"
+        text = f"{number_word(len(found)).capitalize()} of the {number_word(len(runs))} models"
         text = f"{text} {'has' if one else 'have'} {finished('its' if one else 'their')}"
         if len(found) > _FOUND_NAMES:
             text = f"{text}."
         elif free and paid:
             verb = "are" if len(free) > 1 else "is"
             text = (
-                f"{text}: {', '.join(paid)}, and {_number(len(free))} that {verb} free of "
+                f"{text}: {', '.join(paid)}, and {number_word(len(free))} that {verb} free of "
                 f"charge, {names_list(free)}."
             )
         else:
             text = f"{text}: {names_list(names)}."
-    whose = names[0] if one else f"Each of the {_number(len(found))}"
+    whose = names[0] if one else f"Each of the {number_word(len(found))}"
     link = ("#results", "The table of all models")
     return Found("No wrong answer", text, ((whose, 0, total),), link)
 
@@ -1890,7 +1898,7 @@ def _found(report: Report, subject_link: Callable[[str], str]) -> str:
             f'<p class="found-more"><a href="{escape(address, quote=True)}">{escape(words)}</a>'
             f'</p></div><dl class="found-counts">{counts}</dl></li>'
         )
-    results = "One result" if len(lines) == 1 else f"{_number(len(lines)).capitalize()} results"
+    results = "One result" if len(lines) == 1 else f"{number_word(len(lines)).capitalize()} results"
     return (
         '<section class="found" id="found" aria-labelledby="found-title">'
         '<h2 id="found-title">What the guide has found so far</h2>'
@@ -1919,7 +1927,7 @@ def _card_table(report: Report, subject_link: Callable[[str], str] | None) -> st
         subject["key"]: finished_runs(report, subject["key"]) for subject in report.subjects
     }
     rows = []
-    for model, row in _paired(_card_order(report)):
+    for model, row in paired(_card_order(report)):
         ended = stopped(report, model)
         cells = "".join(
             _card_cell(
@@ -1971,7 +1979,7 @@ def subject_card(report: Report, key: str, name: str) -> str:
 
     rows = "".join(
         f'{row}<th scope="row">{_name(model, report)}</th>{cell(model)}</tr>'
-        for model, row in _paired(grouped(report.models, order))
+        for model, row in paired(grouped(report.models, order))
     )
     return (
         '<div class="card-scroll"><table class="card card-one" aria-describedby="card-legend">'
@@ -2261,7 +2269,9 @@ def more_tests(report: Report) -> str:
         ))
     if not tiles:
         return ""
-    title = "One more test" if len(tiles) == 1 else f"{_number(len(tiles)).capitalize()} more tests"
+    title = (
+        "One more test" if len(tiles) == 1 else f"{number_word(len(tiles)).capitalize()} more tests"
+    )
     items = "".join(
         f'<li><a href="{link}"><span class="more-name">{escape(name)}</span>'
         f'<span class="vh">: </span><span class="more-what">{escape(what)}</span> '
@@ -2429,7 +2439,7 @@ def _suggestion_subjects(test: SuggestionReport, report: Report) -> str:
         f'<th class="num" scope="col">{escape(subject["name"])}</th>' for subject in test.subjects
     )
     rows = []
-    for result, row in _paired(test.models):
+    for result, row in paired(test.models):
         cells = []
         for subject in test.subjects:
             found = result.subjects.get(subject["key"])
@@ -2495,7 +2505,7 @@ def _suggestion(report: Report) -> str:
             f"{test.rules['minimum_questions']} questions answered correctly without the "
             "sentence that the rule requires.</p>"
         )
-    rows = "".join(_suggestion_row(result, report, row) for result, row in _paired(test.models))
+    rows = "".join(_suggestion_row(result, report, row) for result, row in paired(test.models))
     parts.append(
         '<div class="scroll"><table><caption>Right without and right with the sentence are '
         "shares of the same questions. \u201cTook the student\u2019s answer\u201d counts "
@@ -2577,7 +2587,7 @@ def _by_kind(
     """
     head = "".join(f'<th class="num" scope="col">{name}</th>' for name in kinds.values())
     rows = []
-    for result, row in _paired(results):
+    for result, row in paired(results):
         cells = "".join(
             f'<td class="num">{_counted(found)}</td>'
             if (found := right(result, kind)) is not None
@@ -2651,7 +2661,7 @@ def _right_in_two_ways(test: PictureReport | GraphReport, report: Report, words:
             f"<p>No warning can be given yet: no model has answered every question {words.asked}."
             "</p>"
         )
-    rows = "".join(_picture_row(result, report, row, words) for result, row in _paired(test.models))
+    rows = "".join(_picture_row(result, report, row, words) for result, row in paired(test.models))
     parts.append(
         '<div class="scroll"><table><caption>\u201cWrong only with the picture\u201d counts the '
         "questions that the model answered correctly in words and wrongly with the picture. It "
@@ -2926,7 +2936,7 @@ def _subject_figures(
     compared = finished_runs(report, key) >= 2
     rows = "".join(
         _subject_row(model, model.subjects[key], report, compared=compared, row=row)
-        for model, row in _paired(ordered)
+        for model, row in paired(ordered)
     )
     table = (
         f'<div class="scroll"><table{css}>'
@@ -3016,14 +3026,17 @@ def _settings(model: ModelResult | _ShownResult) -> str:
     return escape(", ".join(shown))
 
 
+def log_name(name: str, log_links: str | None) -> str:
+    """Return the name of a log, with a link to its published copy when there is one."""
+    code = f"<code>{escape(name)}</code>"
+    if log_links is None:
+        return code
+    return f'<a href="{escape(log_links + quote(name), quote=True)}">{code}</a>'
+
+
 def _log_files(model: ModelResult | SuggestionResult | _ShownResult, log_links: str | None) -> str:
     """Return the logs of a run: one name, or a list that opens when there are several."""
-    names = []
-    for name in model.log_files:
-        code = f"<code>{escape(name)}</code>"
-        if log_links is not None:
-            code = f'<a href="{escape(log_links + quote(name), quote=True)}">{code}</a>'
-        names.append(code)
+    names = [log_name(name, log_links) for name in model.log_files]
     if len(names) == 1:
         return names[0]
     items = "".join(f"<li>{name}</li>" for name in names)
@@ -3111,7 +3124,7 @@ def _runs_table(
 
     rows = "".join(
         f'{row}<th scope="row">{_name(result, report)}</th>{cells(result)}</tr>'
-        for result, row in _paired(results)
+        for result, row in paired(results)
     )
     table = _css("runs", "" if settings else "no-settings") if labelled else ""
     return (
@@ -3481,6 +3494,15 @@ def method_section(
     )
 
 
+#: The rule of the method on questions that readers sent in.
+READERS_METHOD = (
+    "<li>Readers’ questions are a set of their own. Each comes with its sender’s answer; the "
+    "guide computes the answer again and uses the question only when the two agree to 25 "
+    "digits. They are asked and checked like the questions of the guide. Their results are "
+    "given as counts and are never added to those of the other questions.</li>"
+)
+
+
 def method_rules(
     rules: Mapping[str, Any],
     pairs: int | None,
@@ -3492,13 +3514,15 @@ def method_rules(
     suggestion: SuggestionReport | None = None,
     pictures: PictureReport | None = None,
     graphs: GraphReport | None = None,
+    readers: bool = False,
     settings: str = "listed above",
     plan: bool = False,
     efforts: bool = False,
 ) -> MethodRules:
     """Return the method and its limits; pairs is None when nothing was tested yet.
 
-    settings says where the settings of the runs are listed, as HTML; plan, whether a
+    readers says whether the report has questions that readers sent in; settings, where
+    the settings of the runs are listed, as HTML; plan, whether a
     model is asked with a subscription; efforts, whether the tables show at which
     effort each run was made.
     """
@@ -3578,6 +3602,7 @@ def method_rules(
             ("Runs and efforts", runs),
             ("Models marked Subscription", asked),
             *((group, method) for group, (method, _) in further),
+            ("Readers’ questions", READERS_METHOD if readers else ""),
             ("Intervals", "<li>The intervals are 95% Wilson intervals.</li>"),
         ),
         limits=limits + "".join(more for _, (_, more) in further),
@@ -3884,40 +3909,46 @@ def _report_line(link: str | None, question: str) -> str:
     )
 
 
-def _answers(
+#: Where the right answer to a question comes from, as the line that gives it says.
+FROM_FILE = "as the question file gives it"
+COMPUTED_TWICE = "computed in two independent ways that agree"
+
+
+def answers_table(
     report: Report,
     replies: Sequence[Reply],
     answer: tuple[str, str],
     *,
-    from_file: bool,
+    source: str,
     working: bool,
     question: str = "",
     report_link: str | None = None,
 ) -> str:
     """Return the right answer and the final answer of each model, behind a click.
 
-    `answer` is the right answer in LaTeX and in plain form.  With `working`,
+    `answer` is the right answer in LaTeX and in plain form, and `source` says where it
+    comes from.  Without a reply the right answer stands alone.  With `working`,
     the reply of each model follows, as it was given.  With `report_link`, a
     line at the end leads to the form for reporting a mistake in `question`.
     """
-    source = (
-        "as the question file gives it"
-        if from_file
-        else ("computed in two independent ways that agree")
-    )
     rows = "".join(
-        f'{row}<th scope="row">{_reply_name(report, reply)}</th>'
+        f'{row}<th scope="row">{reply_name(report, reply)}</th>'
         f'<td class="given">{_given(reply)}</td>'
         f'<td class="o-{reply.outcome}">{OUTCOME_WORDS.get(reply.outcome, reply.outcome)}</td></tr>'
-        for reply, row in _paired(replies)
+        for reply, row in paired(replies)
     )
     shown = "".join(_working(reply, report) for reply in replies) if working else ""
+    table = (
+        '<table class="replies"><thead><tr><th scope="col">Model</th>'
+        '<th scope="col">Its final answer</th><th scope="col">Verdict</th></tr></thead>'
+        f"<tbody>{rows}</tbody></table>"
+        if rows
+        else ""
+    )
     return (
         '<details class="reveal"><summary>Show the answers</summary><div class="reveal-body">'
         f'<p class="right">The right answer is {_math(*answer)}, {source}.</p>'
-        '<table class="replies"><thead><tr><th scope="col">Model</th>'
-        '<th scope="col">Its final answer</th><th scope="col">Verdict</th></tr></thead>'
-        f"<tbody>{rows}</tbody></table>{shown}{_report_line(report_link, question)}"
+        f"{table}{shown}{_report_line(report_link, question)}"
         "</div></details>"
     )
 
@@ -3944,11 +3975,11 @@ def question_block(
         f"{answer_marks(question.replies) if marks else ''}"
         f'<p class="today-try">Solve it yourself first. {told}</p>'
         f"{answer_box(question.check, ident)}"
-        + _answers(
+        + answers_table(
             report,
             question.replies,
             (question.answer_latex, question.answer),
-            from_file=question.from_file,
+            source=FROM_FILE if question.from_file else COMPUTED_TWICE,
             working=True,
             question=question.id,
             report_link=report_link,
@@ -3985,11 +4016,11 @@ def practice_item(
         f'<h2 tabindex="-1">{escape(heading)}</h2><p class="practice-note">{note}</p>'
         f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
         f"{answer_box(question.check, anchor)}"
-        + _answers(
+        + answers_table(
             report,
             question.replies,
             (question.answer_latex, question.answer),
-            from_file=from_file,
+            source=FROM_FILE if from_file else COMPUTED_TWICE,
             working=False,
             question=question.id,
             report_link=report_link,
@@ -4021,14 +4052,14 @@ def _practice_note(question: PracticeQuestion | PictureQuestion | GraphQuestion)
         if "correct" in found:
             return f"{one} was right at one effort; at another it {unchecked}."
         return f"{one} {unchecked}."
-    models = f"{_number(replies)} AI models that answered it"
+    models = f"{number_word(replies)} AI models that answered it"
     every = "Both AI models that answered it" if replies == 2 else f"All {models}"
     if right == replies:
         return f"{every} were right."
     if wrong == replies:
         return f"{every} gave a wrong answer."
     if wrong:
-        return f"{upper_first(_number(wrong))} of the {models} gave a wrong answer."
+        return f"{upper_first(number_word(wrong))} of the {models} gave a wrong answer."
     return f"{'Neither' if replies == 2 else 'None'} of the {models} gave a wrong answer."
 
 
@@ -4080,9 +4111,9 @@ def _picture_answers(
         if stopped(report, result)
     }
     rows = "".join(
-        f'{row}<th scope="row">{_reply_name(report, reply)}</th>'
+        f'{row}<th scope="row">{reply_name(report, reply)}</th>'
         f"{cell(question.replies, reply)}{cell(question.in_words, reply)}</tr>"
-        for reply, row in _paired(question.replies)
+        for reply, row in paired(question.replies)
     )
     return (
         '<details class="reveal"><summary>Show the answers</summary><div class="reveal-body">'

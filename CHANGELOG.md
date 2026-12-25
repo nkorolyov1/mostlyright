@@ -45,7 +45,10 @@ The first release.
 - An importer for a teacher's own file of questions.
 - A form at GitHub where teachers and students send in a question with its right
   answer, and the page Readers' questions that leads to it (`--question-link`).
-  The program does not show the questions that are sent in yet.
+- Batches of the questions that readers sent in (`readers` in the file of
+  models): each answer is computed again before a question is used, the models
+  are asked a batch at the start of a session, and every question has a page
+  with the answers so far. They are counted on their own and get no verdict.
 - A count of the visits of a published guide, by page, by country and by
   linking site, that keeps no address of a reader. The page About names the
   source of the table of countries when the count has one.

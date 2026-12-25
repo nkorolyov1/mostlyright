@@ -37,6 +37,11 @@ table of its own on the page.
 ``second_edition`` names a second edition of the questions of the guide: the
 same types of question, drawn again with new numbers.  It is asked last, and
 it has a table of its own on the page.
+
+``readers = ["readers-0001"]`` names the batches of questions that readers sent in
+(see `readers`).  A model is asked them at the start of a session, before every
+other question that is open.  A batch stays in the list for good: without its name
+the pages of its questions are not written.
 """
 
 from __future__ import annotations
@@ -52,6 +57,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from inspect_ai.model import GenerateConfig
 
+from .edition import READERS_NAME
 from .report import PLAN_PREFIX, SIMULATED_PREFIX, shown_settings
 
 COSTS = ("free", "paid", "plan")
@@ -65,6 +71,7 @@ _TOP_KEYS = {
     "graph_test",
     "second_edition",
     "units_edition",
+    "readers",
     "limits",
     "model",
 }
@@ -230,6 +237,8 @@ class Registry:
     second_edition: str | None = None
     #: The edition of physics and chemistry questions, asked before the second edition.
     units_edition: str | None = None
+    #: The batches of questions that readers sent in, asked before everything else.
+    readers: tuple[str, ...] = ()
 
     @property
     def labels(self) -> dict[str, dict[str, Any]]:
@@ -452,6 +461,24 @@ def _entry(raw: Any, limits: dict[str, Limit]) -> Entry:
     )
 
 
+def _readers(raw: dict[str, Any], others: dict[str, str | None]) -> tuple[str, ...]:
+    """Return the batches of readers' questions that the file names."""
+    for key, name in others.items():
+        if name is not None and READERS_NAME.fullmatch(name):
+            raise RegistryError(
+                f"{key} cannot be {name!r}: a batch of readers' questions is named in readers"
+            )
+    names = raw.get("readers", [])
+    if not isinstance(names, list) or not all(isinstance(name, str) and name for name in names):
+        raise RegistryError('readers must be a list of names, such as ["readers-0001"]')
+    if len(set(names)) != len(names):
+        raise RegistryError("readers names a batch twice")
+    for name in names:
+        if name in others.values():
+            raise RegistryError(f"readers must name other editions than the file does, {name!r}")
+    return tuple(names)
+
+
 def parse_registry(text: str) -> Registry:
     """Return the registry written in a TOML text, or say what is wrong with it."""
     try:
@@ -498,6 +525,15 @@ def parse_registry(text: str) -> Registry:
         graph_test=_switch(raw, "graph_test"),
         second_edition=second,
         units_edition=units,
+        readers=_readers(
+            raw,
+            {
+                "edition": edition,
+                "harder_edition": harder,
+                "second_edition": second,
+                "units_edition": units,
+            },
+        ),
     )
 
 

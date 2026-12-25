@@ -29,7 +29,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from inspect_ai.log import list_eval_logs, read_eval_log, read_eval_log_sample_summaries
 
@@ -39,7 +39,7 @@ from .graphs import KINDS as GRAPH_KINDS
 from .graphs import TEMPLATES as GRAPH_TEMPLATES
 from .naming import earlier_name
 from .pictures import PICTURE, PICTURE_VERSION, RECORD, WORDS
-from .questions import LEVELS, SUBJECTS
+from .questions import LEVELS, SUBJECTS, Question
 from .rules import (
     DEFAULT_RULES,
     DEFAULT_SUGGESTION_RULES,
@@ -54,6 +54,9 @@ from .rules import (
 )
 from .stats import wilson_interval
 from .suggestion import SENTENCE, SUGGESTION_VERSION
+
+if TYPE_CHECKING:
+    from .readers import Batch
 
 REPORT_FORMAT = 2
 TASK_NAME = "mostlyright"
@@ -402,6 +405,8 @@ class Report:
     units: Report | None = None
     #: The second edition of the questions of the guide, in the same way.
     second: Report | None = None
+    #: The questions that readers sent in, when their batches are named.
+    readers: ReadersReport | None = None
     #: In the report on a second edition: how many of its questions the edition of the
     #: guide asks as well.  None when the two editions were not compared.
     repeats: int | None = None
@@ -556,6 +561,62 @@ class GraphReport:
     warnings: list[dict[str, Any]]
     #: The number of models on which the warning rule was applied.
     tested: int
+
+
+@dataclass(slots=True)
+class ReadersAnswer:
+    """The final answer of one run to a question that a reader sent in."""
+
+    model: str
+    effort: str
+    outcome: str
+    given: str
+
+
+@dataclass(slots=True)
+class ReadersQuestion:
+    """A question that a reader sent in, with the answers of the models to it."""
+
+    #: The running number over all batches, which names the page of the question.
+    number: int
+    batch: str
+    added: str
+    #: The sender's public entry, who sent it ("teacher", "student" or "reader"), and the
+    #: name of the sender, which is empty when none is to be shown.
+    entry: str
+    sent_by: str
+    name: str
+    #: How SymPy computed the answer again; empty for an antiderivative, whose derivative
+    #: is compared with the integrand.
+    computation: str
+    question: Question
+    #: One for each run that has a scored answer to it, in the order of the runs.
+    answers: list[ReadersAnswer] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class ReadersRun:
+    """How often one run was right on the questions that readers sent in, over all batches."""
+
+    model: str
+    effort: str
+    simulated: bool
+    answered: int = 0
+    correct: int = 0
+    incorrect: int = 0
+    declined: int = 0
+    invalid: int = 0
+
+
+@dataclass(slots=True)
+class ReadersReport:
+    """The questions that readers sent in: counts, and never a warning or a leading group."""
+
+    #: For each batch: its name, its digest, how many questions it has, and the logs that
+    #: gave the answers.
+    batches: list[dict[str, Any]]
+    questions: list[ReadersQuestion]
+    runs: list[ReadersRun]
 
 
 def _is_task(name: str, task: str = TASK_NAME) -> bool:
@@ -1328,6 +1389,93 @@ def _edition_report(
     return report, by_model, skipped
 
 
+def _readers_report(
+    parts: list[Part], batches: Sequence[Batch], condition: Condition, *, simulated: bool
+) -> tuple[ReadersReport | None, list[dict[str, str]]]:
+    """Report the batches of readers' questions, asked under the condition of the guide.
+
+    The logs of every batch are joined into runs on their own, and the counts of a run are
+    then added up over the batches.  With `simulated`, the guide holds simulated models
+    alone, and those of the batches count too when no real model answered; otherwise they
+    are left out, as in the question of the day.
+    """
+    if not batches:
+        return None, []
+    joined: list[tuple[Batch, list[Run]]] = []
+    skipped: list[dict[str, str]] = []
+    for batch in batches:
+        edition = batch.edition
+        wanted = replace(
+            condition,
+            edition=edition.name,
+            edition_sha256=edition.sha256,
+            generator_version=edition.generator_version,
+        )
+        mine = [part for part in parts if part.condition.edition_sha256 == edition.sha256]
+        runs, unused = join_runs(mine, wanted)
+        joined.append((batch, runs))
+        skipped += unused
+    every = [run for _, runs in joined for run in runs]
+    if not simulated or not all(run.model.startswith(SIMULATED_PREFIX) for run in every):
+        skipped += [
+            {"log": part.log_file, "why": "a simulated model among real ones"}
+            for run in every
+            if run.model.startswith(SIMULATED_PREFIX)
+            for part in run.used
+        ]
+        joined = [
+            (batch, [run for run in runs if not run.model.startswith(SIMULATED_PREFIX)])
+            for batch, runs in joined
+        ]
+    counted: dict[str, ReadersRun] = {}
+    for run in (run for _, runs in joined for run in runs):
+        row = counted.setdefault(
+            run.row,
+            ReadersRun(run.model, run.effort, run.model.startswith(SIMULATED_PREFIX)),
+        )
+        for answer in run.answers.values():
+            row.answered += 1
+            setattr(row, answer.outcome, getattr(row, answer.outcome) + 1)
+    rows = grouped(list(counted.values()), lambda row: -row.correct / row.answered)
+    questions = []
+    for batch, runs in joined:
+        found = {run.row: run for run in runs}
+        for question, sent in zip(batch.edition.questions, batch.sent, strict=True):
+            answers = [
+                ReadersAnswer(row.model, row.effort, answer.outcome, answer.given)
+                for row in rows
+                if (run := found.get(row_key(row.model, row.effort))) is not None
+                and (answer := run.answers.get(question.id)) is not None
+            ]
+            questions.append(
+                ReadersQuestion(
+                    number=sent.number,
+                    batch=batch.edition.name,
+                    added=batch.added,
+                    entry=sent.entry,
+                    sent_by=sent.sent_by,
+                    name=sent.name,
+                    computation=sent.computation,
+                    question=question,
+                    answers=answers,
+                )
+            )
+    report = ReadersReport(
+        batches=[
+            {
+                "edition": batch.edition.name,
+                "edition_sha256": batch.edition.sha256,
+                "questions": len(batch.edition.questions),
+                "log_files": sorted({part.log_file for run in runs for part in run.used}),
+            }
+            for batch, runs in joined
+        ],
+        questions=sorted(questions, key=lambda question: question.number),
+        runs=rows,
+    )
+    return report, skipped
+
+
 #: The editions that a report can hold beside the edition of the guide, by the name of
 #: their part of the report, in the order in which a page shows them.
 EDITIONS = ("harder", "units", "second")
@@ -1377,6 +1525,7 @@ def collect(
     harder: str | None = None,
     second: str | None = None,
     units: str | None = None,
+    readers: Sequence[Batch] = (),
 ) -> Report:
     """Read the logs in a folder and build the report.
 
@@ -1386,7 +1535,8 @@ def collect(
     `Report.pictures` and `Report.graphs`), and so do those of the harder
     questions, of physics and chemistry and of the second edition when their
     editions are named, each by its name or its digest (see `Report.harder`,
-    `Report.units` and `Report.second`).
+    `Report.units` and `Report.second`).  With the batches of readers' questions given,
+    their logs are counted on their own (see `Report.readers`).
     The logs of the guide may be given as `read_parts` returned them, so that
     they are read once.
     """
@@ -1394,7 +1544,11 @@ def collect(
     named = {"harder": harder, "units": units, "second": second}
     apart: dict[str, list[Part]] = {name: [] for name in EDITIONS}
     of_the_guide = []
+    sent_in = {batch.edition.sha256 for batch in readers}
+    of_readers = [part for part in parts if part.condition.edition_sha256 in sent_in]
     for part in parts:
+        if part.condition.edition_sha256 in sent_in:
+            continue
         home = next(
             (name for name in EDITIONS if named[name] and _of_edition(part.condition, named[name])),
             None,
@@ -1414,6 +1568,16 @@ def collect(
         unused += left
         if found is not None and found.simulated != report.simulated:
             report.simulated = "some"
+    report.readers, left = _readers_report(
+        of_readers, readers, condition, simulated=report.simulated == "all"
+    )
+    unused += left
+    if (
+        report.readers is not None
+        and report.simulated == "all"
+        and any(not run.simulated for run in report.readers.runs)
+    ):
+        report.simulated = "some"
     # A log that cannot be read is already in `unread`, whichever task it belongs to.
     report.suggestion, unpaired = _suggestion_report(
         read_parts(log_dir, SUGGESTION_TASK_NAME)[0], condition, by_model, rules, suggestion_rules
@@ -1437,6 +1601,8 @@ def collect(
     for test in (report.pictures, report.graphs):
         if test is not None:
             shown |= {result.model for result in test.models}
+    if report.readers is not None:
+        shown |= {run.model for run in report.readers.runs}
     for _, other in editions(report):
         there = {model.model for model in other.models}
         other.labels = known(there)
@@ -1462,6 +1628,8 @@ def _efforts(report: Report) -> dict[str, list[str]]:
     for results in lists:
         for result in results:
             found.setdefault(result.model, set()).add(result.effort)
+    for run in report.readers.runs if report.readers is not None else ():
+        found.setdefault(run.model, set()).add(run.effort)
     return {model: sorted(efforts, key=effort_rank) for model, efforts in sorted(found.items())}
 
 
@@ -1514,7 +1682,7 @@ def to_json(report: Report) -> str:
     """Return the report as JSON text; it has no key for a further part that it does not have."""
     data = asdict(report)
     for found in (data, *(data[name] or {} for name in EDITIONS)):
-        for part in ("suggestion", "pictures", "graphs", *EDITIONS, "repeats"):
+        for part in ("suggestion", "pictures", "graphs", *EDITIONS, "readers", "repeats"):
             if part in found and found[part] is None:
                 del found[part]
     return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
@@ -1988,6 +2156,30 @@ def _markdown_runs(report: Report) -> list[str]:
     return lines
 
 
+def _markdown_readers(report: Report, readers: ReadersReport) -> list[str]:
+    """Return the section of the questions that readers sent in: counts and nothing else."""
+    lines = [
+        "## Readers’ questions",
+        "",
+        "Questions that readers sent in, each with its right answer, which the guide computed "
+        f"again: {len(readers.questions):,}. They give counts, not verdicts, and are never added "
+        "to the results above.",
+        "",
+    ]
+    if not readers.runs:
+        return [*lines, "No model has answered any of them yet.", ""]
+    lines += [
+        "| Model | Right | Wrong | Declined or unreadable | Questions answered |",
+        "|---|---:|---:|---:|---:|",
+    ]
+    lines += [
+        f"| {_markdown_name(report, run.model, run.effort)} | {run.correct} | {run.incorrect} "
+        f"| {run.declined + run.invalid} | {run.answered} |"
+        for run in readers.runs
+    ]
+    return [*lines, ""]
+
+
 def to_markdown(report: Report) -> str:
     """Return the report as Markdown text."""
     names = {subject["key"]: subject["name"] for subject in report.subjects}
@@ -2042,6 +2234,8 @@ def to_markdown(report: Report) -> str:
         lines += _markdown_pictures(report, report.pictures)
     if report.graphs is not None:
         lines += _markdown_graphs(report, report.graphs)
+    if report.readers is not None:
+        lines += _markdown_readers(report, report.readers)
     lines += ["## Runs", "", *_markdown_runs(report)]
     lines += ["", REPLIES_NOTE, "", "## Independence", "", INDEPENDENCE_NOTE]
     return "\n".join(lines) + "\n"

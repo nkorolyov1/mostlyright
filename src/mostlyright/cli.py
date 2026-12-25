@@ -22,6 +22,7 @@ from .edition import (
     DEFAULT_PER_TEMPLATE,
     Edition,
     build_edition,
+    is_readers_batch,
     load_edition,
     load_harder_edition,
     load_second_edition,
@@ -36,6 +37,7 @@ from .stats import binomial_upper_tail, smallest_count_with_tail_below
 
 if TYPE_CHECKING:
     from .page import Site
+    from .readers import Batch
 
 _TRUE_SHARES = (Fraction(5, 100), Fraction(10, 100), Fraction(15, 100), Fraction(20, 100),
                 Fraction(25, 100), Fraction(30, 100))  # fmt: skip
@@ -73,11 +75,20 @@ def _import_edition(args: argparse.Namespace) -> int:
             print(f"  {problem}", file=sys.stderr)
         return 1
     print("Every answer as the answer reader read it:")
+    batch = is_readers_batch(edition.generator_version)
     for position, question in enumerate(edition.questions, start=1):
         print(f"  question {position} ({question.subject}, {question.kind}): {question.answer}")
+        if batch:
+            print(f"    {question.verified}")
     write_edition(edition, args.out)
     print(f"Edition {edition.name}: {len(edition.questions)} questions written to {args.out}")
     print(f"SHA-256 {edition.sha256}")
+    if batch:
+        print(
+            "Read whether each computation is the one that its question asks for: the program "
+            "compares only the two results. Keep the question file beside the edition."
+        )
+        return 0
     minimum = DEFAULT_RULES.minimum_questions
     few = [
         f"{subject} ({len(found)})"
@@ -95,6 +106,19 @@ def _import_edition(args: argparse.Namespace) -> int:
 def _verify_edition(args: argparse.Namespace) -> int:
     stored = load_edition(args.edition)
     print(f"Edition {stored.name}: {len(stored.questions)} questions, digest matches the file.")
+    if is_readers_batch(stored.generator_version):
+        from .readers import recheck_batch
+
+        problems = recheck_batch(args.edition)
+        for problem in problems:
+            print(problem, file=sys.stderr)
+        if problems:
+            return 1
+        print(
+            "A batch of readers' questions: made again from its question file, identical. "
+            "Every answer was computed again and agrees with the sender's."
+        )
+        return 0
     if made_from_question_file(stored.generator_version):
         from .question_file import recheck
 
@@ -289,6 +313,7 @@ def write_report(
     harder: Edition | None = None,
     second: Edition | None = None,
     units: Edition | None = None,
+    readers: Sequence[Batch] = (),
     today: str | None = None,
     every_day: bool = False,
     site: Site | None = None,
@@ -305,7 +330,8 @@ def write_report(
     With harder, the edition of the harder questions, the logs of that edition
     make a table of their own (see `report.Report.harder`), and so do those of
     units, the edition of physics and chemistry questions, and of second, the
-    second edition of the questions of the guide.
+    second edition of the questions of the guide.  With readers, the batches of
+    questions that readers sent in, their questions get pages of their own.
     With site, the pages around the main page are written too (see `site`):
     a page for every question shown so far, the past questions, and how to
     use, check and cite the guide; the icon of the guide as two files
@@ -340,6 +366,7 @@ def write_report(
             harder=harder.sha256 if harder is not None else None,
             second=second.sha256 if second is not None else None,
             units=units.sha256 if units is not None else None,
+            readers=readers,
         )
     except ReportError as problem:
         print(f"No report: {problem}", file=sys.stderr)
@@ -384,6 +411,8 @@ def write_report(
             for result in results
             for name in result.log_files
         }
+        if report.readers is not None:
+            names |= {name for batch in report.readers.batches for name in batch["log_files"]}
         _publish_logs(log_dir, out, names)
     page = render_page(
         report,
@@ -452,6 +481,7 @@ def _labels(path: Path | None) -> dict[str, dict[str, Any]] | None:
 
 
 def _report(args: argparse.Namespace) -> int:
+    from .readers import load_batches
     from .registry import RegistryError
 
     decline = None if args.decline_option is None else args.decline_option == "yes"
@@ -477,6 +507,11 @@ def _report(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as problem:
         print(f"The physics and chemistry questions cannot be read: {problem}", file=sys.stderr)
         return 2
+    try:
+        readers = load_batches(args.readers)
+    except (OSError, ValueError) as problem:
+        print(f"The readers' questions cannot be read: {problem}", file=sys.stderr)
+        return 2
     return write_report(
         args.logs,
         args.out,
@@ -489,6 +524,7 @@ def _report(args: argparse.Namespace) -> int:
         harder=harder,
         second=second,
         units=units,
+        readers=readers,
         today=args.today,
         every_day=args.every_day,
         site=_site(args),
@@ -503,6 +539,7 @@ def _run(args: argparse.Namespace) -> int:
     an update of the program.
     """
     from .page import render_waiting_page
+    from .readers import load_batches
     from .registry import RegistryError, load_registry
     from .report import rules_record
     from .runner import FINISHED, run_once, write_status
@@ -560,6 +597,7 @@ def _run(args: argparse.Namespace) -> int:
             if registry.second_edition
             else None,
             units=load_units_edition(registry.units_edition) if registry.units_edition else None,
+            readers=load_batches(registry.readers),
             today=args.today,
             every_day=args.every_day,
             site=_site(args),
@@ -923,6 +961,14 @@ def _parser() -> argparse.ArgumentParser:
         metavar="EDITION",
         help="the second edition of the questions of the guide (a name or a file): its logs "
         "in the folder make a table of their own",
+    )
+    report.add_argument(
+        "--readers",
+        metavar="BATCH",
+        action="append",
+        default=[],
+        help="a batch of questions that readers sent in (a name or a file): its questions get "
+        "pages of their own; give the option once for each batch",
     )
     report.add_argument(
         "--units",

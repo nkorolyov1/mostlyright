@@ -15,17 +15,21 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from mostlyright import site as site_module
 from mostlyright.cli import main
 from mostlyright.daily import Daily, build_daily
 from mostlyright.edition import load_edition
 from mostlyright.page import Site, banner, render_page
-from mostlyright.report import Report, collect, read_parts, utc_day
+from mostlyright.readers import load_batches
+from mostlyright.report import ReadersAnswer, Report, collect, read_parts, utc_day
 from mostlyright.site import (
     READERS_RULES,
     READERS_SHOW,
     READERS_STEPS,
     render_site,
 )
+
+from .test_readers import ENTRY, FIRST, SECOND, ask, write_batch
 
 ROOT = Path(__file__).resolve().parents[2]
 #: The address of a form with a sign that an attribute has to escape.
@@ -312,9 +316,11 @@ def test_the_page_says_that_results_are_simulated(states: dict[str, _State]) -> 
             assert f'{note}<header class="band' in page, (name, simulated)
 
 
-def _missing(pages: dict[str, str], ids: dict[str, list[str]]) -> Iterator[tuple[str, str]]:
+def _missing(
+    pages: dict[str, str], ids: dict[str, list[str]], paths: tuple[str, ...]
+) -> Iterator[tuple[str, str]]:
     """Yield the links between the pages that lead to no page or to no part of it."""
-    for path in (PAGE, USE, QUESTIONS):
+    for path in paths:
         for link in _Read(pages[path]).links:
             parts = urlsplit(link)
             if parts.scheme:
@@ -342,7 +348,7 @@ def test_the_pages_are_whole_and_their_links_lead_somewhere(states: dict[str, _S
             assert read.levels[0] == 1 and read.levels.count(1) == 1, (name, path)
             assert all(after <= before + 1 for before, after in pairwise(read.levels)), path
             assert READERS in pages[path] or path == PAGE, (name, path)
-        assert list(_missing(pages, ids)) == [], name
+        assert list(_missing(pages, ids, (PAGE, USE, QUESTIONS))) == [], name
 
 
 def test_the_form_asks_for_what_the_page_says() -> None:
@@ -393,3 +399,296 @@ def test_the_services_name_the_form() -> None:
         assert (
             f"    --report-link {form}mistake.yml \\\n    --question-link {form}question.yml \\\n"
         ) in text, name
+
+
+# --------------------------------------------------------------------------
+# With questions that were sent in: invented ones, test data of `test_readers`
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Sent(_State):
+    paths: tuple[Path, ...] = ()
+    logs: Path = Path()
+
+
+def _state(logs: Path, paths: tuple[Path, ...]) -> _Sent:
+    report = collect(logs, edition="demo", readers=load_batches([str(path) for path in paths]))
+    daily = build_daily(read_parts(logs)[0], report, today=_day(logs), edition=load_edition("demo"))
+    return _Sent(report, daily, paths, logs)
+
+
+@pytest.fixture(scope="module")
+def sent(logs: Path, tmp_path_factory: pytest.TempPathFactory) -> dict[str, _Sent]:
+    """The report with one batch and with two, unanswered, and answered by one run and by three."""
+    folder = tmp_path_factory.mktemp("sent")
+    first, second = write_batch(folder, FIRST), write_batch(folder, SECOND)
+
+    def some(name: str, *asked: tuple[Path, str, dict[int, str]]) -> Path:
+        found = folder / name
+        found.mkdir()
+        for log in logs.iterdir():
+            (found / log.name).write_bytes(log.read_bytes())
+        for path, model, replies in asked:
+            ask(found, str(path), model, replies)
+        return found
+
+    wrong = {1: "pi/3", 2: "UNKNOWN", 4: "2x"}
+    return {
+        "nobody": _state(some("nobody"), (first,)),
+        "one run": _state(some("one-run", (first, "mockllm/one", {})), (first,)),
+        "three runs": _state(
+            some(
+                "three-runs",
+                (first, "mockllm/one", {1: "<b>1</b>"}),
+                (first, "mockllm/two", {}),
+                (first, "mockllm/three", wrong),
+            ),
+            (first,),
+        ),
+        "two batches": _state(
+            some(
+                "two-batches",
+                (first, "mockllm/one", {1: "pi/3"}),
+                (second, "mockllm/one", {6: "1"}),
+                (second, "mockllm/two", {}),
+            ),
+            (first, second),
+        ),
+    }
+
+
+def _numbers(state: _Sent) -> list[int]:
+    return list(range(1, 6 if len(state.paths) == 1 else 8))
+
+
+def test_the_questions_have_a_list_and_a_page_each(sent: dict[str, _Sent]) -> None:
+    so_far = {
+        "nobody": "Five questions so far. No model has answered them yet.",
+        "one run": "Five questions so far. No model has answered any of them wrongly.",
+        "three runs": "Five questions so far. Two of them were answered wrongly by at least one "
+        "model.",
+        "two batches": "Seven questions so far. Two of them were answered wrongly by at least one "
+        "model.",
+    }
+    for name, state in sent.items():
+        pages = state.pages(WITH)
+        numbers = _numbers(state)
+        assert sorted(path for path in pages if path.startswith("readers/")) == sorted([
+            PAGE,
+            *(f"readers/{number}/index.html" for number in numbers),
+        ]), name
+        page = pages[PAGE]
+        assert f'<p class="so-far">{so_far[name]}</p>' in page, name
+        assert '<p class="lead">Questions that teachers and students have sent in, each' in page
+        assert "No question has been added here yet" not in page, name
+        rows = re.findall(r"<li>(<span class=\"no\">.*?)</li>", page)
+        assert [
+            re.findall(r'<span class="day">(\d+)</span></span><a href="(\d+)/">', row)[0]
+            for row in rows
+        ] == [(str(number), str(number)) for number in numbers], name
+        assert ">Integral calculus</a>" in rows[0] and "<math>" in rows[0], name
+        assert all(('class="marks"' in row) == (name != "nobody") for row in rows), name
+        titles = re.findall(r"<h2>(.*?)</h2>", page)
+        counted = ["Right and wrong answers so far"] * (name != "nobody")
+        asks = ["How it works", "What can be sent", "What these questions show"]
+        assert titles == ["The questions", *counted, *asks], name
+
+
+def test_the_style_of_the_list_is_on_its_page_alone(sent: dict[str, _Sent]) -> None:
+    state = sent["two batches"]
+    assert [path for path, page in state.pages(WITH).items() if ".diary .no{" in page] == [PAGE]
+    before = replace(state, report=replace(state.report, readers=None)).pages(WITH)
+    assert not any(".diary .no{" in page for page in before.values())
+
+
+def test_the_count_is_said_in_every_state(sent: dict[str, _Sent]) -> None:
+    [first, *_] = sent["nobody"].report.readers.questions  # type: ignore[union-attr]
+    nobody, right, wrong, declined = (
+        replace(first, answers=[ReadersAnswer("m", "", outcome, "") for outcome in outcomes])
+        for outcomes in ((), ("correct",), ("incorrect", "correct"), ("declined",))
+    )
+    for questions, words in (
+        ([nobody], "One question so far. No model has answered it yet."),
+        ([nobody] * 12, "12 questions so far. No model has answered them yet."),
+        ([right], "One question so far. No model has answered it wrongly."),
+        ([declined, nobody], "Two questions so far. No model has answered any of them wrongly."),
+        ([wrong], "One question so far. It was answered wrongly by at least one model."),
+        (
+            [wrong, right],
+            "Two questions so far. One of them was answered wrongly by at least one model.",
+        ),
+        (
+            [wrong] * 11 + [nobody],
+            "12 questions so far. 11 of them were answered wrongly by at least one model.",
+        ),
+    ):
+        assert site_module._readers_so_far(questions) == words
+
+
+def test_the_table_counts_the_answers_of_every_run(sent: dict[str, _Sent]) -> None:
+    part = _part(sent["three runs"].pages(WITH)[PAGE], "Right and wrong answers so far")
+    assert "at least 100 questions in a subject.</p>" in part
+    rows = [
+        (name, *map(int, re.findall(r'class="num">(\d+)</td>', cells)))
+        for name, cells in re.findall(r'<tr><th scope="row">(.*?)</th>(.*?)</tr>', part)
+    ]
+    assert rows == [
+        ("mockllm/two", 5, 0, 0, 5),
+        ("mockllm/one", 4, 0, 1, 5),
+        ("mockllm/three", 2, 2, 1, 5),
+    ]
+    both = _part(sent["two batches"].pages(WITH)[PAGE], "Right and wrong answers so far")
+    assert both.count('data-label="Questions" class="num">7<') == 1
+    assert both.count('data-label="Questions" class="num">2<') == 1
+
+
+def test_a_question_has_its_answers_behind_a_click(sent: dict[str, _Sent]) -> None:
+    link = "https://example.org/new?template=mistake"
+    site = replace(WITH, report_link=link)
+    page = sent["three runs"].pages(site)["readers/1/index.html"]
+    assert "<title>Mostly Right: Readers’ question 1</title>" in page
+    assert '<body class="guide inner k-question">' in page
+    assert f'<link rel="canonical" href="{SITE.address}readers/1/">' in page
+    assert '<li><a href="../">Readers’ questions</a></li></ol></nav>' in page
+    assert '<h1 class="day-title">Readers’ question 1</h1>' in page
+    assert '<a href="../../questions/" aria-current="true">Questions</a>' in page
+    assert "<p>Three answers from AI models. One is wrong.</p>" in page
+    assert '<p class="today-try">Solve it yourself first.</p>' in page
+    assert "The answers of models that answer this question later are added here; the" in page
+    assert 'class="try" data-check="{&quot;kind&quot;:&quot;number&quot;' in page
+    assert ", as its sender gave it; the guide computed it again.</p>" in page
+    assert re.findall(r'<td class="o-(\w+)">', page) == ["correct", "invalid", "incorrect"]
+    # What a model wrote is shown as text.
+    assert "<b>1</b>" not in page
+    assert '<p class="practice-link"><a class="button button-main" href="../../subjects/' in page
+    assert "question=readers-0001%2Fintegral_calc%2Fquestion_file%2F001" in page
+    declined = sent["three runs"].pages(site)["readers/2/index.html"]
+    assert 'aria-label="2 right, 0 wrong, 1 declined or unreadable"' in declined
+    assert '<p class="today-try">Solve it yourself first.</p>' in declined
+
+
+def test_a_question_without_an_answer_shows_the_right_one(sent: dict[str, _Sent]) -> None:
+    for number in (1, 2, 3, 4, 5):
+        page = sent["nobody"].pages(WITH)[f"readers/{number}/index.html"]
+        assert "Solve it yourself first. No AI model has answered it yet.</p>" in page
+        assert "The right answer is " in page and 'class="replies"' not in page
+        assert 'class="sheet-marks"' not in page and 'class="report-mistake"' not in page
+
+
+def test_a_question_says_who_sent_it_and_how_it_was_computed(sent: dict[str, _Sent]) -> None:
+    pages = sent["two batches"].pages(WITH)
+    facts = {
+        number: dict(
+            re.findall(r"<dt>(.*?)</dt><dd>(.*?)</dd>", pages[f"readers/{number}/index.html"])
+        )
+        for number in range(1, 8)
+    }
+    senders = {
+        1: ("11", "T. &lt;Example&gt;, a teacher"),
+        2: ("12", "a student"),
+        3: ("13", "a reader"),
+        6: ("21", "a teacher"),
+    }
+    for number, (entry, words) in senders.items():
+        assert facts[number]["Sent in by"] == (
+            f'<a href="{ENTRY}{entry}" rel="noreferrer">{words}</a>'
+        )
+    agrees = "agrees with the sender’s answer to 25 digits"
+    assert facts[1]["Computed again"] == (
+        f"<code>integrate(1/(1 + x**2), (x, 0, 1))</code> {agrees}"
+    )
+    assert facts[5]["Computed again"] == (
+        "the derivative of the answer agrees with the integrand to 25 digits"
+    )
+    assert (facts[1]["Added"], facts[6]["Added"]) == ("15 January 2027", "3 February 2027")
+    assert all(found["Licence"] == "CC BY 4.0" for found in facts.values())
+
+
+def test_the_other_pages_name_the_questions(sent: dict[str, _Sent]) -> None:
+    state = sent["two batches"]
+    pages = state.pages(WITH)
+    assert pages[METHOD].count('<h3 class="rule-group">Readers’ questions</h3>') == 1
+    assert (
+        "uses the question only when the two agree to 25 digits. They are asked and checked"
+    ) in pages[METHOD]
+    data = pages["data/index.html"]
+    assert (
+        "Readers’ questions belong to their senders, who have published them under the licence "
+        "CC BY 4.0."
+    ) in data
+    readers = state.report.readers
+    assert readers is not None
+    for batch in readers.batches:
+        files = ", ".join(
+            f'<a href="../logs/{name}"><code>{name}</code></a>' for name in batch["log_files"]
+        )
+        assert (
+            f'<p class="batch">Readers’ questions, batch {batch["edition"]}: '
+            f"{batch['questions']} questions, "
+            f'SHA-256 digest <code class="digest">{batch["edition_sha256"]}</code>. '
+            f"Logs: {files}.</p>"
+        ) in data
+    # The long names break on a phone.
+    assert data.count(".batch code{overflow-wrap:anywhere}") == 1
+    assert pages[QUESTIONS].count(PARAGRAPH) == 1
+    assert "Logs:" not in sent["nobody"].pages(WITH)["data/index.html"]
+    # Without a batch none of this is said, and the main page is the same with one.
+    plain = replace(state.report, readers=None)
+    before = replace(state, report=plain).pages(WITH)
+    assert "Readers’ questions</h3>" not in before[METHOD]
+    assert "Readers’ questions" not in before["data/index.html"]
+    assert ".batch" not in before["data/index.html"]
+    assert render_page(state.report, daily=state.daily, site=WITH) == render_page(
+        plain, daily=state.daily, site=WITH
+    )
+
+
+def test_without_the_form_the_questions_are_shown_and_none_is_asked_for(
+    sent: dict[str, _Sent],
+) -> None:
+    for name, state in sent.items():
+        pages = state.pages(SITE)
+        page = pages[PAGE]
+        assert 'class="go"' not in page and "Send in a question" not in page, name
+        titles = re.findall(r"<h2>(.*?)</h2>", page)
+        assert titles[0] == "The questions" and titles[-1] == "What these questions show", name
+        assert "How it works" not in titles and "What can be sent" not in titles, name
+        assert (
+            f'<p class="by-subject">Questions that readers have sent in: {READERS}.</p>'
+        ) in pages[QUESTIONS], name
+        assert "You can send in" not in pages[QUESTIONS], name
+        assert "Your own exercises" not in pages[USE] and "readers/" not in pages[USE], name
+
+
+def test_the_pages_of_the_questions_are_whole(sent: dict[str, _Sent]) -> None:
+    for name, state in sent.items():
+        for simulated in ("all", "none"):
+            report = replace(state.report, simulated=simulated)
+            pages = replace(state, report=report).pages(WITH)
+            pages["index.html"] = render_page(report, daily=state.daily, site=WITH)
+            ids = {path: _Read(page).ids for path, page in pages.items()}
+            mine = [path for path in pages if path.startswith("readers/")]
+            assert list(_missing(pages, ids, (*mine, QUESTIONS, METHOD))) == [], name
+            note = banner(report)
+            for path in mine:
+                read = _Read(pages[path])
+                assert len(read.ids) == len(set(read.ids)), (name, path)
+                assert read.levels[0] == 1 and read.levels.count(1) == 1, (name, path)
+                assert f'{note}<header class="band' in pages[path], (name, path)
+                assert pages[path].count('class="simulated"') == bool(note), (name, path)
+
+
+def test_the_command_writes_the_pages_and_the_logs(sent: dict[str, _Sent], tmp_path: Path) -> None:
+    state = sent["two batches"]
+    readers = [text for path in state.paths for text in ("--readers", str(path))]
+    files = _write(
+        state.logs, tmp_path / "site", "--publish-logs", "--question-link", FORM, *readers
+    )
+    listed = files["sitemap.xml"].decode()
+    assert re.findall(r"readers/(\d*)", listed) == ["", *map(str, range(1, 8))]
+    assert state.report.readers is not None
+    for batch in state.report.readers.batches:
+        assert batch["log_files"] and all(f"logs/{name}" in files for name in batch["log_files"])
+    assert b"## Readers\xe2\x80\x99 questions" in files["report.md"]
+    assert main(["report", str(state.logs), "--out", str(tmp_path / "x"), "--readers", "no"]) == 2
