@@ -235,3 +235,116 @@ def test_the_box_reads_the_common_ways_of_writing(tmp_path: Path) -> None:
             assert (outcome, result) == ("invalid", "equal")
         else:
             assert result in AGREES[outcome], (text, outcome, result)
+
+
+#: A page with a practice box of three questions, as far as the script looks at it, and what
+#: happens there.  The steps: "load" = the page has loaded, "turn" = the browser has come to
+#: what the script left for later, "next" = the reader asks for the next question.
+_PRACTICE = """
+const [script, hash, ...steps] = process.argv.slice(1);
+const written = [], later = [], listening = [];
+function button() { return { on: {}, addEventListener(type, heard) { this.on[type] = heard; } }; }
+const items = ["q-1", "q-2", "q-3"].map((id) => {
+  const head = { focused: 0, focus() { this.focused += 1; } };
+  return { id, hidden: false, head, hasAttribute: () => false, querySelector: (s) => (s === "h2" ? head : null) };
+});
+const next = button(), back = button(), only = Object.assign(button(), { checked: false });
+const parts = {
+  ".practice-bar": { hidden: true },
+  ".practice-position": { textContent: "" },
+  ".practice-only input": only,
+  ".practice-steps": { hidden: true, querySelector: (s) => (s === ".practice-next" ? next : back) },
+};
+const box = {
+  classList: { add() {} },
+  querySelectorAll: (s) => (s === ".practice-item" ? items : []),
+  querySelector: (s) => parts[s] || null,
+};
+global.window = {
+  location: { hash },
+  history: { replaceState(state, title, address) { written.push(address); global.window.location.hash = address; } },
+  addEventListener(type, heard) { if (type === "load") { listening.push(heard); } },
+  setTimeout(task) { later.push(task); },
+};
+global.document = {
+  readyState: "loading",
+  querySelectorAll: (s) => (s === "[data-practice]" ? [box] : []),
+  getElementById: (id) => items.find((item) => item.id === id) || null,
+};
+Math.random = () => 0.5;
+require(script);
+const seen = [];
+function look() {
+  seen.push({
+    shown: items.filter((item) => !item.hidden).map((item) => item.id),
+    written: written.slice(),
+    focused: items.filter((item) => item.head.focused).map((item) => item.id),
+    position: parts[".practice-position"].textContent,
+  });
+}
+look();
+for (const step of steps) {
+  if (step === "load") { listening.splice(0).forEach((heard) => heard()); }
+  if (step === "turn") { later.splice(0).forEach((task) => task()); }
+  if (step === "next") { next.on.click(); }
+  look();
+}
+process.stdout.write(JSON.stringify(seen));
+"""
+
+
+def _practise(folder: Path, name: str, *steps: str) -> list[dict[str, Any]]:
+    """Return what a practice page shows and writes: when it is read, then after each step."""
+    script = folder / "check.js"
+    script.write_text(CHECK_SCRIPT, encoding="utf-8")
+    done = subprocess.run(
+        [str(NODE), "-e", _PRACTICE, str(script), name, *steps],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+    )
+    return list(json.loads(done.stdout))
+
+
+def test_a_practice_page_names_its_question_in_the_address_only_once_it_has_loaded(
+    tmp_path: Path,
+) -> None:
+    # A browser scrolls down to the question that the address names while the page loads, and
+    # the title of the page is then out of sight.  So nothing is written before the page has
+    # loaded, and not in the turn of the event either: a browser may look again right after it.
+    read, loaded, turned, stepped = _practise(tmp_path, "", "load", "turn", "next")
+    assert read["shown"] == ["q-2"]
+    assert read["position"] == "Question 2 of 3"
+    assert read["written"] == loaded["written"] == []
+    assert turned["written"] == ["#q-2"]
+    assert turned["shown"] == ["q-2"]
+    assert turned["focused"] == []
+    # From then on the address follows the reader at once.
+    assert stepped["shown"] == ["q-3"]
+    assert stepped["written"] == ["#q-2", "#q-3"]
+    assert stepped["focused"] == ["q-3"]
+
+
+def test_a_practice_page_opens_at_the_question_that_its_address_names(tmp_path: Path) -> None:
+    # The address names the question already: nothing is written.
+    read, _, turned = _practise(tmp_path, "#q-3", "load", "turn")
+    assert read["shown"] == turned["shown"] == ["q-3"]
+    assert read["written"] == turned["written"] == []
+    # A name that belongs to no question leaves the choice to the page.
+    read, _, turned = _practise(tmp_path, "#elsewhere", "load", "turn")
+    assert read["shown"] == ["q-2"]
+    assert turned["written"] == ["#q-2"]
+
+
+def test_a_practice_page_names_at_once_the_question_that_a_reader_asks_for(
+    tmp_path: Path,
+) -> None:
+    # Also while the page still loads: the reader has asked for that question, and when the
+    # page has loaded there is nothing left to write.
+    read, stepped, loaded, turned = _practise(tmp_path, "", "next", "load", "turn")
+    assert read["shown"] == ["q-2"]
+    assert read["written"] == []
+    assert stepped["shown"] == ["q-3"]
+    assert stepped["focused"] == ["q-3"]
+    assert stepped["written"] == loaded["written"] == turned["written"] == ["#q-3"]

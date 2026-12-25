@@ -7,6 +7,13 @@
 # newest change of the method names the version that the program uses.
 
 [[change]]
+date = 2026-12-25
+part = "pages"
+text = """A page of practice questions opens at its title. Until now it opened scrolled down to \
+the question shown, with the title of the page out of sight. As before, the address names the \
+question shown, and a link with such an address opens at that question."""
+
+[[change]]
 date = 2026-12-24
 part = "pages"
 text = """The page About now names the table in which the count of visits looks up the country \

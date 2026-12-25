@@ -746,6 +746,15 @@
     var steps = box.querySelector(".practice-steps");
     if (!items.length || !bar || !steps) { return; }
     var current = null;
+    // A browser that finds the name of a question in the address while it loads the page
+    // scrolls down to that question, past the title of the page.  So the question that the
+    // page chooses is named in the address only once the page has loaded.  A question that
+    // the reader asks for is named at once.
+    var loaded = document.readyState === "complete";
+    function name(asked) {
+      if (!current || !(loaded || asked) || window.location.hash === "#" + current.id) { return; }
+      try { window.history.replaceState(null, "", "#" + current.id); } catch (problem) { /* a file */ }
+    }
     function pool() {
       var wanted = items.filter(function (item) {
         return !(only && only.checked) || item.hasAttribute("data-wrong");
@@ -757,7 +766,7 @@
       current = item;
       items.forEach(function (other) { other.hidden = other !== item; });
       position.textContent = "Question " + (list.indexOf(item) + 1) + " of " + list.length;
-      try { window.history.replaceState(null, "", "#" + item.id); } catch (problem) { /* a file */ }
+      name(focus);
       if (focus) {
         var head = item.querySelector("h2");
         if (head) { head.focus(); }
@@ -773,6 +782,12 @@
     box.classList.add("practising");
     var wanted = window.location.hash ? document.getElementById(window.location.hash.slice(1)) : null;
     show(items.indexOf(wanted) >= 0 ? wanted : items[Math.floor(Math.random() * items.length)], false);
+    if (!loaded) {
+      window.addEventListener("load", function () {
+        // In its own turn: a browser may look at the address once more right after the event.
+        window.setTimeout(function () { loaded = true; name(false); }, 0);
+      });
+    }
     steps.querySelector(".practice-next").addEventListener("click", function () { step(1); });
     steps.querySelector(".practice-back").addEventListener("click", function () { step(-1); });
     if (only) {
