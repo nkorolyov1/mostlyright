@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from html import escape
 from importlib import resources
+from itertools import combinations
 from math import ceil
 from typing import Any, TypeVar
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
@@ -82,6 +83,7 @@ from .report import (
     SuggestionResult,
     awaited,
     continued,
+    default_effort,
     editions,
     effort_label,
     effort_of,
@@ -313,6 +315,33 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .plot-axis span{position:absolute;top:.4rem;transform:translateX(-50%)}
 .plot-axis span:first-child{transform:none}
 .plot-axis span:last-child{transform:translateX(-100%)}
+
+.found{margin:4rem 0 0}
+.found h2{margin:0 0 .5rem}
+.found-lead{font-size:1.1875rem;max-width:40em;margin:0 0 1.5rem}
+.found-list{list-style:none;margin:0;padding:0;border-top:2px solid var(--rule);
+  border-bottom:2px solid var(--rule)}
+.found-list li{display:grid;grid-template-columns:minmax(0,15rem) minmax(0,1fr) minmax(0,17.5rem);
+  gap:.5rem 2.5rem;align-items:start;max-width:none;padding:1.5rem 0 1.375rem}
+.found-list li+li{border-top:1px solid var(--hairline)}
+.found-list h3{font:800 1.3125rem/1.2 var(--display);margin:0;text-wrap:balance}
+.found-what p{margin:0;max-width:34em;font-size:1.0625rem;line-height:1.55;text-wrap:pretty}
+.found-what .found-more{margin-top:.5rem;font:600 .9375rem/1.4 var(--sans)}
+.found-counts{margin:0;display:grid;gap:.75rem}
+.found-counts dt{font:.875rem/1.35 var(--sans);color:var(--ink-2);margin:0 0 .25rem}
+.found-counts dd{margin:0;display:flex;align-items:center;gap:.625rem;
+  font:1.0625rem/1.3 var(--sans);font-variant-numeric:tabular-nums}
+.found-counts b{font-weight:700}
+.found-note{font:.875rem/1.5 var(--sans);color:var(--ink-2);max-width:46em;margin:.875rem 0 0}
+@media (max-width:60rem){
+  .found-list li{grid-template-columns:minmax(0,1fr) minmax(0,15rem);gap:.5rem 2rem}
+  .found-list h3{grid-column:1 / -1}
+}
+@media (max-width:40rem){
+  .found{margin-top:3rem}
+  .found-list li{grid-template-columns:minmax(0,1fr);padding:1.25rem 0}
+  .found-counts{grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr));margin-top:.375rem}
+}
 
 .guide h2.card-head{margin:4rem 0 .5rem}
 .guide .card-lead{font-size:1.1875rem;max-width:42em;margin:0 0 1.25rem}
@@ -1560,7 +1589,7 @@ def _card(report: Report, *, subject_link: Callable[[str], str] | None = None) -
     said = card_summary(report)
     lead = f'<p class="card-lead">{escape(said)}</p>' if said else ""
     return (
-        f'<h2 class="card-head">Right answers by subject</h2>{lead}'
+        f'<h2 class="card-head" id="results">Right answers by subject</h2>{lead}'
         f"{_card_table(report, subject_link)}{_card_legend(report)}"
     )
 
@@ -1594,6 +1623,242 @@ def card_summary(report: Report) -> str:
         which = "it comes" if wrong == 1 else "all of them come"
         return f"{said}; {which} from {names}."
     return f"{said}; they come from {names}."
+
+
+@dataclass(frozen=True, slots=True)
+class Found:
+    """One line of the part of the main page that says what the guide has found so far."""
+
+    title: str
+    #: The result in a sentence or two.  Every number in it is a count behind a table of the page.
+    text: str
+    #: The counts that the text repeats: whose they are, the wrong answers, the questions.
+    counts: tuple[tuple[str, int, int], ...]
+    #: Where the page shows the tables behind the line: an address, and the words of the link.
+    link: tuple[str, str]
+
+
+def _at_effort(report: Report, model: str, effort: str) -> str:
+    """Return the effort of a run inside a sentence, such as "at High effort"."""
+    label = effort_label(report, model, effort)
+    return f"at its d{label[1:]}" if default_effort(report, model, effort) else f"at {label}"
+
+
+def _two_efforts(report: Report, subject_link: Callable[[str], str]) -> Found | None:
+    """Return the largest difference in wrong answers between two efforts of one model.
+
+    Among the subjects that a model has finished at more than one effort, the one in which
+    two of its runs differ most in their counts of wrong answers; the first in the order of
+    the table when several differ as much.  None when no two such runs differ.
+    """
+    runs: dict[str, list[ModelResult]] = {}
+    for run in _card_order(report):
+        runs.setdefault(run.model, []).append(run)
+    best: tuple[int, ModelResult, ModelResult, dict[str, Any]] | None = None
+    for its in runs.values():
+        for first, second in combinations(its, 2):
+            # Two runs that differ in something else than the effort are no pair of efforts.
+            if _at_effort(report, first.model, first.effort) == _at_effort(
+                report, second.model, second.effort
+            ):
+                continue
+            for subject in report.subjects:
+                one = first.subjects.get(subject["key"])
+                other = second.subjects.get(subject["key"])
+                if one is None or other is None or not (one.complete and other.complete):
+                    continue
+                difference = abs(one.incorrect.count - other.incorrect.count)
+                if difference and (best is None or difference > best[0]):
+                    ordered = one.incorrect.count > other.incorrect.count
+                    more, fewer = (first, second) if ordered else (second, first)
+                    best = (difference, more, fewer, subject)
+    if best is None:
+        return None
+    _, more, fewer, subject = best
+    key, total = str(subject["key"]), int(subject["questions"])
+    high, low = more.subjects[key].incorrect.count, fewer.subjects[key].incorrect.count
+    text = (
+        f"{shown_name(report, more.model)} gave {_plural(high, 'wrong answer')} to the "
+        f"{total:,} questions of {subject['name']} "
+        f"{_at_effort(report, more.model, more.effort)}, and {f'{low:,}' if low else 'none'} "
+        f"{_at_effort(report, fewer.model, fewer.effort)}. Of the subjects that a model has "
+        "finished at more than one effort, this is the largest difference so far."
+    )
+    counts = (
+        (effort_label(report, more.model, more.effort), high, total),
+        (effort_label(report, fewer.model, fewer.effort), low, total),
+    )
+    link = (subject_link(key), f"All results in {subject['name']}")
+    return Found("One model, different efforts", text, counts, link)
+
+
+#: How a line speaks of the two tests that ask with a picture and in words: what their
+#: questions are about, how the picture came, where the page shows the test, and its name.
+_FOUND_WAYS = (
+    ("questions about number lines", "they came as a picture", "#pictures", "The picture test"),
+    ("questions about functions", "the graph came as a picture", "#graphs", "The graph test"),
+)
+
+
+def _picture_and_words(report: Report) -> Found | None:
+    """Return the run that most often got right in words what it got wrong with the picture.
+
+    Among the finished runs of the picture test and of the graph test, the one with the
+    most questions answered correctly in words and wrongly with the picture; the first in
+    the order of the page when several have as many.  None when no run has such a question.
+    """
+    best: tuple[int, PictureResult | GraphResult, tuple[str, str, str, str]] | None = None
+    for test, ways in zip((report.pictures, report.graphs), _FOUND_WAYS, strict=True):
+        for run in test.models if test is not None else ():
+            shown, told, only = run.picture, run.words, run.only_with_picture
+            if run.simulated or shown is None or told is None or only is None:
+                continue
+            if not (shown.complete and told.complete and shown.incorrect.count):
+                continue
+            if only.count and (best is None or only.count > best[0]):
+                best = (only.count, run, ways)
+    if best is None:
+        return None
+    _, run, (asked, came, address, name) = best
+    assert run.picture is not None and run.words is not None
+    total, wrong = run.picture.expected, run.picture.incorrect.count
+    if run.words.correct.count == total:
+        in_words = f"all {total:,} correctly"
+    else:
+        in_words = f"{run.words.incorrect.count:,} wrongly" if run.words.incorrect.count else ""
+        in_words = in_words or "none wrongly"
+    who = shown_name(report, run.model)
+    if efforts_shown(report):
+        who = f"{who} {_at_effort(report, run.model, run.effort)}"
+    text = (
+        f"{who} answered {wrong:,} of {total:,} {asked} wrongly when {came}, and {in_words} "
+        "when the same questions came in words."
+    )
+    counts = (("As a picture", wrong, total), ("In words", run.words.incorrect.count, total))
+    return Found("One question, as a picture and in words", text, counts, (address, name))
+
+
+#: Up to so many models are named in the line on the models without a wrong answer.
+_FOUND_NAMES = 6
+
+
+def _no_wrong_answer(report: Report) -> Found | None:
+    """Return the models that have finished every question of the table, none of them wrongly.
+
+    A model counts when each of its runs in the table has an answer to every question of
+    every subject and none of these answers is wrong.  A declined or an unreadable answer
+    is not a wrong one, as in the table.  A model with a run that is not finished does not
+    count, though it may have no wrong answer yet: the line says "in each of their runs"
+    where a model has more than one.  None when there is no such model.
+    """
+    runs: dict[str, list[ModelResult]] = {}
+    for run in report.models:
+        runs.setdefault(run.model, []).append(run)
+    keys = [str(subject["key"]) for subject in report.subjects]
+
+    def clean(run: ModelResult) -> bool:
+        results = [run.subjects.get(key) for key in keys]
+        return all(
+            result is not None and result.complete and not result.incorrect.count
+            for result in results
+        )
+
+    found = [model for model, its in runs.items() if all(clean(run) for run in its)]
+    total = sum(int(subject["questions"]) for subject in report.subjects)
+    if not found or not total:
+        return None
+    names = sorted((shown_name(report, model) for model in found), key=str.casefold)
+    free = sorted(
+        (
+            shown_name(report, model)
+            for model in found
+            if report.labels.get(model, {}).get("cost") == "free"
+        ),
+        key=str.casefold,
+    )
+    paid = [name for name in names if name not in free]
+    several = any(len(its) > 1 for its in runs.values())
+    one = len(found) == 1
+
+    def finished(whose: str) -> str:
+        each = f" in each of {whose} runs," if several else ""
+        return f"finished the {total:,} questions{each} without a wrong answer"
+
+    if len(runs) == 1:
+        text = f"{names[0]} has {finished('its')}."
+    elif len(found) == len(runs):
+        which = "Both" if len(runs) == 2 else f"All {_number(len(runs))}"
+        text = f"{which} models have {finished('their')}."
+    else:
+        text = f"{_number(len(found)).capitalize()} of the {_number(len(runs))} models"
+        text = f"{text} {'has' if one else 'have'} {finished('its' if one else 'their')}"
+        if len(found) > _FOUND_NAMES:
+            text = f"{text}."
+        elif free and paid:
+            verb = "are" if len(free) > 1 else "is"
+            text = (
+                f"{text}: {', '.join(paid)}, and {_number(len(free))} that {verb} free of "
+                f"charge, {names_list(free)}."
+            )
+        else:
+            text = f"{text}: {names_list(names)}."
+    whose = names[0] if one else f"Each of the {_number(len(found))}"
+    link = ("#results", "The table of all models")
+    return Found("No wrong answer", text, ((whose, 0, total),), link)
+
+
+def found_lines(report: Report, subject_link: Callable[[str], str]) -> list[Found]:
+    """Return what the guide has found so far, as up to three lines for the top of the page.
+
+    Each line gives counts behind the tables of the page, chosen by a rule that is fixed
+    here and not by hand: the largest difference between two efforts of one model, the
+    run that most often got right in words what it got wrong with the picture, and the
+    models without a wrong answer.  A line is left out when its rule finds nothing.
+    Simulated models say nothing about a real model: a report with one has no lines.
+    """
+    if report.simulated != "none":
+        return []
+    lines = (
+        _two_efforts(report, subject_link),
+        _picture_and_words(report),
+        _no_wrong_answer(report),
+    )
+    return [line for line in lines if line is not None]
+
+
+def _found(report: Report, subject_link: Callable[[str], str]) -> str:
+    """Return the part of the main page that says what the guide has found so far.
+
+    It comes before the list of subjects; empty when there is nothing to say (see `found_lines`).
+    """
+    lines = found_lines(report, subject_link)
+    if not lines:
+        return ""
+    items = []
+    for line in lines:
+        counts = "".join(
+            f"<div><dt>{escape(whose)}</dt><dd>"
+            f'<span class="marks" aria-hidden="true">'
+            f'<i class="{"m-incorrect" if wrong else "m-correct"}"></i></span>'
+            f"<b>{wrong:,} of {total:,} wrong</b></dd></div>"
+            for whose, wrong, total in line.counts
+        )
+        address, words = line.link
+        items.append(
+            f"<li><h3>{escape(line.title)}</h3>"
+            f'<div class="found-what"><p>{escape(line.text)}</p>'
+            f'<p class="found-more"><a href="{escape(address, quote=True)}">{escape(words)}</a>'
+            f'</p></div><dl class="found-counts">{counts}</dl></li>'
+        )
+    results = "One result" if len(lines) == 1 else f"{_number(len(lines)).capitalize()} results"
+    return (
+        '<section class="found" id="found" aria-labelledby="found-title">'
+        '<h2 id="found-title">What the guide has found so far</h2>'
+        f'<p class="found-lead">{results} from the tables below.</p>'
+        f'<ul class="found-list">{"".join(items)}</ul>'
+        '<p class="found-note">Each line gives the counts behind the tables below. It describes '
+        "these runs on these questions, not every use of a model.</p></section>"
+    )
 
 
 def _card_table(report: Report, subject_link: Callable[[str], str] | None) -> str:
@@ -4239,7 +4504,7 @@ def render_page(
         for name in OTHERS
     }
     body = (
-        f"{_banner(report)}{band(hero, menu=links)}{MAIN}"
+        f"{_banner(report)}{band(hero, menu=links)}{MAIN}{_found(report, link)}"
         f"{subject_tiles(report, link, further_link=link if site else _further_part_link)}"
         f"{_card(report, subject_link=_subject_page_link if site is not None else None)}"
         f"{warnings if report.warnings else ''}{more_tests(report)}"

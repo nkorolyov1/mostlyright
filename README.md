@@ -537,6 +537,26 @@ Before you rely on it:
   made from a question file says so, and does not claim that its answers were
   computed twice.
 
+## What the guide has found so far
+
+The main page opens with up to three results of its tables, each in a
+sentence with its counts and a link to the table it comes from. Each is
+chosen by a rule in `page.found_lines`, not by hand:
+
+- the largest difference in wrong answers between efforts of one model in
+  a subject, among the subjects that a model has finished at more than one
+  effort (the first in the order of the table when several differ as much);
+- the finished run of the picture test or of the graph test with the most
+  questions answered correctly in words and wrongly with the picture;
+- the models of which every run in the table has an answer to every
+  question, none of them wrong. A declined or an unreadable answer is not a
+  wrong one, as in the table. A model with a run that is not finished does
+  not count, though it may have no wrong answer yet.
+
+A line is left out when its rule finds nothing, and a report with a simulated
+model has none. The lines give the counts behind the tables: they change no
+rule of the method and add no figure of their own.
+
 ## The question of the day
 
 The page has a question of the day: one of the questions that at least one

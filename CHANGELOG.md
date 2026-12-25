@@ -31,6 +31,11 @@ The first release.
   the browser, the method, the data and the logs, and how to cite the guide.
   The pages are set in two open typefaces, Besley and Libre Franklin, whose
   files come with them, so a page loads nothing from other sites.
+- The main page opens with what the guide has found so far: up to three
+  results of its tables in a sentence each, chosen by fixed rules (the
+  largest difference between efforts of one model, the run that most
+  often got right in words what it got wrong with the picture, and the models
+  without a wrong answer).
 - An importer for a teacher's own file of questions.
 - A count of the visits of a published guide, by page, by country and by
   linking site, that keeps no address of a reader. The page About names the

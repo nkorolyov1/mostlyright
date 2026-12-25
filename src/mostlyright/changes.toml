@@ -9,6 +9,19 @@
 [[change]]
 date = 2026-12-25
 part = "pages"
+text = """The main page opens with a part named What the guide has found so far: up to three \
+results of the tables, each in a sentence with its counts and a link to its table. Each is \
+chosen by a rule fixed in the program, not by hand. The first is the largest difference in \
+wrong answers between efforts of one model in a subject, among the subjects that a model has \
+finished at more than one effort. The second is the finished run of the picture test or of the graph \
+test with the most questions answered correctly in words and wrongly with the picture. The \
+third counts the models of which every run is finished without a wrong answer. \
+A line is left out when its rule finds nothing. The part changes no rule and no count of the \
+tables."""
+
+[[change]]
+date = 2026-12-25
+part = "pages"
 text = """The guide asks questions of first-year physics and chemistry: 400 questions of 20 \
 types, ten in each subject, whose answer is a number with its unit. They were drawn from a \
 value that a public randomness beacon gave out on 25 December 2026 at 12:42 UTC, after the \

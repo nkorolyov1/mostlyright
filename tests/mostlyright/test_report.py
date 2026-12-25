@@ -324,7 +324,7 @@ def test_a_sentence_above_the_table_counts_the_wrong_answers(report: Report) -> 
     )
     page = render_page(report)
     assert (
-        '<h2 class="card-head">Right answers by subject</h2>'
+        '<h2 class="card-head" id="results">Right answers by subject</h2>'
         f'<p class="card-lead">{escape(said)}</p>'
     ) in page
     assert page.index('<p class="card-lead">') < page.index('<table class="card"')
