@@ -7,6 +7,17 @@
 # newest change of the method names the version that the program uses.
 
 [[change]]
+date = 2026-12-28
+part = "pages"
+text = """The page Readers’ questions now says how a question is withdrawn. A question is never \
+changed or deleted after a model was asked it. If it turns out to be wrong, or if its sender \
+asks for it back, it is marked as withdrawn: its page stays and says when and why, and its \
+answers are no longer counted. A name that a sender gave is taken off whenever the sender asks. \
+The form for sending in a question says the same. No question has been added yet, so none has \
+been withdrawn. Nothing else changed: no table, no count and no rule for the guide’s own \
+questions."""
+
+[[change]]
 date = 2026-12-25
 part = "pages"
 text = """The pages of Physics and Chemistry no longer have the part Past questions of the day, \

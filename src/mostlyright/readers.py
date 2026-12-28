@@ -30,6 +30,13 @@ The edition is a file of its own beside the question file, with the questions
 alone.  The facts about a sender stay in the question file, outside the digest
 of the edition: a name can be corrected or taken out, and no answer of a model
 is lost.
+
+A question is never changed or deleted after a model was asked it.  One that
+turns out to be wrong, or that its sender asks for back, is withdrawn by two
+more facts of the same kind::
+
+    withdrawn = 2027-02-03
+    reason = "The wording can be read in two ways."
 """
 
 from __future__ import annotations
@@ -71,9 +78,19 @@ from .question_file import (
 from .questions import Question
 
 #: The keys that a question of a batch has beside those of every question file.
-SENT_KEYS = frozenset({"number", "entry", "sent_by", "name", "computation"})
+SENT_KEYS = frozenset({
+    "number",
+    "entry",
+    "sent_by",
+    "name",
+    "computation",
+    "withdrawn",
+    "reason",
+})
 SENDERS = ("teacher", "student", "reader")
 MAX_NAME = 80
+MAX_REASON = 300
+_SENTENCE_END = re.compile(r"""[.!?][)"'’”]*$""")
 _ENTRY = re.compile(r"https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/issues/[1-9][0-9]*")
 
 
@@ -90,6 +107,10 @@ class Sent:
     name: str
     #: What SymPy computed, or an empty text for an antiderivative.
     computation: str
+    #: The day on which the question was withdrawn, as YYYY-MM-DD, and why, in a sentence that
+    #: its page shows as it is written.  Both are empty for a question in force.
+    withdrawn: str = ""
+    reason: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +124,12 @@ class Batch:
     sent: tuple[Sent, ...]
     #: By what a task finds the edition: its name, or the path of its file.
     source: str
+
+    @property
+    def withdrawn(self) -> frozenset[str]:
+        """Return the ids of the questions that were withdrawn."""
+        pairs = zip(self.edition.questions, self.sent, strict=True)
+        return frozenset(question.id for question, sent in pairs if sent.withdrawn)
 
 
 # --------------------------------------------------------------------------
@@ -177,6 +204,9 @@ def _facts(raw: Mapping[str, Any]) -> tuple[str, tuple[Sent, ...], list[str]]:
             sent.append(found)
         except Problem as problem:
             problems.append(f"{_label(entries or [], position)}: {problem}")
+        problems += [
+            f"{_label(entries or [], position)}: {problem}" for problem in _withdrawal(entry, added)
+        ]
     return added.isoformat() if added else "", tuple(sent), problems
 
 
@@ -206,7 +236,40 @@ def _sent(entry: Mapping[str, Any]) -> Sent:
     computation = entry.get("computation", "")
     if not isinstance(computation, str):
         raise Problem("computation must be a text")
-    return Sent(number, link, str(entry["sent_by"]), name.strip(), computation.strip())
+    return Sent(
+        number,
+        link,
+        str(entry["sent_by"]),
+        name.strip(),
+        computation.strip(),
+        # What is wrong with these two is named by `_withdrawal`.
+        str(entry.get("withdrawn", "")),
+        str(entry.get("reason", "")),
+    )
+
+
+def _withdrawal(entry: Mapping[str, Any], added: date | None) -> list[str]:
+    """Return what is wrong with the day and the reason of a withdrawal."""
+    if "withdrawn" not in entry:
+        return ["reason belongs to a question with withdrawn"] if "reason" in entry else []
+    problems = []
+    day, reason = entry["withdrawn"], entry.get("reason")
+    if not isinstance(day, date) or isinstance(day, datetime):
+        problems.append("withdrawn must be the day of the withdrawal, such as 2027-02-03")
+    elif added is not None and day < added:
+        problems.append("withdrawn is a day before the batch was added")
+    if (
+        not isinstance(reason, str)
+        or not 1 <= len(reason) <= MAX_REASON
+        or not reason.isprintable()
+        or reason != reason.strip()
+        or not _SENTENCE_END.search(reason)
+    ):
+        problems.append(
+            "a withdrawn question needs a reason: a full sentence on one line, of at most "
+            f"{MAX_REASON} characters, which its page shows as it is written"
+        )
+    return problems
 
 
 def _read_file(text: str, source: str) -> dict[str, Any]:

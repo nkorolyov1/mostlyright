@@ -41,7 +41,7 @@ from .daily import (
 )
 from .edition import made_from_question_file
 from .fonts import credit as typeface_credit
-from .inner_style import BATCH_STYLE, READERS_STYLE
+from .inner_style import BATCH_STYLE, READERS_STYLE, WITHDRAWN_STYLE
 from .mathml import text_with_math
 from .naming import NAME, TITLE
 from .page import (
@@ -411,8 +411,31 @@ def _readers_link() -> str:
     return f'<a href="../{READERS_ADDRESS}">Readers’ questions</a>'
 
 
+def _withdrawn_words(question: ReadersQuestion) -> str:
+    """Return when a question was withdrawn and why, as HTML."""
+    return f"Withdrawn on {long_date(question.withdrawn)}. {escape(question.reason)}"
+
+
 def _readers_so_far(questions: Sequence[ReadersQuestion]) -> str:
-    """Return how many questions readers have sent in, and how many were answered wrongly."""
+    """Return how many questions readers have sent in, and how many were answered wrongly.
+
+    The withdrawn ones are named apart, after what is said of those in force.
+    """
+    in_force = [question for question in questions if not question.withdrawn]
+    gone = len(questions) - len(in_force)
+    if not gone:
+        return _in_force_so_far(in_force)
+    if in_force:
+        more = f"{upper_first(number_word(gone))} more {'was' if gone == 1 else 'were'} withdrawn."
+        return f"{_in_force_so_far(in_force)} {more}"
+    if gone == 1:
+        return "One question so far, and it was withdrawn."
+    every = "both" if gone == 2 else "all"
+    return f"{upper_first(number_word(gone))} questions so far, and {every} of them were withdrawn."
+
+
+def _in_force_so_far(questions: Sequence[ReadersQuestion]) -> str:
+    """Return how many questions are in force, and how many of them were answered wrongly."""
     count = len(questions)
     wrong = sum(
         any(answer.outcome == "incorrect" for answer in question.answers) for question in questions
@@ -443,11 +466,14 @@ def _readers_parts(report: Report, readers: ReadersReport) -> list[_Part]:
     rows = []
     for found in readers.questions:
         question, replies = found.question, _readers_replies(found)
+        under = marks(replies) if replies else ""
+        if found.withdrawn:
+            under = f'<span class="qid">{_withdrawn_words(found)}</span>'
         rows.append(
             f'<li><span class="no">Question <span class="day">{found.number}</span></span>'
             f'<a href="{found.number}/">{escape(SUBJECTS[question.subject])}</a>'
             f'<span class="words">{text_with_math(question.prompt)}</span>'
-            f"{marks(replies) if replies else ''}</li>"
+            f"{under}</li>"
         )
     parts = [_Part("The questions", body=f'<ul class="diary">{"".join(rows)}</ul>')]
     if not readers.runs:
@@ -501,6 +527,13 @@ def _readers(report: Report, question_link: str | None) -> _Page:
             "Every AI model of the guide is asked each of them, and its answer is checked by "
             "computation."
         )
+        if any(question.withdrawn for question in found.questions):
+            # A withdrawn question is asked no more, and its answer may be the wrong one.
+            lead = (
+                "Questions that teachers and students have sent in, each with its answer. Every "
+                "AI model of the guide is asked each question that is not withdrawn, and the "
+                "answers are checked by computation."
+            )
         so_far = _readers_so_far(found.questions)
     go = (
         f'<p class="go"><a href="{escape(question_link, quote=True)}">Send in a question</a> '
@@ -518,6 +551,11 @@ def _readers(report: Report, question_link: str | None) -> _Page:
             _Part("How it works", body=f'<ol class="steps">{_listed(READERS_STEPS)}</ol>'),
             _Part("What can be sent", body=f'<ul class="rules">{_listed(READERS_RULES)}</ul>'),
         ]
+    parts.append(
+        _Part(
+            "Withdrawing a question", body=f'<ul class="rules">{_listed(READERS_WITHDRAWING)}</ul>'
+        )
+    )
     parts.append(_Part("What these questions show", body=f'<ul class="rules">{_listed(show)}</ul>'))
     return _Page(
         "Readers’ questions",
@@ -532,7 +570,10 @@ def _readers(report: Report, question_link: str | None) -> _Page:
 
 
 def _readers_facts(found: ReadersQuestion) -> str:
-    """Return the column beside a question that a reader sent in: who, when, and the check."""
+    """Return the column beside a question that a reader sent in: who, when, and the check.
+
+    The check of a withdrawn question is left out: the computation would give the answer.
+    """
     who = f"a {found.sent_by}"
     if found.name:
         who = f"{found.name}, {who}"
@@ -547,7 +588,7 @@ def _readers_facts(found: ReadersQuestion) -> str:
             f'<a href="{escape(found.entry, quote=True)}" rel="noreferrer">{escape(who)}</a>',
         ),
         ("Added", long_date(found.added)),
-        ("Computed again", again),
+        ("Withdrawn", long_date(found.withdrawn)) if found.withdrawn else ("Computed again", again),
         ("Licence", "CC BY 4.0"),
     )
     rows = "".join(f"<dt>{name}</dt><dd>{value}</dd>" for name, value in facts)
@@ -561,6 +602,8 @@ def _readers_question(
     report: Report, daily: Daily | None, found: ReadersQuestion, *, report_link: str | None
 ) -> _Page:
     """Return the page of one question that a reader sent in."""
+    if found.withdrawn:
+        return _withdrawn_question(daily, found)
     root, question, replies = "../../", found.question, _readers_replies(found)
     title, subject = f"Readers’ question {found.number}", SUBJECTS[question.subject]
     # The line of the marks says how many answers are wrong.
@@ -600,6 +643,53 @@ def _readers_question(
             f"{subject}: a course question that a reader sent in with its right answer. Solve it "
             "first, then see what each AI model answered."
         ),
+    )
+
+
+def _withdrawn_question(daily: Daily | None, found: ReadersQuestion) -> _Page:
+    """Return the page of a withdrawn question: its wording, when it was withdrawn, and why.
+
+    Nothing on it gives the answer, which may be wrong: no box that checks an answer, no
+    computation, and no answer of a model.
+    """
+    root, question, count = "../../", found.question, found.left_out
+    title, subject = f"Readers’ question {found.number}", SUBJECTS[question.subject]
+    logs = f'<a href="{root}data/">the logs</a>'
+    if count == 1:
+        told = f"One answer of an AI model to it stays in {logs} and is not counted."
+    elif count:
+        told = (
+            f"{upper_first(number_word(count))} answers of AI models to it stay in {logs} and "
+            "are not counted."
+        )
+    elif found.ever_answered:
+        # Only a log that the report does not use has an answer, so Data does not list it.
+        told = "No answer of an AI model to it is counted."
+    else:
+        told = "No AI model had answered it."
+    main = (
+        '<section class="today question sheet-one" aria-label="The question">'
+        f'<p class="sheet-head"><span class="sheet-topic">{title}</span>'
+        f"<span>{escape(subject)}</span></p>"
+        f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
+        f'<p class="today-try withdrawn">{_withdrawn_words(found)} {told}</p>'
+        f"{_practice_link(daily, question.subject, subject, root)}</section>"
+        f"{_readers_facts(found)}"
+    )
+    return _Page(
+        title,
+        "questions/",
+        root,
+        "question",
+        f'{_trail([("../", "Readers’ questions")])}<h1 class="day-title">{title}</h1>',
+        main,
+        within=True,
+        desk=True,
+        described=(
+            f"{subject}: a course question that a reader sent in. It was withdrawn on "
+            f"{long_date(found.withdrawn)}."
+        ),
+        head=f"<style>{WITHDRAWN_STYLE}</style>",
     )
 
 
@@ -1708,9 +1798,11 @@ def _readers_batches(report: Report, log_links: str | None) -> str:
         count = int(batch["questions"])
         names = [log_name(name, log_links) for name in batch["log_files"]]
         logs = f" Logs: {', '.join(names)}." if names else ""
+        gone = int(batch["withdrawn"])
+        withdrawn = f", {'' if count == 1 else f'{gone:,} of them '}withdrawn" if gone else ""
         found += (
             f'<p class="batch">Readers’ questions, batch {escape(batch["edition"])}: {count:,} '
-            f"question{'s' * (count != 1)}, SHA-256 digest "
+            f"question{'s' * (count != 1)}{withdrawn}, SHA-256 digest "
             f'<code class="digest">{escape(batch["edition_sha256"])}</code>.{logs}</p>'
         )
     return found
@@ -1904,6 +1996,17 @@ READERS_RULES = (
     "that run the models.",
     "Not a question of an exam or of graded work that is still in use: once it is here, anyone "
     "can read it with its answer.",
+)
+
+#: How a question is withdrawn, and how a name is taken off its page.
+READERS_WITHDRAWING = (
+    "A question is never changed or deleted after an AI model was asked it. Its page keeps its "
+    "address and its wording. A corrected version is a new question with a new number.",
+    "If a question turns out to be wrong, or if its sender asks for it back, it is marked as "
+    "withdrawn. Its page then says when and why. The answers that models gave to it stay in the "
+    "logs, and no count includes them.",
+    "A name that a sender gave is taken off the page whenever the sender asks. To ask for a "
+    "withdrawal or to have your name taken off, write in your entry at GitHub.",
 )
 
 #: What the answers to the readers' questions can say, and what they cannot; `{minimum}` is the

@@ -107,16 +107,19 @@ def _verify_edition(args: argparse.Namespace) -> int:
     stored = load_edition(args.edition)
     print(f"Edition {stored.name}: {len(stored.questions)} questions, digest matches the file.")
     if is_readers_batch(stored.generator_version):
-        from .readers import recheck_batch
+        from .readers import load_batch, recheck_batch
 
         problems = recheck_batch(args.edition)
         for problem in problems:
             print(problem, file=sys.stderr)
         if problems:
             return 1
+        count = len(load_batch(args.edition).withdrawn)
+        withdrawn = f" {count} {'question is' if count == 1 else 'questions are'} withdrawn."
         print(
             "A batch of readers' questions: made again from its question file, identical. "
             "Every answer was computed again and agrees with the sender's."
+            + (withdrawn if count else "")
         )
         return 0
     if made_from_question_file(stored.generator_version):

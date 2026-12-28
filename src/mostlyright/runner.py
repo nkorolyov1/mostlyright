@@ -19,7 +19,8 @@ the same limits.  A session asks a model the questions of one set, never more.
 
 The file can also name batches of questions that readers sent in (see `readers`).
 They are few and their senders wait, so every batch is asked in a pass of its own at
-the start of a session, before the pass that is described above.
+the start of a session, before the pass that is described above.  A question that
+was withdrawn is not asked any more, and neither it nor an answer to it counts.
 """
 
 from __future__ import annotations
@@ -110,11 +111,14 @@ class Questions:
     #: The edition that the task is given, and the condition that its logs record.
     edition: str
     condition: Condition
+    #: How many questions there are to answer; withdrawn ones do not count.
     total: int
     #: The version of a further test; empty for the questions of an edition.
     version: str = ""
     #: The questions come with pictures, so only some models can be asked.
     pictures: bool = False
+    #: The ids of the questions that were withdrawn, which only a batch can have.
+    withdrawn: frozenset[str] = frozenset()
 
     @property
     def edition_name(self) -> str:
@@ -126,7 +130,11 @@ def _batch(registry: Registry, batch: Batch) -> Questions:
     """Return a batch of readers' questions, which are asked as those of the guide are."""
     found = batch.edition
     condition = condition_of(registry, found)
-    return Questions("", TASK_NAME, mostlyright, batch.source, condition, len(found.questions))
+    withdrawn = batch.withdrawn
+    total = len(found.questions) - len(withdrawn)
+    return Questions(
+        "", TASK_NAME, mostlyright, batch.source, condition, total, withdrawn=withdrawn
+    )
 
 
 def _question_sets(registry: Registry, edition: Edition) -> list[Questions]:
@@ -283,12 +291,12 @@ Logs = Mapping[str, list[Part]]
 
 
 def _answered(logs: Logs, entry: Entry, questions: Questions) -> set[str]:
-    """Return which of these questions have a scored answer of the model."""
+    """Return which of these questions, without the withdrawn, the model has a scored answer to."""
     found: set[str] = set()
     for part in logs[questions.task]:
         if _belongs(part, entry, questions):
             found |= part.scored.keys()
-    return found
+    return found - questions.withdrawn
 
 
 def _read_logs(folder: Path) -> Logs:
@@ -450,7 +458,9 @@ def _plan(
             continue
         held = _held(entry, _block_file(state, entry), environ, purse, meter)
         if held is None:
-            plan.stopper = Stopper(plan.answered, meter, purse, allowance)
+            plan.stopper = Stopper(
+                plan.answered, meter, purse, allowance, withdrawn=plan.questions.withdrawn
+            )
             continue
         _note(plan, held[1], held[0])
         if not entry.enabled and plan.questions is guide:

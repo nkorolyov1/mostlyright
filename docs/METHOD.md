@@ -1256,12 +1256,35 @@ are few and their senders wait. The requests and the cost count against the
 same limits. A question that gets no scored answer is asked again in the next
 session and holds nothing else back.
 
+### Withdrawing
+
+A question does not change after it was taken in, and it is not deleted: its
+edition, its number and the address of its page stay, and so do the logs with
+the answers that models gave to it. A corrected version of a question is a new
+question with a new number in a later batch.
+
+A question is withdrawn when it turns out to be wrong, for example when its
+answer does not fit its wording or when the wording can be read in two ways,
+and when its sender asks for it back. The person who keeps the guide writes
+the day and the reason into the question file of the batch, beside the facts
+about the sender and outside the digest of the edition. From then on:
+
+- no model is asked the question again;
+- its answers are left out of every count of the readers' questions;
+- its page stays, with its wording, the day and the reason; it no longer shows
+  the right answer, the answers of the models or their verdicts;
+- the list of the readers' questions shows it as withdrawn.
+
+A withdrawal is not taken back. A name that a sender gave to be shown is taken
+off the page whenever the sender asks; that changes neither the edition nor a
+count.
+
 ### What is shown
 
-Each question has a page at an address made of its number, with the right
-answer, the computation, the final answer of every run and its verdict. The
-page names the sender's public entry, and the sender only when a name was
-given to be shown.
+Each question has a page at an address made of its number. A question in force
+shows the right answer, the computation, the final answer of every run and its
+verdict. The page names the sender's public entry, and the sender only when a
+name was given to be shown.
 
 For each run the right, the wrong, and the declined or unreadable answers are
 counted over all batches. There is no percentage, no warning and no leading

@@ -15,7 +15,9 @@ the SHA-256 digest of its questions. Every other line is one question.
 A batch of questions that readers sent in is an edition too, named `readers-`
 and four digits. Beside its `.jsonl` file stands the question file from which
 it was made, `.toml`, with the sender's public entry and the computation of
-each answer. No batch is packaged yet.
+each answer. A question that is withdrawn gets two more keys there,
+`withdrawn` (the day) and `reason` (a sentence), and the edition stays as it
+is. No batch is packaged yet.
 
 `mostlyright verify-edition NAME` builds an edition again from its name and
 its salt, and compares the result with the file. A batch of readers'

@@ -3499,7 +3499,8 @@ READERS_METHOD = (
     "<li>Readers’ questions are a set of their own. Each comes with its sender’s answer; the "
     "guide computes the answer again and uses the question only when the two agree to 25 "
     "digits. They are asked and checked like the questions of the guide. Their results are "
-    "given as counts and are never added to those of the other questions.</li>"
+    "given as counts and are never added to those of the other questions. A question that is "
+    "withdrawn keeps its page, which says when and why, and its answers are no longer counted.</li>"
 )
 
 

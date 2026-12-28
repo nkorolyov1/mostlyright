@@ -15,6 +15,7 @@ body:
         - The guide computes the answer again before the question is used. If the computation does not agree with your answer, you get a reply here.
         - Questions are added in batches, so it can take a few weeks. Not every question can be used: it needs one exact answer, in one of the six subjects below.
         - When your question is used, every AI model of the guide is asked it, and a page of the guide shows what each of them answered. The link to that page is posted here.
+        - A question is not changed or deleted after the AI models were asked it. If it turns out to be wrong, or if you ask for it back here, it is marked as withdrawn: its page stays and says when and why, and its answers are no longer counted. A name that you gave is taken off that page whenever you ask.
   - type: dropdown
     id: subject
     attributes:

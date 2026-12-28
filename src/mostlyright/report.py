@@ -590,13 +590,21 @@ class ReadersQuestion:
     #: is compared with the integrand.
     computation: str
     question: Question
-    #: One for each run that has a scored answer to it, in the order of the runs.
+    #: One for each run that has a scored answer to it, in the order of the runs; none for a
+    #: withdrawn question.
     answers: list[ReadersAnswer] = field(default_factory=list)
+    #: The day on which the question was withdrawn, and why; empty for a question in force.
+    withdrawn: str = ""
+    reason: str = ""
+    #: For a withdrawn question: how many runs have a scored answer to it, which no count
+    #: includes, and whether any log has one, also a log that the report does not use.
+    left_out: int = 0
+    ever_answered: bool = False
 
 
 @dataclass(slots=True)
 class ReadersRun:
-    """How often one run was right on the questions that readers sent in, over all batches."""
+    """How often one run was right on the readers' questions in force, over all batches."""
 
     model: str
     effort: str
@@ -612,8 +620,8 @@ class ReadersRun:
 class ReadersReport:
     """The questions that readers sent in: counts, and never a warning or a leading group."""
 
-    #: For each batch: its name, its digest, how many questions it has, and the logs that
-    #: gave the answers.
+    #: For each batch: its name, its digest, how many questions it has and how many of them
+    #: were withdrawn, and the logs that gave the answers.
     batches: list[dict[str, Any]]
     questions: list[ReadersQuestion]
     runs: list[ReadersRun]
@@ -1397,7 +1405,8 @@ def _readers_report(
     The logs of every batch are joined into runs on their own, and the counts of a run are
     then added up over the batches.  With `simulated`, the guide holds simulated models
     alone, and those of the batches count too when no real model answered; otherwise they
-    are left out, as in the question of the day.
+    are left out, as in the question of the day.  An answer to a withdrawn question is in
+    no count, and a run with no other answer has no row.
     """
     if not batches:
         return None, []
@@ -1416,7 +1425,8 @@ def _readers_report(
         joined.append((batch, runs))
         skipped += unused
     every = [run for _, runs in joined for run in runs]
-    if not simulated or not all(run.model.startswith(SIMULATED_PREFIX) for run in every):
+    simulated = simulated and all(run.model.startswith(SIMULATED_PREFIX) for run in every)
+    if not simulated:
         skipped += [
             {"log": part.log_file, "why": "a simulated model among real ones"}
             for run in every
@@ -1427,13 +1437,24 @@ def _readers_report(
             (batch, [run for run in runs if not run.model.startswith(SIMULATED_PREFIX)])
             for batch, runs in joined
         ]
+    withdrawn = frozenset[str]().union(*(batch.withdrawn for batch in batches))
+    ever_answered = {
+        key
+        for part in parts
+        if simulated or not part.model.startswith(SIMULATED_PREFIX)
+        for key in withdrawn & part.scored.keys()
+    }
     counted: dict[str, ReadersRun] = {}
     for run in (run for _, runs in joined for run in runs):
+        if not run.answers.keys() - withdrawn:
+            continue
         row = counted.setdefault(
             run.row,
             ReadersRun(run.model, run.effort, run.model.startswith(SIMULATED_PREFIX)),
         )
-        for answer in run.answers.values():
+        for key, answer in run.answers.items():
+            if key in withdrawn:
+                continue
             row.answered += 1
             setattr(row, answer.outcome, getattr(row, answer.outcome) + 1)
     rows = grouped(list(counted.values()), lambda row: -row.correct / row.answered)
@@ -1444,7 +1465,8 @@ def _readers_report(
             answers = [
                 ReadersAnswer(row.model, row.effort, answer.outcome, answer.given)
                 for row in rows
-                if (run := found.get(row_key(row.model, row.effort))) is not None
+                if not sent.withdrawn
+                and (run := found.get(row_key(row.model, row.effort))) is not None
                 and (answer := run.answers.get(question.id)) is not None
             ]
             questions.append(
@@ -1458,6 +1480,12 @@ def _readers_report(
                     computation=sent.computation,
                     question=question,
                     answers=answers,
+                    withdrawn=sent.withdrawn,
+                    reason=sent.reason,
+                    left_out=sum(question.id in run.answers for run in runs)
+                    if sent.withdrawn
+                    else 0,
+                    ever_answered=question.id in ever_answered,
                 )
             )
     report = ReadersReport(
@@ -1466,6 +1494,7 @@ def _readers_report(
                 "edition": batch.edition.name,
                 "edition_sha256": batch.edition.sha256,
                 "questions": len(batch.edition.questions),
+                "withdrawn": len(batch.withdrawn),
                 "log_files": sorted({part.log_file for run in runs for part in run.used}),
             }
             for batch, runs in joined
@@ -2158,14 +2187,28 @@ def _markdown_runs(report: Report) -> list[str]:
 
 def _markdown_readers(report: Report, readers: ReadersReport) -> list[str]:
     """Return the section of the questions that readers sent in: counts and nothing else."""
+    withdrawn = [question for question in readers.questions if question.withdrawn]
+    left_out = ""
+    if withdrawn:
+        numbers = [str(question.number) for question in withdrawn]
+        count = len(withdrawn)
+        left_out = (
+            f" Of these, 1 was withdrawn and is left out of the counts: question {numbers[0]}."
+            if count == 1
+            else f" Of these, {count:,} were withdrawn and are left out of the counts: questions "
+            f"{', '.join(numbers[:-1])} and {numbers[-1]}."
+        )
     lines = [
         "## Readers’ questions",
         "",
         "Questions that readers sent in, each with its right answer, which the guide computed "
         f"again: {len(readers.questions):,}. They give counts, not verdicts, and are never added "
-        "to the results above.",
+        f"to the results above.{left_out}",
         "",
     ]
+    if not readers.runs and any(question.ever_answered for question in withdrawn):
+        # A model has answered one of them, and nothing of that is counted.
+        return [*lines, "There is no answer to count.", ""]
     if not readers.runs:
         return [*lines, "No model has answered any of them yet.", ""]
     lines += [

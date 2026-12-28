@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from inspect_ai.scorer import SampleScore
 
 ANSWERED = "answered in an earlier part of the run"
+WITHDRAWN = "withdrawn: the question is not asked any more"
 DAY_USED = "today's requests for new questions are used up"
 MONEY_USED = "the spending limit of the model is reached"
 PLAN_USED = "the subscription is used up to the share set for the run"
@@ -229,9 +230,12 @@ class Stopper:
         meter: Meter | None = None,
         purse: Purse | None = None,
         allowance: Allowance | None = None,
+        *,
+        withdrawn: frozenset[str] = frozenset(),
     ) -> None:
-        """Skip the answered questions; stop at the limits of the other three."""
+        """Skip the answered and the withdrawn questions; stop at the limits of the other three."""
         self.answered = answered
+        self.withdrawn = withdrawn
         self.meter = meter
         self.purse = purse
         self.allowance = allowance
@@ -245,6 +249,8 @@ class Stopper:
 
     async def schedule_sample(self, id: str | int, epoch: int) -> EarlyStop | None:
         """Return None when the question may start, and why not otherwise."""
+        if str(id) in self.withdrawn:
+            return EarlyStop(id=id, epoch=epoch, reason=WITHDRAWN)
         if str(id) in self.answered:
             return EarlyStop(id=id, epoch=epoch, reason=ANSWERED)
         if self.reason is None:

@@ -8,11 +8,13 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 from inspect_ai import eval as run_eval
+from inspect_ai.log import read_eval_log
 from inspect_ai.model import ModelOutput, get_model
 
 from mostlyright import runner
@@ -25,11 +27,18 @@ from mostlyright.edition import (
     packaged_editions,
     read_edition,
 )
-from mostlyright.pacing import DAY_USED, PLAN_USED, Allowance, Stopper
+from mostlyright.pacing import DAY_USED, PLAN_USED, WITHDRAWN, Allowance, Stopper
 from mostlyright.question_file import Problem, QuestionFileError, parse_question_file
 from mostlyright.readers import Batch, computed, load_batch, load_batches, recheck_batch
 from mostlyright.registry import Registry, RegistryError, parse_registry
-from mostlyright.report import collect, read_parts, to_json, to_markdown
+from mostlyright.report import (
+    ReadersReport,
+    Report,
+    collect,
+    read_parts,
+    to_json,
+    to_markdown,
+)
 from mostlyright.runner import FINISHED, IN_PROGRESS, NOT_STARTED, run_once
 from mostlyright.tasks import mostlyright
 
@@ -117,6 +126,19 @@ kind = "number"
 answer = "e^2"
 computation = "limit((1 + 2/n)**n, n, oo)"
 """
+
+
+REASON = "The wording can be read in two ways."
+
+
+def withdraw(text: str, numbers: Mapping[int, str]) -> str:
+    """Withdraw questions of a batch on 3 March 2027, each for the reason given."""
+    for number, reason in numbers.items():
+        line = f"number = {number}\n"
+        assert text.count(line) == 1
+        keys = f"withdrawn = 2027-03-03\nreason = {json.dumps(reason, ensure_ascii=False)}\n"
+        text = text.replace(line, line + keys)
+    return text
 
 
 def write_batch(folder: Path, text: str) -> Path:
@@ -211,6 +233,86 @@ def test_a_name_can_change_and_a_question_cannot(tmp_path: Path) -> None:
     assert main(["verify-edition", str(path)]) == 1
     source.write_text(FIRST, encoding="utf-8")
     assert main(["verify-edition", str(path)]) == 0
+
+
+def test_a_withdrawal_changes_neither_the_edition_nor_its_digest(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = write_batch(tmp_path, FIRST)
+    source, stored, before = path.with_suffix(".toml"), path.read_bytes(), load_batch(str(path))
+    assert before.withdrawn == frozenset()
+    checked = (
+        "A batch of readers' questions: made again from its question file, identical. "
+        "Every answer was computed again and agrees with the sender's."
+    )
+    for numbers, told in (
+        ((), ""),
+        ((2,), " 1 question is withdrawn."),
+        ((2, 5), " 2 questions are withdrawn."),
+    ):
+        source.write_text(withdraw(FIRST, dict.fromkeys(numbers, REASON)), encoding="utf-8")
+        after = load_batch(str(path))
+        assert after.edition == before.edition
+        assert [
+            (sent.number, sent.withdrawn, sent.reason) for sent in after.sent if sent.withdrawn
+        ] == [(number, "2027-03-03", REASON) for number in numbers]
+        assert after.withdrawn == {before.edition.questions[number - 1].id for number in numbers}
+        assert recheck_batch(str(path)) == []
+        capsys.readouterr()
+        assert main(["verify-edition", str(path)]) == 0
+        assert capsys.readouterr().out.splitlines()[-1] == checked + told
+    # The edition made again from the file with the two keys is the same, byte for byte.
+    assert main(["import-edition", str(source), "--out", str(tmp_path / "again.jsonl")]) == 0
+    assert (tmp_path / "again.jsonl").read_bytes() == stored == path.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("keys", "said"),
+    [
+        (f'withdrawn = 2027-03-03T10:00:00\nreason = "{REASON}"', ["withdrawn must be the day"]),
+        (f'withdrawn = "2027-03-03"\nreason = "{REASON}"', ["withdrawn must be the day"]),
+        (f'withdrawn = 2027-01-14\nreason = "{REASON}"', ["a day before the batch was added"]),
+        ("withdrawn = 2027-03-03", ["needs a reason"]),
+        ("withdrawn = 2027-03-03\nreason = 1", ["needs a reason"]),
+        ('withdrawn = 2027-03-03\nreason = ""', ["needs a reason"]),
+        ('withdrawn = 2027-03-03\nreason = " It is wrong."', ["needs a reason"]),
+        ('withdrawn = 2027-03-03\nreason = "It is\\nwrong."', ["needs a reason"]),
+        ('withdrawn = 2027-03-03\nreason = "wrong answer"', ["needs a reason"]),
+        (f'withdrawn = 2027-03-03\nreason = "{"x" * 300}."', ["needs a reason"]),
+        (f'reason = "{REASON}"', ["reason belongs to a question with withdrawn"]),
+        ("withdrawn = 2027-01-14", ["a day before the batch was added", "needs a reason"]),
+    ],
+)
+def test_a_withdrawal_with_a_problem_is_refused(tmp_path: Path, keys: str, said: list[str]) -> None:
+    text = FIRST.replace("number = 2\n", f"number = 2\n{keys}\n")
+    # The problems of another question are named with them.
+    with pytest.raises(QuestionFileError) as refused:
+        parse_question_file(text.replace("number = 1\n", ""))
+    first, *problems = refused.value.problems
+    assert first.startswith("question 1: number must be")
+    assert len(problems) == len(said)
+    for problem, words in zip(problems, said, strict=True):
+        assert problem.startswith("question 2 (number 2): ") and words in problem
+    path = write_batch(tmp_path, FIRST)
+    path.with_suffix(".toml").write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match=re.escape(said[0])):
+        load_batch(str(path))
+    assert recheck_batch(str(path)) == problems
+
+
+def test_the_day_and_the_length_of_a_withdrawal_reach_their_limits() -> None:
+    for day, reason in (("2027-01-15", "x" * 299 + "."), ("2027-03-03", "Is it “right?”")):
+        keys = f'withdrawn = {day}\nreason = "{reason}"\n'
+        parse_question_file(FIRST.replace("number = 2\n", f"number = 2\n{keys}"))
+
+
+def test_the_keys_of_a_withdrawal_belong_to_a_batch() -> None:
+    text = (
+        'name = "my-questions"\n[[question]]\nsubject = "algebra"\nprompt = "What is $1+1$?"\n'
+        f'kind = "number"\nanswer = "2"\nwithdrawn = 2027-03-03\nreason = "{REASON}"\n'
+    )
+    with pytest.raises(QuestionFileError, match="unknown keys reason, withdrawn"):
+        parse_question_file(text)
 
 
 def test_every_packaged_batch_is_what_its_file_gives() -> None:
@@ -502,6 +604,80 @@ def test_a_question_without_an_answer_does_not_hold_the_guide_back(
     assert again.tests["readers-0002"].asked == 1
 
 
+def _asked(logs: Path, edition: str) -> list[list[str]]:
+    """Return the questions in each log of an edition, the earliest log first."""
+    found = [read_eval_log(str(path)) for path in sorted(logs.iterdir())]
+    return [
+        sorted(str(sample.id) for sample in log.samples or [])
+        for log in found
+        if any(str(sample.id).startswith(f"{edition}/") for sample in log.samples or [])
+    ]
+
+
+def test_an_answer_to_a_withdrawn_question_is_no_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    three = FIRST[: FIRST.index("[[question]]\nnumber = 4")]
+    path = write_batch(tmp_path / "batch", three)
+    logs, state = tmp_path / "logs", tmp_path / "state"
+    ids = [question.id for question in load_batch(str(path)).edition.questions]
+    # The model answers the questions 1 and 2, and question 3 stays open.
+    with monkeypatch.context() as patch:
+        patch.setattr(runner, "_declines", _failing("Solve $x + y = 5$"))
+        [status] = run_once(_registry((path,)), logs, state)
+    found = status.tests["readers-0001"]
+    assert (found.state, found.answered, found.total) == (IN_PROGRESS, 2, 3)
+    # Question 1 is withdrawn: one of two questions in force is answered, and one is open.
+    path.with_suffix(".toml").write_text(withdraw(three, {1: REASON}), encoding="utf-8")
+    [status] = run_once(_registry((path,)), logs, state, dry_run=True)
+    found = status.tests["readers-0001"]
+    assert (found.state, found.answered, found.total) == (IN_PROGRESS, 1, 2)
+    assert status.note == "readers-0001: would ask up to 1 of 1 open questions"
+    [status] = run_once(_registry((path,)), logs, state)
+    found = status.tests["readers-0001"]
+    assert (found.state, found.answered, found.total, found.asked) == (FINISHED, 2, 2, 1)
+    assert _asked(logs, "readers-0001")[1:] == [[ids[2]]]
+    [status] = run_once(_registry((path,)), logs, state)
+    assert status.tests["readers-0001"].asked == 0
+    assert len(_asked(logs, "readers-0001")) == 2
+
+
+def test_a_withdrawn_question_is_not_asked(tmp_path: Path) -> None:
+    path = write_batch(tmp_path / "batch", withdraw(FIRST, {2: REASON, 5: REASON}))
+    ids = [question.id for question in load_batch(str(path)).edition.questions]
+    logs = tmp_path / "logs"
+    [status] = run_once(_registry((path,)), logs, tmp_path / "state")
+    found = status.tests["readers-0001"]
+    assert (found.state, found.answered, found.total, found.asked) == (FINISHED, 3, 3, 3)
+    assert not status.note and status.asked == 120
+    assert _asked(logs, "readers-0001") == [sorted([ids[0], ids[2], ids[3]])]
+    # The log says of the others why they were not asked.
+    [log] = [log for log in map(str, logs.iterdir()) if ids[0] in _ids(log)]
+    early = read_eval_log(log).results.early_stopping  # type: ignore[union-attr]
+    assert early is not None
+    assert {(stop.id, stop.reason) for stop in early.early_stops} == {
+        (ids[1], WITHDRAWN),
+        (ids[4], WITHDRAWN),
+    }
+
+
+def _ids(log: str) -> set[str]:
+    return {str(sample.id) for sample in read_eval_log(log).samples or []}
+
+
+def test_a_batch_without_a_question_in_force_is_finished(tmp_path: Path) -> None:
+    path = write_batch(tmp_path / "batch", withdraw(SECOND, {6: REASON, 7: REASON}))
+    logs = tmp_path / "logs"
+    [status] = run_once(_registry((path,)), logs, tmp_path / "state", dry_run=True)
+    assert status.note == "would ask up to 120 of 120 open questions"
+    [status] = run_once(_registry((path,)), logs, tmp_path / "state")
+    found = status.tests["readers-0002"]
+    assert (found.state, found.answered, found.total, found.asked) == (FINISHED, 0, 0, 0)
+    assert (status.state, status.asked, status.note) == (FINISHED, 120, "")
+    assert [part.condition.edition for part in read_parts(logs)[0]] == ["demo"]
+    assert len(list(logs.iterdir())) == 1
+
+
 @pytest.mark.parametrize("how", ["no log", "cancelled"])
 def test_an_interrupted_pass_ends_the_session(
     tmp_path: Path, batches: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, how: str
@@ -637,3 +813,105 @@ def test_a_simulated_model_is_left_out_beside_a_real_one(
     assert report.simulated == "some"
     assert [skipped["why"] for skipped in report.skipped] == ["a simulated model among real ones"]
     assert "real/two" in report.efforts
+
+
+def _withdrawn_report(
+    folder: Path, logs: Path, text: str, numbers: tuple[int, ...]
+) -> tuple[Report, ReadersReport]:
+    """Withdraw questions of a batch that was asked, and report it again."""
+    path = folder / f"{re.findall(r'readers-[0-9]{4}', text)[0]}.toml"
+    path.write_text(withdraw(text, dict.fromkeys(numbers, REASON)), encoding="utf-8")
+    report = collect(logs, edition="demo", readers=[load_batch(str(path))])
+    assert report.readers is not None
+    return report, report.readers
+
+
+def _counts(found: ReadersReport) -> list[tuple[str, int, int, int]]:
+    return [(run.model, run.correct, run.incorrect, run.answered) for run in found.runs]
+
+
+def test_the_counts_leave_a_withdrawn_question_out(tmp_path: Path, guide: Path) -> None:
+    folder = tmp_path / "batch"
+    path = write_batch(folder, FIRST)
+    logs = _copied(guide, tmp_path / "logs")
+    report, found = _withdrawn_report(folder, logs, FIRST, (3,))
+    assert found.questions[2].left_out == 0 and not found.questions[2].ever_answered
+    left_out = "Of these, 1 was withdrawn and is left out of the counts: question 3."
+    given = "Questions that readers sent in, each with its right answer, which the guide computed "
+    never = "are never added to the results above."
+    assert f"{given}again: 5. They give counts, not verdicts, and {never} {left_out}\n\n" in (
+        to_markdown(report)
+    )
+    assert "\n\nNo model has answered any of them yet.\n" in to_markdown(report)
+
+    ask(logs, str(path), "mockllm/one", {3: "(1, 1)"})
+    ask(logs, str(path), "mockllm/two", {1: "pi/3"})
+    report, found = _withdrawn_report(folder, logs, FIRST, ())
+    assert _counts(found) == [("mockllm/one", 4, 1, 5), ("mockllm/two", 4, 1, 5)]
+    assert found.batches[0]["withdrawn"] == 0 and "withdrawn" not in to_markdown(report)
+    assert all(
+        (question.withdrawn, question.reason, question.left_out, question.ever_answered)
+        == ("", "", 0, False)
+        for question in found.questions
+    )
+    report, found = _withdrawn_report(folder, logs, FIRST, (3,))
+    assert _counts(found) == [("mockllm/one", 4, 0, 4), ("mockllm/two", 3, 1, 4)]
+    gone = found.questions[2]
+    assert (gone.withdrawn, gone.reason, gone.left_out) == ("2027-03-03", REASON, 2)
+    assert gone.answers == [] and gone.ever_answered
+    assert [len(question.answers) for question in found.questions] == [2, 2, 0, 2, 2]
+    # The logs stay, and so does the number of all questions.
+    assert (found.batches[0]["questions"], found.batches[0]["withdrawn"]) == (5, 1)
+    assert len(found.batches[0]["log_files"]) == 2 and report.skipped == []
+    written = json.loads(to_json(report))["readers"]
+    assert written["questions"][2]["left_out"] == 2
+    assert written["questions"][2]["reason"] == REASON
+    assert left_out in to_markdown(report)
+    assert "| mockllm/one | 4 | 0 | 0 | 4 |" in to_markdown(report)
+    for numbers, listed in (((2, 5), "2 and 5"), ((1, 2, 5), "1, 2 and 5")):
+        report, found = _withdrawn_report(folder, logs, FIRST, numbers)
+        assert (
+            f"Of these, {len(numbers)} were withdrawn and are left out of the counts: questions "
+            f"{listed}."
+        ) in to_markdown(report)
+
+
+def test_a_run_with_answers_to_withdrawn_questions_alone_is_no_row(
+    tmp_path: Path, guide: Path
+) -> None:
+    folder = tmp_path / "batch"
+    path = write_batch(folder, SECOND)
+    logs = _copied(guide, tmp_path / "logs")
+    first = load_batch(str(path)).edition.questions[0].id
+    ask(logs, str(path), "mockllm/one", {}, sample_id=first)
+    ask(logs, str(path), "mockllm/two", {})
+    report, found = _withdrawn_report(folder, logs, SECOND, (6,))
+    assert _counts(found) == [("mockllm/two", 1, 0, 1)]
+    assert found.questions[0].left_out == 2 and len(found.batches[0]["log_files"]) == 2
+    report, found = _withdrawn_report(folder, logs, SECOND, (6, 7))
+    assert found.runs == []
+    assert [question.left_out for question in found.questions] == [2, 1]
+    # Models have answered these questions, so the report does not say that none has.
+    text = to_markdown(report)
+    assert "Of these, 2 were withdrawn and are left out of the counts: questions 6 and 7." in text
+    assert "No model has answered any of them" not in text
+    assert "There is no answer to count." in text
+
+
+def test_an_answer_in_a_log_that_is_not_used_is_known(tmp_path: Path, guide: Path) -> None:
+    # A new version of the method leaves the earlier logs unused, and a withdrawn question is
+    # not asked again: it was answered all the same.
+    folder = tmp_path / "batch"
+    path = write_batch(folder, SECOND)
+    logs = _copied(guide, tmp_path / "logs")
+    ask(logs, str(path), "mockllm/one", {})
+    path.with_suffix(".toml").write_text(withdraw(SECOND, {6: REASON}), encoding="utf-8")
+    parts = read_parts(logs)
+    for part in parts[0]:
+        if part.condition.edition == "readers-0002":
+            part.condition = replace(part.condition, method_version="0")
+    report = collect(logs, edition="demo", readers=[load_batch(str(path))], parts=parts)
+    assert report.readers is not None
+    gone, open_now = report.readers.questions
+    assert (gone.left_out, gone.ever_answered) == (0, True)
+    assert not open_now.ever_answered and report.readers.runs == []

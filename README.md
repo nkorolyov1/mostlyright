@@ -607,9 +607,28 @@ adds them to another table. `mostlyright report` takes the batches with
 pages of its questions are no longer written.
 
 The facts about a sender stand in the question file alone. A name can be
-corrected or taken out there, and no answer of a model is lost. A question
-that is in a packaged batch cannot be changed without a new batch: how a
-question is corrected or withdrawn must be settled before the first batch.
+corrected or taken out there whenever its sender asks, and no answer of a
+model is lost.
+
+A question is never changed or deleted after a model was asked it. A corrected
+version is a new question with a new number in a later batch. If a question
+turns out to be wrong, or if its sender asks for it back, withdraw it: add two
+keys to the question in the question file, the day and the reason.
+
+```toml
+withdrawn = 2027-02-03
+reason = "The wording can be read in two ways."
+```
+
+The reason is a full sentence of at most 300 characters on one line, and the
+page shows it as it is written. Change nothing else and do not make the
+edition again: the edition and its digest stay the same, and `verify-edition`
+still passes and says how many questions are withdrawn. From then on no model
+is asked the question, and no count includes the answers to it, which stay in
+the logs. Its page stays with its wording, the day and the reason, and no
+longer shows the right answer or the answers of the models. A withdrawal in a
+packaged batch, like a name taken out of one, reaches the site with the next
+version of the program. A withdrawal is not taken back.
 
 ## What the guide has found so far
 

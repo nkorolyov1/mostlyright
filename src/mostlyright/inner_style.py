@@ -536,6 +536,11 @@ READERS_STYLE = """
 @media (max-width:40rem){.diary .words,.diary .marks{grid-column:1}}
 """
 
+#: The page of a withdrawn question: the reason is written by hand and can hold a long address.
+WITHDRAWN_STYLE = """
+.guide .withdrawn{overflow-wrap:anywhere}
+"""
+
 #: The batches of those questions on the Data page: the long name of a log breaks on a phone.
 BATCH_STYLE = """
 .guide .batch code{overflow-wrap:anywhere}

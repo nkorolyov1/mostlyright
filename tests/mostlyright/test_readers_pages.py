@@ -26,10 +26,11 @@ from mostlyright.site import (
     READERS_RULES,
     READERS_SHOW,
     READERS_STEPS,
+    READERS_WITHDRAWING,
     render_site,
 )
 
-from .test_readers import ENTRY, FIRST, SECOND, ask, write_batch
+from .test_readers import ENTRY, FIRST, REASON, SECOND, ask, withdraw, write_batch
 
 ROOT = Path(__file__).resolve().parents[2]
 #: The address of a form with a sign that an attribute has to escape.
@@ -45,8 +46,9 @@ PARAGRAPH = (
 PAGE, USE, QUESTIONS = "readers/index.html", "use/index.html", "questions/index.html"
 METHOD = "method/index.html"
 #: The list of changes on the page Method is the guide's own history, the same in every build:
-#: its note on the new page names it, also where the page itself is not written.
+#: its notes on the new page name it, also where the page itself is not written.
 NOTE = "A new page, Readers’ questions, says"
+WITHDRAWAL_NOTE = "The page Readers’ questions now says how a question is withdrawn."
 VOID = {"br", "hr", "input", "meta", "link", "wbr"}
 
 
@@ -153,7 +155,9 @@ def test_the_option_adds_a_page_and_changes_two(logs: Path, tmp_path: Path) -> N
     listed = after["sitemap.xml"].decode()
     assert listed.count(f"<loc>{SITE.address}readers/</loc>") == 1
     for path, content in before.items():
-        told = content.replace(NOTE.encode(), b"") if path == METHOD else content
+        told = content
+        for note in (NOTE, WITHDRAWAL_NOTE) if path == METHOD else ():
+            told = told.replace(note.encode(), b"")
         for words in (b"readers/", "Readers’ questions".encode(), b"question.yml"):
             assert words not in told, (path, words)
 
@@ -172,7 +176,9 @@ def test_without_the_option_nothing_names_the_page(states: dict[str, _State]) ->
         pages = state.pages(SITE)
         assert PAGE not in pages, name
         for path, page in pages.items():
-            told = page.replace(NOTE, "") if path == METHOD else page
+            told = page
+            for note in (NOTE, WITHDRAWAL_NOTE) if path == METHOD else ():
+                told = told.replace(note, "")
             assert "readers/" not in told and "Readers’ questions" not in told, (name, path)
         assert "The guide cannot check a question of your own: it measures" in pages[USE], name
         assert "Your own exercises" not in pages[USE], name
@@ -210,6 +216,7 @@ def test_the_page_asks_for_questions_and_leads_to_the_form(states: dict[str, _St
         parts = {
             "How it works": ("ol", "steps", READERS_STEPS),
             "What can be sent": ("ul", "rules", READERS_RULES),
+            "Withdrawing a question": ("ul", "rules", READERS_WITHDRAWING),
             "What these questions show": (
                 "ul",
                 "rules",
@@ -219,7 +226,7 @@ def test_the_page_asks_for_questions_and_leads_to_the_form(states: dict[str, _St
         assert re.findall(r"<h2>(.*?)</h2>", page) == list(parts), name
         for title, (tag, css, items) in parts.items():
             shown = "".join(f"<li>{item}</li>" for item in items)
-            assert len(items) == 4
+            assert len(items) == (3 if title == "Withdrawing a question" else 4)
             assert f'<{tag} class="{css}">{shown}</{tag}>' in _part(page, title), (name, title)
 
 
@@ -491,8 +498,9 @@ def test_the_questions_have_a_list_and_a_page_each(sent: dict[str, _Sent]) -> No
         assert all(('class="marks"' in row) == (name != "nobody") for row in rows), name
         titles = re.findall(r"<h2>(.*?)</h2>", page)
         counted = ["Right and wrong answers so far"] * (name != "nobody")
-        asks = ["How it works", "What can be sent", "What these questions show"]
-        assert titles == ["The questions", *counted, *asks], name
+        asks = ["How it works", "What can be sent"]
+        rest = ["Withdrawing a question", "What these questions show"]
+        assert titles == ["The questions", *counted, *asks, *rest], name
 
 
 def test_the_style_of_the_list_is_on_its_page_alone(sent: dict[str, _Sent]) -> None:
@@ -653,6 +661,7 @@ def test_without_the_form_the_questions_are_shown_and_none_is_asked_for(
         assert 'class="go"' not in page and "Send in a question" not in page, name
         titles = re.findall(r"<h2>(.*?)</h2>", page)
         assert titles[0] == "The questions" and titles[-1] == "What these questions show", name
+        assert titles[-2] == "Withdrawing a question", name
         assert "How it works" not in titles and "What can be sent" not in titles, name
         assert (
             f'<p class="by-subject">Questions that readers have sent in: {READERS}.</p>'
@@ -692,3 +701,278 @@ def test_the_command_writes_the_pages_and_the_logs(sent: dict[str, _Sent], tmp_p
         assert batch["log_files"] and all(f"logs/{name}" in files for name in batch["log_files"])
     assert b"## Readers\xe2\x80\x99 questions" in files["report.md"]
     assert main(["report", str(state.logs), "--out", str(tmp_path / "x"), "--readers", "no"]) == 2
+
+
+# --------------------------------------------------------------------------
+# With questions that were withdrawn
+# --------------------------------------------------------------------------
+
+#: A reason with signs that a page has to escape.
+MARKED = "Its sender asked for it back: <b>x < 1</b> & so on."
+WITHDRAWN = "Withdrawn on 3 March 2027."
+
+
+@pytest.fixture(scope="module")
+def withdrawn(sent: dict[str, _Sent], tmp_path_factory: pytest.TempPathFactory) -> dict[str, _Sent]:
+    """The states of `sent` with questions withdrawn after the models were asked."""
+    folder = tmp_path_factory.mktemp("withdrawn")
+    found = {}
+    for name, of, numbers in (
+        ("nobody", "nobody", {1: MARKED}),
+        ("one run", "one run", {1: MARKED}),
+        ("three runs", "three runs", {1: MARKED, 4: REASON}),
+        ("two batches", "two batches", {1: MARKED, 6: REASON, 7: REASON}),
+        ("all", "three runs", dict.fromkeys(range(1, 6), MARKED)),
+    ):
+        state, home = sent[of], folder / name.replace(" ", "-")
+        home.mkdir()
+        paths = []
+        for path, text in zip(state.paths, (FIRST, SECOND), strict=False):
+            mine = {key: why for key, why in numbers.items() if f"number = {key}\n" in text}
+            (home / path.name).write_bytes(path.read_bytes())
+            (home / path.name).with_suffix(".toml").write_text(
+                withdraw(text, mine), encoding="utf-8"
+            )
+            paths.append(home / path.name)
+        found[name] = _state(state.logs, tuple(paths))
+    return found
+
+
+def _row(page: str, number: int) -> str:
+    [row] = [
+        row
+        for row in re.findall(r"<li>(<span class=\"no\">.*?)</li>", page)
+        if f'<span class="day">{number}</span>' in row
+    ]
+    return row
+
+
+def test_the_list_shows_a_withdrawn_question_as_withdrawn(withdrawn: dict[str, _Sent]) -> None:
+    so_far = {
+        "nobody": "Four questions so far. No model has answered them yet. One more was withdrawn.",
+        "one run": "Four questions so far. No model has answered any of them wrongly. One more was "
+        "withdrawn.",
+        "three runs": "Three questions so far. No model has answered any of them wrongly. Two more "
+        "were withdrawn.",
+        "two batches": "Four questions so far. No model has answered any of them wrongly. Three "
+        "more were withdrawn.",
+        "all": "Five questions so far, and all of them were withdrawn.",
+    }
+    for name, state in withdrawn.items():
+        for site in (WITH, SITE):
+            page = state.pages(site)[PAGE]
+            assert f'<p class="so-far">{so_far[name]}</p>' in page, name
+            assert (
+                "each with its answer. Every AI model of the guide is asked each question that"
+                in (page)
+            )
+            assert "asked each of them" not in page, name
+            row = _row(page, 1)
+            assert row.startswith(
+                '<span class="no">Question <span class="day">1</span></span>'
+                '<a href="1/">Integral calculus</a><span class="words">Find the exact value of <math>'
+            )
+            assert row.endswith(f'</span><span class="qid">{WITHDRAWN} {escape(MARKED)}</span>'), (
+                name
+            )
+            assert 'class="marks"' not in row and MARKED not in page, name
+            assert page.count(WITHDRAWN) == len([
+                question
+                for question in state.report.readers.questions  # type: ignore[union-attr]
+                if question.withdrawn
+            ]), name
+            assert WITHDRAWN not in _row(page, 2) or name == "all"
+            counted = "Right and wrong answers so far" in page
+            assert counted == (name not in {"nobody", "all"}), name
+    table = _part(withdrawn["two batches"].pages(WITH)[PAGE], "Right and wrong answers so far")
+    # The run that answered the two questions of the second batch alone has no row any more.
+    assert table.count("<tr><th") == 2 and 'data-label="Questions" class="num">4<' in table
+    assert 'data-label="Wrong" class="num">0<' in table and "mockllm/two" not in table
+
+
+def test_the_count_leaves_out_what_was_withdrawn(sent: dict[str, _Sent]) -> None:
+    [first, *_] = sent["nobody"].report.readers.questions  # type: ignore[union-attr]
+    right = replace(first, answers=[ReadersAnswer("m", "", "correct", "")])
+    gone = replace(first, withdrawn="2027-03-03", reason=REASON)
+    for questions, words in (
+        ([gone], "One question so far, and it was withdrawn."),
+        ([gone] * 2, "Two questions so far, and both of them were withdrawn."),
+        ([gone] * 3, "Three questions so far, and all of them were withdrawn."),
+        ([gone] * 12, "12 questions so far, and all of them were withdrawn."),
+        (
+            [gone, first],
+            "One question so far. No model has answered it yet. One more was withdrawn.",
+        ),
+        (
+            [right, *[gone] * 3],
+            "One question so far. No model has answered it wrongly. Three more were withdrawn.",
+        ),
+    ):
+        assert site_module._readers_so_far(questions) == words
+
+
+def test_the_page_of_a_withdrawn_question_says_when_and_why(
+    withdrawn: dict[str, _Sent], sent: dict[str, _Sent]
+) -> None:
+    logs = '<a href="../../data/">the logs</a>'
+    told = {
+        "nobody": "No AI model had answered it.",
+        "one run": f"One answer of an AI model to it stays in {logs} and is not counted.",
+        "three runs": f"Three answers of AI models to it stay in {logs} and are not counted.",
+    }
+    for name, words in told.items():
+        pages = withdrawn[name].pages(replace(WITH, report_link="https://example.org/mistake"))
+        page = pages["readers/1/index.html"]
+        assert "<title>Mostly Right: Readers’ question 1</title>" in page
+        assert f'<link rel="canonical" href="{SITE.address}readers/1/">' in page
+        assert '<li><a href="../">Readers’ questions</a></li></ol></nav>' in page
+        assert '<h1 class="day-title">Readers’ question 1</h1>' in page
+        assert (
+            '<meta name="description" content="Integral calculus: a course question that a reader '
+            'sent in. It was withdrawn on 3 March 2027.">'
+        ) in page
+        # The notice follows the wording, and the link to the practice questions follows it.
+        wording = re.findall(r'<div class="exercise">.*?</div>', page)
+        assert wording == re.findall(
+            r'<div class="exercise">.*?</div>', sent[name].pages(WITH)["readers/1/index.html"]
+        )
+        assert (
+            f'{wording[0]}<p class="today-try withdrawn">{WITHDRAWN} {escape(MARKED)} {words}</p>'
+            '<p class="practice-link"><a class="button button-main" href="../../subjects/'
+        ) in page, name
+        facts = dict(re.findall(r"<dt>(.*?)</dt><dd>(.*?)</dd>", page))
+        assert facts == {
+            "Sent in by": f'<a href="{ENTRY}11" rel="noreferrer">T. &lt;Example&gt;, a teacher</a>',
+            "Added": "15 January 2027",
+            "Withdrawn": "3 March 2027",
+            "Licence": "CC BY 4.0",
+        }
+
+
+def test_the_page_of_a_withdrawn_question_gives_no_answer(
+    withdrawn: dict[str, _Sent], sent: dict[str, _Sent]
+) -> None:
+    # A question in force shows all of these, so the test looks for the right words.
+    leaks = (
+        "pi/4",
+        "\\pi",
+        "π",
+        "pi/3",
+        "integrate(",
+        "data-check",
+        "right answer",
+        'class="reveal"',
+        'class="sheet-marks"',
+        "Solve it yourself",
+        "are added here",
+        "Computed again",
+        'class="report-mistake"',
+        "mockllm",
+    )
+    site = replace(WITH, report_link="https://example.org/mistake")
+    before = sent["one run"].pages(site)["readers/1/index.html"]
+    assert {words for words in leaks if words in before} == {*leaks} - {"pi/3", "\\pi"}
+    question = sent["one run"].report.readers.questions[0].question  # type: ignore[union-attr]
+    assert question.answer == "pi/4" and "\\pi" in question.answer_latex
+    for name, state in withdrawn.items():
+        pages = replace(state, report=replace(state.report, simulated="none")).pages(site)
+        page = pages["readers/1/index.html"]
+        for words in (*leaks, question.answer_latex, "<b>"):
+            assert words not in page, (name, words)
+    # A question in force beside it keeps its page as it was.
+    path = "readers/2/index.html"
+    assert withdrawn["one run"].pages(site)[path] == sent["one run"].pages(site)[path]
+
+
+def test_an_answer_in_a_log_that_is_not_used_is_not_denied(withdrawn: dict[str, _Sent]) -> None:
+    state = withdrawn["nobody"]
+    readers = state.report.readers
+    assert readers is not None
+    first, *others = readers.questions
+    found = replace(readers, questions=[replace(first, ever_answered=True), *others])
+    page = replace(state, report=replace(state.report, readers=found)).pages(WITH)[
+        "readers/1/index.html"
+    ]
+    assert f"{escape(MARKED)} No answer of an AI model to it is counted.</p>" in page
+    assert "had answered it" not in page
+
+
+def test_a_name_is_taken_off_a_page_and_nothing_else_changes(
+    sent: dict[str, _Sent], tmp_path: Path
+) -> None:
+    before = sent["one run"]
+    path = tmp_path / before.paths[0].name
+    path.write_bytes(before.paths[0].read_bytes())
+    unnamed = FIRST.replace('name = "T. <Example>"\n', "")
+    path.with_suffix(".toml").write_text(unnamed, encoding="utf-8")
+    pages, after = before.pages(WITH), _state(before.logs, (path,)).pages(WITH)
+    one = "readers/1/index.html"
+    assert {key for key in pages if pages[key] != after[key]} == {one}
+    assert after[one] == pages[one].replace("T. &lt;Example&gt;, a teacher", "a teacher")
+    assert "Example&gt;" not in "".join(after.values())
+
+
+def test_the_other_pages_count_the_withdrawn_questions(
+    withdrawn: dict[str, _Sent], sent: dict[str, _Sent]
+) -> None:
+    for name, words in (
+        ("nobody", ["5 questions, 1 of them withdrawn"]),
+        ("three runs", ["5 questions, 2 of them withdrawn"]),
+        ("two batches", ["5 questions, 1 of them withdrawn", "2 questions, 2 of them withdrawn"]),
+        ("all", ["5 questions, 5 of them withdrawn"]),
+    ):
+        data = withdrawn[name].pages(WITH)["data/index.html"]
+        found = re.findall(r'<p class="batch">.*?: (.*?), SHA-256 digest', data)
+        assert found == words, name
+        # The logs with the answers stay listed.
+        logs = re.findall(r"Logs: .*?</p>", data)
+        assert len(logs) == {"nobody": 0, "two batches": 2}.get(name, 1), name
+    assert "withdrawn" not in sent["three runs"].pages(WITH)["data/index.html"]
+    readers = withdrawn["nobody"].report.readers
+    assert readers is not None
+    single = replace(readers, batches=[{**readers.batches[0], "questions": 1}])
+    report = replace(withdrawn["nobody"].report, readers=single)
+    assert ": 1 question, withdrawn, SHA-256" in site_module._readers_batches(report, None)
+    assert (
+        "never added to those of the other questions. A question that is withdrawn keeps its page, "
+        "which says when and why, and its answers are no longer counted.</li>"
+    ) in withdrawn["nobody"].pages(WITH)[METHOD]
+
+
+def test_the_pages_with_withdrawn_questions_are_whole(withdrawn: dict[str, _Sent]) -> None:
+    for name, state in withdrawn.items():
+        pages = state.pages(WITH)
+        pages["index.html"] = render_page(state.report, daily=state.daily, site=WITH)
+        assert sorted(path for path in pages if path.startswith("readers/")) == sorted([
+            PAGE,
+            *(f"readers/{number}/index.html" for number in _numbers(state)),
+        ]), name
+        ids = {path: _Read(page).ids for path, page in pages.items()}
+        mine = [path for path in pages if path.startswith("readers/")]
+        assert list(_missing(pages, ids, (*mine, "data/index.html"))) == [], name
+
+
+def test_the_sitemap_keeps_a_withdrawn_question(
+    withdrawn: dict[str, _Sent], tmp_path: Path
+) -> None:
+    state = withdrawn["two batches"]
+    readers = [text for path in state.paths for text in ("--readers", str(path))]
+    files = _write(state.logs, tmp_path / "site", "--publish-logs", *readers)
+    listed = files["sitemap.xml"].decode()
+    assert re.findall(r"readers/(\d*)", listed) == ["", *map(str, range(1, 8))]
+    # Every log with an answer to a withdrawn question is still published.
+    assert state.report.readers is not None
+    for batch in state.report.readers.batches:
+        assert batch["log_files"] and all(f"logs/{name}" in files for name in batch["log_files"])
+
+
+def test_the_form_says_how_a_question_is_withdrawn() -> None:
+    text = (ROOT / ".github" / "ISSUE_TEMPLATE" / "question.yml").read_text(encoding="utf-8")
+    greeting = text[: text.index("  - type: dropdown")]
+    assert greeting.count("\n        - ") == 5
+    assert greeting.endswith(
+        "        - A question is not changed or deleted after the AI models were asked it. If it "
+        "turns out to be wrong, or if you ask for it back here, it is marked as withdrawn: its "
+        "page stays and says when and why, and its answers are no longer counted. A name that you "
+        "gave is taken off that page whenever you ask.\n"
+    )
