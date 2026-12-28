@@ -13,6 +13,7 @@ from mostlyright.answers.quantity import read_reference, rounded_quantity, shown
 from mostlyright.edition import (
     build_edition,
     load_edition,
+    load_geometry_edition,
     load_harder_edition,
     load_second_edition,
     load_units_edition,
@@ -22,6 +23,8 @@ from mostlyright.edition import (
     write_edition,
 )
 from mostlyright.questions import (
+    GEOMETRY_GENERATOR_VERSION,
+    GEOMETRY_TEMPLATES,
     HARDER_GENERATOR_VERSION,
     UNIT_TEMPLATES,
     UNITS_GENERATOR_VERSION,
@@ -49,8 +52,15 @@ UNITS, UNITS_DIGEST = (
 )
 
 
+#: The first edition of the geometry set, and the digest of its questions.
+GEOMETRY, GEOMETRY_DIGEST = (
+    "geometry-2026-12",
+    "bd487017e418f8ae4bb892a92ccb2e49b8316b70e3e6f9707de105303f940193",
+)
+
+
 def test_packaged_editions() -> None:
-    assert packaged_editions() == ["demo", HARDER, "pilot", SECOND, UNITS]
+    assert packaged_editions() == ["demo", GEOMETRY, HARDER, "pilot", SECOND, UNITS]
     demo, pilot = load_edition("demo"), load_edition("pilot")
     assert Counter(q.subject for q in demo.questions) == dict.fromkeys(subjects_of(), 20)
     assert Counter(q.subject for q in pilot.questions) == dict.fromkeys(subjects_of(), 200)
@@ -196,6 +206,39 @@ def test_the_published_units_edition_has_two_hundred_questions_in_each_subject()
         load_harder_edition(UNITS)
     with pytest.raises(ValueError, match="whose answer has a unit"):
         load_units_edition("pilot")
+
+
+def test_the_published_geometry_edition_has_thirty_questions_of_each_type() -> None:
+    geometry = load_geometry_edition(GEOMETRY)
+    assert (geometry.name, geometry.sha256) == (GEOMETRY, GEOMETRY_DIGEST)
+    version = GEOMETRY_GENERATOR_VERSION
+    assert (geometry.generator_version, geometry.per_template) == (version, 30)
+    # The salt is the output value of a pulse of a public randomness beacon: 512 bits.
+    assert len(geometry.salt) == 128 and int(geometry.salt, 16) > 0
+    subjects = subjects_of(version)
+    assert subjects == ["plane_geometry", "solid_geometry"]
+    assert Counter(q.subject for q in geometry.questions) == dict.fromkeys(subjects, 180)
+    assert set(Counter((q.subject, q.template) for q in geometry.questions).values()) == {30}
+    assert len(GEOMETRY_TEMPLATES) == 12
+    # Each type is asked at its three levels, ten questions at each.
+    levels = Counter((q.subject, q.template, q.level) for q in geometry.questions)
+    assert len(levels) == 36 and set(levels.values()) == {10}
+    assert {q.kind for q in geometry.questions} == {"number"}
+    assert len({q.id for q in geometry.questions}) == 360
+    assert len({q.prompt for q in geometry.questions}) == 360
+    # The edition can be made again from its name and its salt, question for question.
+    rebuilt = build_edition(
+        GEOMETRY, per_template=geometry.per_template, salt=geometry.salt, generator=version
+    )
+    assert rebuilt.sha256 == geometry.sha256 and rebuilt.questions == geometry.questions
+    # It is an edition of its own set: no other table takes it, and it takes no other.
+    with pytest.raises(ValueError, match="harder"):
+        load_harder_edition(GEOMETRY)
+    with pytest.raises(ValueError, match="whose answer has a unit"):
+        load_units_edition(GEOMETRY)
+    for other in ("pilot", HARDER, SECOND, UNITS):
+        with pytest.raises(ValueError, match="no questions of the geometry set"):
+            load_geometry_edition(other)
 
 
 def test_every_answer_of_the_units_edition_is_right_as_asked_for_and_as_shown() -> None:

@@ -15,7 +15,13 @@ from mpmath import mp
 
 from mostlyright.answers.check import Outcome, check_answer
 from mostlyright.cli import main
-from mostlyright.edition import build_edition, load_edition, template_order, write_edition
+from mostlyright.edition import (
+    build_edition,
+    load_edition,
+    load_geometry_edition,
+    template_order,
+    write_edition,
+)
 from mostlyright.prng import Rng
 from mostlyright.questions import (
     GEOMETRY_GENERATOR_VERSION,
@@ -104,6 +110,13 @@ def test_every_type_gives_twenty_different_questions_at_each_level(subject: str,
     assert [question.level for question in questions[:6]] == [1, 2, 3, 1, 2, 3]
     assert len({question.answer for question in questions}) >= 50
     _check_questions(questions)
+
+
+def test_the_published_edition_passes_every_check_and_is_solved_again_from_its_text() -> None:
+    """The 360 questions of the first edition, as a model is asked them."""
+    edition = load_geometry_edition("geometry-2026-12")
+    assert len(edition.questions) == 360
+    _check_questions(list(edition.questions))
 
 
 def test_a_question_does_not_depend_on_the_run_but_on_the_edition_and_its_salt() -> None:

@@ -7,8 +7,11 @@
 #
 # A step that is done is taken out here and gets a note in changes.toml, with its
 # date.  Without a step, the page leaves the part out.
-
-[[step]]
-when = "January 2027"
-text = """Questions of geometry: lengths, angles, areas and volumes of figures
-in the plane and in space, with a table of their own."""
+#
+# No step is listed at present: the step that the page named for January 2027,
+# questions of geometry, was done on 28 December 2026.  A new step is written
+# here as, for example:
+#
+#     [[step]]
+#     when = "March 2027"
+#     text = """One or two sentences that say what will be measured."""

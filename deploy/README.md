@@ -490,12 +490,15 @@ first, then the file.
 The guide can ask questions of plane and solid geometry, given in words
 without a picture, and show the results in a table of their own. Name their
 edition in the file of models, before the first table. The file of models of
-this bundle leaves it off. Make an edition ("Geometry" in the README of the
-project), copy the file to `/etc/mostlyright` and give its path:
+this bundle leaves it off: take the `#` away from its line.
 
 ```toml
-geometry_edition = "/etc/mostlyright/geometry-2027.jsonl"
+geometry_edition = "geometry-2026-12"
 ```
+
+That edition ships with the program: 360 questions. For another one, make it
+("Geometry" in the README of the project), copy its file to
+`/etc/mostlyright` and give the path of the file in that line.
 
 A model gets these questions in the sessions after its run, the harder
 questions, the tests below and the physics and chemistry questions are

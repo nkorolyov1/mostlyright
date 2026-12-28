@@ -9,6 +9,21 @@
 [[change]]
 date = 2026-12-28
 part = "pages"
+text = """The guide has a new set of questions, of plane and solid geometry: 360 questions of 12 \
+types, six in each subject. A question describes a figure in words, numbers and coordinates, \
+without a picture, and its answer is one exact number. The questions were drawn from a value \
+that a public randomness beacon gave out on 28 December 2026 at 18:25 UTC, after the question \
+types and the rules of their check were public. A model is asked them after the physics and \
+chemistry questions and before the second edition. Their results get a table of their own, \
+which comes onto the main page with the first answers, and are never added to those of the \
+other questions; each of the two subjects then has a page of its own with questions for \
+practice. The page About had named these questions for January 2027. Where it spoke of \
+angles, a question asks for the sine or the cosine of an angle, not for the angle itself. \
+That page names no further step at present."""
+
+[[change]]
+date = 2026-12-28
+part = "pages"
 text = """The sign of the guide has a new look. It is still a percent sign whose slash is a tick. \
 Its upper ring is now filled in, and the sign stands in dark blue on a yellow tile, at the top \
 of every page and as the icon of the browser tab. Nothing else changed: no table, no count and \

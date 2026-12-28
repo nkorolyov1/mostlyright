@@ -81,6 +81,10 @@ Version 0.1. What has been done and what has not:
   `units-2026-12`: 400 questions of 20 types, drawn on 25 December 2026 from a
   value of the same beacon, after the types and the rules of the check were
   public. The guide has asked it since that day.
+- The first edition of the geometry questions is `geometry-2026-12`: 360
+  questions of 12 types, drawn on 28 December 2026 from a value of the same
+  beacon, after the types and the rules of the check were public. A model is
+  asked it once it has answered the questions of physics and chemistry.
 - Real models have been asked since 21 December 2026: first the five models
   that cost nothing to call, in daily sessions on a server, and since
   22 December 2026 models of Anthropic through Claude Code, on the maker's
@@ -132,7 +136,7 @@ for any decision. Options of the task:
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-T edition=NAME` | `pilot` | a packaged edition (`pilot`, `demo`, `second-2026-12` with the types of `pilot` drawn again, `harder-2026-12` with harder questions, or `units-2026-12` with questions of physics and chemistry) or the path of an edition file |
+| `-T edition=NAME` | `pilot` | a packaged edition (`pilot`, `demo`, `second-2026-12` with the types of `pilot` drawn again, `harder-2026-12` with harder questions, `units-2026-12` with questions of physics and chemistry, or `geometry-2026-12` with questions of geometry) or the path of an edition file |
 | `-T subjects=a,b` | all of the edition | subject keys to keep |
 | `-T decline_option=false` | `true` | do not tell the model that it may answer `ANSWER: UNKNOWN` |
 
@@ -363,10 +367,11 @@ uv run mostlyright build-edition geometry-2027 --geometry --per-template 30 --sa
 uv run mostlyright simulate --out out --geometry geometry-2027.jsonl
 ```
 
-For real models, name the file in the file of models:
+For real models, name the file in the file of models, or the edition
+`geometry-2026-12`, which ships with the package (360 questions):
 
 ```toml
-geometry_edition = "geometry-2027.jsonl"
+geometry_edition = "geometry-2026-12"
 ```
 
 A model then gets these questions after those of physics and chemistry and

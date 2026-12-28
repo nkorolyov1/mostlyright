@@ -17,7 +17,8 @@ The first release.
   whose answer is a number with its unit: the edition `units-2026-12` (400
   questions).
 - Questions of plane and solid geometry, six question types in each, asked in
-  words without a picture, whose answer is one exact number.
+  words without a picture, whose answer is one exact number: the edition
+  `geometry-2026-12` (360 questions).
 - A checker that reads the final answer of a reply and compares it with the
   reference answer by computation, with four outcomes: right, wrong, declined
   and invalid. For an answer with a unit it knows a table of units: any unit
