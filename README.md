@@ -752,6 +752,7 @@ page, and, when the address is the top of a site, `robots.txt`, which names
 that list.
 
 Every page carries the sign of the guide, a percent sign whose slash is a tick
+and whose upper ring is filled in, in the ink of the pages on a yellow tile
 (`src/mostlyright/icon.py`): beside the name, and as the icon of the browser
 tab, written into the page. With the pages come two image files of it beside
 the main page, `favicon.ico` and `apple-touch-icon.png`, for feed readers and

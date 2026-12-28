@@ -9,6 +9,14 @@
 [[change]]
 date = 2026-12-28
 part = "pages"
+text = """The sign of the guide has a new look. It is still a percent sign whose slash is a tick. \
+Its upper ring is now filled in, and the sign stands in dark blue on a yellow tile, at the top \
+of every page and as the icon of the browser tab. Nothing else changed: no table, no count and \
+no rule."""
+
+[[change]]
+date = 2026-12-28
+part = "pages"
 text = """The page Readers’ questions now says how a question is withdrawn. A question is never \
 changed or deleted after a model was asked it. If it turns out to be wrong, or if its sender \
 asks for it back, it is marked as withdrawn: its page stays and says when and why, and its \

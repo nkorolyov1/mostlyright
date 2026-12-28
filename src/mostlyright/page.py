@@ -528,7 +528,8 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
   .news li{grid-template-columns:1fr}
   .exercise{font-size:1.0625rem;padding:1rem 1.125rem}
 }
-.logo{display:inline-block;width:1.3em;height:1.3em;vertical-align:-.3em;margin-right:.45em}
+.logo{display:inline-block;width:1.45em;height:1.45em;margin:-.075em .42em -.075em 0;
+  vertical-align:-.3em}
 .guide .brand a{text-decoration:none}
 .guide .brand a:hover{text-decoration:underline}
 .menu ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.25rem 1.625rem;
