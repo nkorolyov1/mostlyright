@@ -6,6 +6,7 @@ import pytest
 
 from mostlyright.answers.check import Outcome, check_answer
 from mostlyright.questions import (
+    GEOMETRY_GENERATOR_VERSION,
     HARDER_GENERATOR_VERSION,
     LEVELS,
     SUBJECTS,
@@ -30,8 +31,11 @@ def test_every_subject_has_four_templates() -> None:
         assert sum(1 for key in TEMPLATES if key[0] == subject) == 4
 
 
-def test_the_subjects_of_mathematics_come_first_and_those_with_units_after_them() -> None:
-    assert list(SUBJECTS) == [*subjects_of(), "physics", "chemistry"]
+def test_the_subjects_of_the_guide_come_first_and_those_of_the_other_sets_after_them() -> None:
+    geometry = ["plane_geometry", "solid_geometry"]
+    assert list(SUBJECTS) == [*subjects_of(), "physics", "chemistry", *geometry]
+    assert subjects_of(GEOMETRY_GENERATOR_VERSION) == geometry
+    assert [SUBJECTS[key] for key in geometry] == ["Plane geometry", "Solid geometry"]
     assert subjects_of(HARDER_GENERATOR_VERSION) == subjects_of()
     assert subjects_of(UNITS_GENERATOR_VERSION) == ["physics", "chemistry"]
     assert (SUBJECTS["physics"], SUBJECTS["chemistry"]) == ("Physics", "Chemistry")

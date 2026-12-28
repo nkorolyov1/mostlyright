@@ -51,7 +51,6 @@ from mostlyright.questions import (
 from mostlyright.questions.units import chemistry
 from mostlyright.registry import RegistryError, parse_registry
 from mostlyright.report import (
-    EDITIONS,
     Answer,
     Condition,
     Part,
@@ -254,7 +253,7 @@ def test_the_sets_are_never_added_up(logs: Path, files: dict[str, Path]) -> None
     assert replace(every, units=None, second=None, harder=None, skipped=[]) == replace(
         alone, skipped=[]
     )
-    assert [name for name, _ in editions(every)] == ["harder", "units", "second"] == list(EDITIONS)
+    assert [name for name, _ in editions(every)] == ["harder", "units", "second"]
     units = every.units
     assert units is not None and units == both.units
     stored = load_edition(str(files["units"]))
@@ -635,6 +634,7 @@ def _names(minimum: int = 100) -> SimpleNamespace:
         efforts={"google/a": [""]},
         harder=None,
         units=SimpleNamespace(subjects=subjects),
+        geometry=None,
         second=None,
         rules={"minimum_questions": minimum},
     )
@@ -708,7 +708,10 @@ def test_an_edition_of_the_set_is_built_by_a_command(
     target = tmp_path / "units-x.jsonl"
     build = ["build-edition", "units-x", "--per-template", "1", "--out", str(target)]
     assert main([*build, "--units", "--harder"]) == 2
-    assert "An edition is drawn from one set: --harder or --units." in capsys.readouterr().err
+    assert (
+        "An edition is drawn from one set: --harder, --units or --geometry."
+        in capsys.readouterr().err
+    )
     assert not target.exists()
     assert main([*build, "--units", "--salt", "a public value"]) == 0
     capsys.readouterr()
@@ -758,7 +761,7 @@ def _marked(answer: str, reference: str) -> tuple[str, str]:
 
 def test_the_method_describes_the_check_of_an_answer_with_a_unit() -> None:
     """The numbers, the names and the examples of section 13 of the method, from the program."""
-    whole = METHOD.read_text(encoding="utf-8")
+    whole = METHOD.read_text(encoding="utf-8").partition("\n## 14. ")[0]
     section = " ".join(whole[whole.index("## 13. The physics and chemistry questions") :].split())
     assert section.startswith(
         f"## 13. The physics and chemistry questions Generator version {UNITS_GENERATOR_VERSION}."

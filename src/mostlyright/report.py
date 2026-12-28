@@ -403,6 +403,8 @@ class Report:
     harder: Report | None = None
     #: The questions of physics and chemistry, where an answer has a unit, in the same way.
     units: Report | None = None
+    #: The questions of plane and solid geometry, in the same way.
+    geometry: Report | None = None
     #: The second edition of the questions of the guide, in the same way.
     second: Report | None = None
     #: The questions that readers sent in, when their batches are named.
@@ -1507,7 +1509,7 @@ def _readers_report(
 
 #: The editions that a report can hold beside the edition of the guide, by the name of
 #: their part of the report, in the order in which a page shows them.
-EDITIONS = ("harder", "units", "second")
+EDITIONS = ("harder", "units", "geometry", "second")
 
 
 def editions(report: Report) -> list[tuple[str, Report]]:
@@ -1554,6 +1556,7 @@ def collect(
     harder: str | None = None,
     second: str | None = None,
     units: str | None = None,
+    geometry: str | None = None,
     readers: Sequence[Batch] = (),
 ) -> Report:
     """Read the logs in a folder and build the report.
@@ -1562,15 +1565,16 @@ def collect(
     `Report.labels`); only those of models in the report are kept.  Logs of
     the further tests add their results (see `Report.suggestion`,
     `Report.pictures` and `Report.graphs`), and so do those of the harder
-    questions, of physics and chemistry and of the second edition when their
-    editions are named, each by its name or its digest (see `Report.harder`,
-    `Report.units` and `Report.second`).  With the batches of readers' questions given,
-    their logs are counted on their own (see `Report.readers`).
+    questions, of physics and chemistry, of geometry and of the second edition
+    when their editions are named, each by its name or its digest (see
+    `Report.harder`, `Report.units`, `Report.geometry` and `Report.second`).
+    With the batches of readers' questions given, their logs are counted on
+    their own (see `Report.readers`).
     The logs of the guide may be given as `read_parts` returned them, so that
     they are read once.
     """
     parts, unread = parts if parts is not None else read_parts(log_dir)
-    named = {"harder": harder, "units": units, "second": second}
+    named = {"harder": harder, "units": units, "geometry": geometry, "second": second}
     apart: dict[str, list[Part]] = {name: [] for name in EDITIONS}
     of_the_guide = []
     sent_in = {batch.edition.sha256 for batch in readers}
@@ -2128,6 +2132,12 @@ def _markdown_edition(name: str, report: Report) -> list[str]:
             f"{total:,} questions of first-year physics and chemistry. The answer to each is a "
             "number with its unit: it is right when the unit is of the right kind and the "
             f"value is within {percent(float(QUANTITY_TOLERANCE), 0)} of the reference."
+        )
+    elif name == "geometry":
+        title, mark = "Geometry", "geometry questions"
+        what = (
+            f"{total:,} questions of plane and solid geometry. The answer to each is one exact "
+            "number, and it is checked in the same way as the answers above."
         )
     elif name == "second":
         title, mark = "Second edition", "second edition"

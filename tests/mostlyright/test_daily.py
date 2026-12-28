@@ -16,6 +16,7 @@ from inspect_ai.model import get_model
 from mostlyright import daily, mostlyright
 from mostlyright.cli import main
 from mostlyright.daily import (
+    GEOMETRY_SUBJECT_TEMPLATES,
     HARDER_SUBJECT_TEMPLATES,
     MEMORY,
     SUBJECT_TEMPLATES,
@@ -30,7 +31,12 @@ from mostlyright.daily import (
 from mostlyright.edition import load_edition
 from mostlyright.icon import icon_links
 from mostlyright.page import event_words, question_sheet, render_feed, render_page
-from mostlyright.questions import HARDER_TEMPLATES, TEMPLATES, UNIT_TEMPLATES
+from mostlyright.questions import (
+    GEOMETRY_TEMPLATES,
+    HARDER_TEMPLATES,
+    TEMPLATES,
+    UNIT_TEMPLATES,
+)
 from mostlyright.report import (
     Answer,
     Condition,
@@ -60,6 +66,7 @@ def test_every_template_has_a_topic_and_belongs_to_its_subject() -> None:
         (TEMPLATES, SUBJECT_TEMPLATES),
         (HARDER_TEMPLATES, HARDER_SUBJECT_TEMPLATES),
         (UNIT_TEMPLATES, UNIT_SUBJECT_TEMPLATES),
+        (GEOMETRY_TEMPLATES, GEOMETRY_SUBJECT_TEMPLATES),
     ):
         by_subject: dict[str, set[str]] = {}
         for subject, name in templates:
@@ -67,7 +74,8 @@ def test_every_template_has_a_topic_and_belongs_to_its_subject() -> None:
         assert {subject: set(names) for subject, names in listed.items()} == by_subject
         for names in listed.values():
             assert list(names) == sorted(names, key=order.index)
-    assert set(TOPICS) == {name for _, name in [*TEMPLATES, *HARDER_TEMPLATES, *UNIT_TEMPLATES]}
+    others = [*HARDER_TEMPLATES, *UNIT_TEMPLATES, *GEOMETRY_TEMPLATES]
+    assert set(TOPICS) == {name for _, name in [*TEMPLATES, *others]}
     # A topic is named once: two types of question never share their words.
     assert len(set(TOPICS.values())) == len(TOPICS)
 
@@ -175,6 +183,7 @@ def test_the_subjects_a_model_finishes_on_one_day_make_one_change() -> None:
         efforts={"google/a": [""]},
         harder=None,
         units=None,
+        geometry=None,
         second=None,
         rules={"minimum_questions": 100},
     )

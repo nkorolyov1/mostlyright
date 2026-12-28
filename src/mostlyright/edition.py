@@ -21,6 +21,7 @@ import sympy
 
 from .questions import (
     GENERATOR_VERSION,
+    GEOMETRY_GENERATOR_VERSION,
     SUBJECTS,
     TEMPLATE_SETS,
     UNITS_GENERATOR_VERSION,
@@ -251,15 +252,31 @@ def load_units_edition(name_or_path: str) -> Edition:
     return edition
 
 
+def load_geometry_edition(name_or_path: str) -> Edition:
+    """Load an edition for the table of geometry.
+
+    Its questions are of the types of plane and solid geometry.  An edition of another set
+    is refused: the page says what these questions are, and that would be untrue of it.
+    """
+    edition = load_edition(name_or_path)
+    if edition.generator_version != GEOMETRY_GENERATOR_VERSION:
+        raise ValueError(
+            f"edition '{edition.name}' holds no questions of the geometry set. "
+            "Build one that does with: mostlyright build-edition NAME --geometry --out FILE.jsonl"
+        )
+    return edition
+
+
 def load_harder_edition(name_or_path: str) -> Edition:
     """Load an edition for the table of harder questions.
 
     It is one of the harder question types or comes from a question file.  An edition of
-    the first set or of the set with units is refused: the page says how the harder
-    questions were made, and that would be untrue of it.
+    the first set, of the set with units or of the geometry set is refused: the page says
+    how the harder questions were made, and that would be untrue of it.
     """
     edition = load_edition(name_or_path)
-    if edition.generator_version in (GENERATOR_VERSION, UNITS_GENERATOR_VERSION):
+    others = (GENERATOR_VERSION, UNITS_GENERATOR_VERSION, GEOMETRY_GENERATOR_VERSION)
+    if edition.generator_version in others:
         raise ValueError(
             f"edition '{edition.name}' holds no harder questions. "
             "Build one that does with: mostlyright build-edition NAME --harder --out FILE.jsonl"

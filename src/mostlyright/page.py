@@ -40,6 +40,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 from . import fonts
 from .answers.quantity import QUANTITY_TOLERANCE
 from .daily import (
+    GEOMETRY_SUBJECT_TEMPLATES,
     SUBJECT_TEMPLATES,
     TOPICS,
     UNIT_SUBJECT_TEMPLATES,
@@ -68,7 +69,7 @@ from .inner_style import INNER_STYLE
 from .mathml import Unknown, latex_to_mathml, text_with_math
 from .naming import DESCRIPTION, EARLIER_PROGRAM, NAME, PROGRAM, TITLE
 from .pictures import FORM_HINT, PER_LEVEL, picture_prompt, picture_svg, way_to_answer
-from .questions import UNITS_GENERATOR_VERSION
+from .questions import GEOMETRY_GENERATOR_VERSION, UNITS_GENERATOR_VERSION
 from .report import (
     INDEPENDENCE_NOTE,
     REPLIES_NOTE,
@@ -968,11 +969,11 @@ def _subject_part_link(key: str) -> str:
 
 
 def _further_part_link(key: str) -> str:
-    """Return the link to the part of the main page for a subject of physics and chemistry.
+    """Return the link to the part of the main page for a subject that the guide does not have.
 
     The part of such a subject has the name of its set before its own.
     """
-    return f"#units-{key}"
+    return f"#{'geometry' if key in GEOMETRY_SUBJECT_TEMPLATES else 'units'}-{key}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1240,6 +1241,11 @@ SUBJECT_ART = {
     "chemistry": '<path class="art-fill" d="M46.200 40h27.600L83 54q2 4-2 4H39q-4 0-2-4Z"/>'
     '<path d="M50 6h20M54 6v22L37 54q-2 4 2 4h42q4 0 2-4L66 28V6"/>'
     '<path class="art-axis" d="M92 20h12M92 30h8"/>',
+    "plane_geometry": '<path class="art-axis" d="M6 56h108"/>'
+    '<circle class="art-fill" cx="52.600" cy="37.700" r="18.300"/><path d="M22 56h76L48 8Z"/>',
+    "solid_geometry": '<rect class="art-fill" x="34" y="22" width="34" height="34"/>'
+    '<path d="M34 22 52 8h34v34L68 56M68 22 86 8"/>'
+    '<path class="art-axis" d="M52 8v34h34M52 42 34 56"/>',
 }
 
 #: The drawing of a subject that has none of its own: a sheet with a ticked answer.
@@ -1262,22 +1268,24 @@ def subject_topics(report: Report, key: str) -> str:
     """Return what the questions of a subject cover, in words; empty for a question file."""
     if made_from_question_file(report.condition.generator_version):
         return ""
-    templates = SUBJECT_TEMPLATES.get(key) or UNIT_SUBJECT_TEMPLATES.get(key, ())
-    words = [TOPICS[found] for found in templates if found in TOPICS]
+    templates = {**UNIT_SUBJECT_TEMPLATES, **GEOMETRY_SUBJECT_TEMPLATES, **SUBJECT_TEMPLATES}
+    words = [TOPICS[found] for found in templates.get(key, ()) if found in TOPICS]
     return names_list(words) if words else ""
 
 
 def further_subjects(report: Report) -> list[tuple[Report, dict[str, Any]]]:
-    """Return the subjects that only the physics and chemistry set of a report has.
+    """Return the subjects that only another set of a report has: physics, plane geometry.
 
-    Each comes with the report on that set, which holds its results.  A subject that the
+    Each comes with the report on its set, which holds its results.  A subject that the
     guide asks too is left out: its page shows the set as a part of its own.
     """
-    if report.units is None:
-        return []
     mine = {subject["key"] for subject in report.subjects}
     return [
-        (report.units, subject) for subject in report.units.subjects if subject["key"] not in mine
+        (other, subject)
+        for name, other in editions(report)
+        if OTHERS[name].own_subjects
+        for subject in other.subjects
+        if subject["key"] not in mine
     ]
 
 
@@ -1290,14 +1298,14 @@ def subject_tiles(
     """Return the subjects as tiles under a heading: each leads to its results.
 
     A tile has the name of the subject, a drawing, what its questions cover and how
-    far the models have got in it.  The subjects of the physics and chemistry set come
-    after those of the guide.
+    far the models have got in it.  The subjects of physics and chemistry and those of
+    geometry come after those of the guide.
 
     Args:
         report: the report whose subjects are shown, in its order.
         link: the address of the results of a subject, from its key.
-        further_link: the same for a subject of the physics and chemistry set, when it
-            is another address.
+        further_link: the same for a subject that the guide does not have, when it is
+            another address.
     """
     items = []
     shown = [(report, subject, link) for subject in report.subjects]
@@ -1417,10 +1425,14 @@ def _hero(
         if models == 1
         else f"{number_word(models).capitalize()} AI models answer the same"
     )
-    # A question file may hold any subject, and an edition of questions with units holds
-    # physics and chemistry; the other generated questions are all of mathematics.
-    with_units = report.condition.generator_version == UNITS_GENERATOR_VERSION
-    kind = "course question" if imported or with_units else "university mathematics question"
+    # A question file may hold any subject, an edition of questions with units holds physics
+    # and chemistry, and much of geometry is taught at school; the other generated questions
+    # are all of university mathematics.
+    apart = report.condition.generator_version in (
+        UNITS_GENERATOR_VERSION,
+        GEOMETRY_GENERATOR_VERSION,
+    )
+    kind = "course question" if imported or apart else "university mathematics question"
     total = sum(int(subject["questions"]) for subject in report.subjects)
     subjects = len(report.subjects)
     harder = also_tables(report)
@@ -2089,6 +2101,17 @@ OTHERS = {
         after="",
         own_subjects=True,
     ),
+    "geometry": Other(
+        title="Geometry",
+        table_of="geometry questions",
+        these="the geometry questions",
+        named="the geometry questions",
+        to=" to geometry questions",
+        asked="questions",
+        before="",
+        after="",
+        own_subjects=True,
+    ),
     "second": Other(
         title="Second edition",
         table_of="the second edition",
@@ -2147,9 +2170,17 @@ SECOND_KIND = "of the same types as the first ones, drawn again with new numbers
 UNITS_KIND = "of first-year physics and chemistry, where an answer is a number with its unit"
 
 
+#: What the questions of geometry are, as the end of a sentence.
+GEOMETRY_KIND = (
+    "of plane and solid geometry, where the figure is given in words and an answer is one exact "
+    "number"
+)
+
+
 def other_kind(name: str, other: Report) -> str:
     """Return what the questions of another edition are, as the end of a sentence."""
-    return {"second": SECOND_KIND, "units": UNITS_KIND}.get(name) or harder_kind(other)
+    known = {"second": SECOND_KIND, "units": UNITS_KIND, "geometry": GEOMETRY_KIND}
+    return known.get(name) or harder_kind(other)
 
 
 def units_check() -> str:
@@ -2179,7 +2210,7 @@ def _other(
 ) -> str:
     """Return the table of another edition with its warnings; empty without that edition.
 
-    `name` is the name of its part of the report: harder or second.  For the harder
+    `name` is the name of its part of the report, such as harder or second.  For the harder
     questions, a link leads to the harder question of the day, which comes after the
     question of the day.
     """
@@ -2392,6 +2423,11 @@ def _facts(
                 "have a table of their own."
             )
             further.append(f"{_plural(there, 'answer')} to physics and chemistry questions")
+        elif name == "geometry":
+            questions += (
+                f" {more:,} questions of plane and solid geometry have a table of their own."
+            )
+            further.append(f"{_plural(there, 'answer')} to geometry questions")
         else:
             questions += f" {more:,} harder questions are a second set, with a table of their own."
             further.append(f"{_plural(there, 'answer')} to harder questions")
@@ -3291,6 +3327,35 @@ def _units_method(units: Report | None) -> tuple[str, str]:
     return method, limits
 
 
+def _geometry_method(geometry: Report | None) -> tuple[str, str]:
+    """Return what the method and its limits say about the geometry questions."""
+    if geometry is None:
+        return "", ""
+    rules = geometry.rules
+    tested = (
+        f"the {geometry.tested_pairs:,} pairs of model and subject tested in it"
+        if geometry.tested_pairs > 1
+        else "the number of pairs of model and subject tested in it"
+    )
+    counts = sorted({int(subject["questions"]) for subject in geometry.subjects})
+    size = f"{counts[0]:,}" if len(counts) == 1 else f"{counts[0]:,} to {counts[-1]:,}"
+    method = (
+        f"<li>The geometry questions are a set of their own, with {size} questions per subject. "
+        "Each describes a figure in the plane or a solid in words, numbers and coordinates, "
+        "without a picture, and asks for one exact number. The questions are made, asked and "
+        "checked like those of the guide: every reference answer is computed in two ways, for "
+        "example with a formula and with the figure placed in coordinates. The same rules hold "
+        f"for them: no decision on fewer than {rules['minimum_questions']} questions in a "
+        f"subject, and a test level of {percent(rules['family_alpha'], 0)} divided by {tested}. "
+        "Their results are never added to those of the other questions.</li>"
+    )
+    limits = (
+        "<li>The geometry questions are exercises with one exact answer. They do not test "
+        "proofs, constructions or reading a drawing.</li>"
+    )
+    return method, limits
+
+
 def _second_method(second: Report | None) -> tuple[str, str]:
     """Return what the method and its limits say about the second edition."""
     if second is None:
@@ -3513,6 +3578,7 @@ def method_rules(
     harder: Report | None = None,
     second: Report | None = None,
     units: Report | None = None,
+    geometry: Report | None = None,
     suggestion: SuggestionReport | None = None,
     pictures: PictureReport | None = None,
     graphs: GraphReport | None = None,
@@ -3521,7 +3587,7 @@ def method_rules(
     plan: bool = False,
     efforts: bool = False,
 ) -> MethodRules:
-    """Return the method and its limits; pairs is None when nothing was tested yet.
+    """Return the method and its limits; pairs is None or 0 when nothing was tested yet.
 
     readers says whether the report has questions that readers sent in; settings, where
     the settings of the runs are listed, as HTML; plan, whether a
@@ -3537,6 +3603,7 @@ def method_rules(
     further = (
         ("Harder questions", _harder_method(harder)),
         ("Physics and chemistry", _units_method(units)),
+        ("Geometry", _geometry_method(geometry)),
         ("Second edition", _second_method(second)),
         ("Wrong-suggestion test", _suggestion_method(suggestion)),
         ("Picture test", _picture_method(pictures, graphs is not None)),
@@ -3553,7 +3620,7 @@ def method_rules(
     threshold = percent(rules["warning_threshold"], 0)
     tested = (
         "the number of pairs of model and subject that are tested"
-        if pairs is None
+        if not pairs
         else f"the number of pairs of model and subject tested here ({pairs:,})"
     )
     by_effort = f"<li>{escape(EFFORT_METHOD)}</li>" if efforts else ""
@@ -4630,6 +4697,7 @@ def render_page(
         harder=report.harder,
         second=report.second,
         units=report.units,
+        geometry=report.geometry,
         suggestion=report.suggestion,
         pictures=report.pictures,
         graphs=report.graphs,
@@ -4687,7 +4755,7 @@ def render_page(
         f"{_card(report, subject_link=_subject_page_link if site is not None else None)}"
         f"{warnings if report.warnings else ''}{more_tests(report)}"
         f"{_guidance(report, imported=imported, code_link=code_link)}{tables['harder']}"
-        f"{tables['units']}"
+        f"{tables['units']}{tables['geometry']}"
         f"{_today(report, daily, linked=site is not None, report_link=report_link)}"
         f"{_harder_today(report, daily, report_link)}"
         f"{_news(report, daily, feed_link)}"

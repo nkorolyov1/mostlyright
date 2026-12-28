@@ -26,6 +26,10 @@ A further set of questions, of first-year physics and chemistry, is measured
 in the same way and shown in a table of its own. The answer to each of them
 is a number with its unit. Section 13 describes it.
 
+One more set, of plane and solid geometry, is measured in the same way and has
+a table of its own too. The answer to each of its questions is one exact
+number. Section 15 describes it.
+
 ## 2. Questions
 
 ### Subjects and templates
@@ -105,6 +109,29 @@ types and the rules of the check were made public first, and the questions
 of the first edition were drawn after that (see "Editions" below). An edition
 is drawn from one set only, and the results of this set are never added to
 those of the other two.
+
+### The geometry set
+
+A fourth set has six question types in each of two subjects, 12 in all. Each
+question describes a figure in the plane or a solid in words, numbers and
+coordinates, and its answer is one exact number.
+
+| Subject | Question types |
+|---|---|
+| Plane geometry | lengths and areas in a triangle, circles with their chords and tangents, figures in coordinates, polygons, similar figures, parts of a disc |
+| Solid geometry | prisms and pyramids, round solids, solids inside other solids, shortest paths on a surface, points, lines and planes in space, plane sections of solids |
+
+The two computations of every answer, described next, hold for this set too.
+In addition, the tests solve its questions a third time from the printed text
+alone, with a separate program that shares only the reader of formulas with
+the question types.
+
+The types were chosen from the topics of geometry courses and from kinds of
+exercise that are known to be hard, not from mistakes of models; no model was
+asked a question of the set through the guide before its first edition. An
+edition is drawn from one set only, and the results of this set are never
+added to those of the other three. Section 15 says what is asked and what the
+set leaves out.
 
 ### Two computations of every answer
 
@@ -331,7 +358,8 @@ No model takes part in checking. The check is a program, and it does not
 execute any text written by a model: the final answer is read by a small
 parser written for this purpose.
 
-This section holds for the questions of mathematics. An answer with a unit
+This section holds for the questions of mathematics, those of geometry
+included (section 15). An answer with a unit
 is found in a reply in the same way; section 13 says how it is read and
 compared.
 
@@ -508,8 +536,9 @@ The results are a report of their own inside the report. They have their own
 table, warnings and leading groups, by the rules of this section, with the
 number of pairs of model and subject tested in that set alone. The family
 level of 5% therefore holds for each of the two sets by itself, as it does for
-each of the three further tests of sections 10 to 12 and for the physics and
-chemistry questions of section 13, and not for all of them together. No
+each of the three further tests of sections 10 to 12, for the physics and
+chemistry questions of section 13 and for the geometry questions of section
+15, and not for all of them together. No
 figure adds the two sets.
 
 Some types of the harder set were chosen because models had made mistakes on
@@ -528,14 +557,27 @@ questions: their own table, warnings and leading groups, by the rules of this
 section, with the number of pairs of model and subject tested in that set
 alone. No figure adds this set to another.
 
+### The geometry questions
+
+The file of models can also name an edition of the geometry set
+(`geometry_edition`). A model is asked its questions after those of physics
+and chemistry, by the same task and with the same prompt, settings and
+checker. A log made with another prompt, another method version or another
+option to decline is not used.
+
+The results are a report of their own inside the report, as for the harder
+questions: their own table, warnings and leading groups, by the rules of this
+section, with the number of pairs of model and subject tested in that set
+alone. No figure adds this set to another.
+
 ### The second edition
 
 The file of models can also name a second edition of the questions of the
 guide (`second_edition`): the same types, drawn again with new numbers. It
 must come from the generator version of the edition of the guide and hold
 other questions; an edition made from a question file has none. A model is
-asked its questions last, after the further tests and the physics and
-chemistry questions, by the same task and with
+asked its questions last, after the further tests, the physics and chemistry
+questions and the geometry questions, by the same task and with
 the same prompt, settings and checker. A log made with another prompt, another
 method version or another option to decline is not used.
 
@@ -593,6 +635,7 @@ again like every other question.
 | Prompt | 1 | any wording sent to the model changes |
 | Generator | 0.1 for the first set, harder-0.2 for the harder set | a template or the random stream changes |
 | Generator of the physics and chemistry set | units-0.1 | a template or the random stream changes, or a rule or a number of section 13: the table of units, the limit of 1%, the three figures |
+| Generator of the geometry set | geometry-0.1 | a template or the random stream changes |
 | Edition | name + digest | the questions change |
 | Wrong-suggestion test | 1 | its sentence, its rule for the wrong answer, its choice of questions, or a number of its warning rule changes |
 | Picture test | 1 | its pictures, its wording, its choice of numbers, or a number of its warning rule changes |
@@ -620,11 +663,13 @@ test, of the picture test and of the graph test of the versions above.
 
 - **Computational exercises only.** No proofs, no explanations, and no
   questions with figures apart from the number lines of section 11 and the
-  graphs of section 12. The questions of mathematics are no word problems;
+  graphs of section 12. The questions of geometry describe their figures in
+  words (section 15). The other questions of mathematics are no word problems;
   those of physics and chemistry are short ones, with given numbers (section
   13). A model can compute well and explain badly, and the reverse.
 - **Few question types per subject:** four in the first set, five in the
-  harder one, ten in the physics and chemistry set. A subject here is a small
+  harder one, ten in the physics and chemistry set, six in the geometry set. A
+  subject here is a small
   set of question types, not a course.
   A low share of wrong answers here does not mean a low share elsewhere in
   the subject.
@@ -907,7 +952,8 @@ on (`graph_test = true`), and only for the models that can be given a picture
 (`pictures = true`). Such a model is asked after the questions of the guide
 and, where they are switched on, the harder questions, the wrong-suggestion
 test and the picture test. Only the physics and chemistry questions (section
-13) and a second edition (section 5) are asked later.
+13), the geometry questions (section 15) and a second edition (section 5) are
+asked later.
 
 A first course in calculus often gives a function by its graph and not by a
 formula, and asks for a value, a slope, an area or the number of solutions of
@@ -1065,7 +1111,8 @@ Generator version units-0.1. A set of questions of its own (section 2), asked
 only when the file of models names an edition of it (`units_edition`). A
 model is asked these questions after the questions of the guide and, where
 they are switched on, the harder questions and the three tests of sections 10
-to 12; only a second edition (section 5) is asked later.
+to 12; only the geometry questions (section 15) and a second edition (section
+5) are asked later.
 
 They are asked by the same task as the questions of the guide, with the same
 prompt and the same settings. As for every kind of answer, one sentence of
@@ -1204,11 +1251,6 @@ own. Its results are never added to those of the questions of mathematics.
   electrolysis goes into the reaction named. The question says so where the
   answer depends on it.
 
----
-
-This document is licensed under CC BY 4.0: see `LICENSE-DATA` in the root of
-the repository.
-
 ## 14. Readers' questions
 
 Teachers and students can send in a question with its right answer through a
@@ -1305,3 +1347,88 @@ shown only in a report of simulated models.
 - **An independent answer.** The computation is written by a person who knows
   the sender's answer. It shows that the two agree, and it is published so
   that anyone can check that it is the right one.
+
+## 15. The geometry questions
+
+Generator version geometry-0.1. A set of questions of its own (section 2),
+asked only when the file of models names an edition of it
+(`geometry_edition`). A model is asked these questions after the questions of
+the guide and, where they are switched on, the harder questions, the three
+tests of sections 10 to 12 and the physics and chemistry questions; only a
+second edition (section 5) is asked later.
+
+They are asked by the same task as the questions of the guide, with the same
+prompt and the same settings. As for every question whose answer is one
+number, one sentence of the prompt says in which form it is wanted:
+
+> Give one exact number, for example 7/3, -2*sqrt(3), 3*pi/4, e^2 - 1 or
+> ln(5)/2. Do not give a rounded decimal.
+
+### What is asked
+
+Six question types of plane geometry and six of solid geometry (section 2),
+each at three levels: a routine exercise, one with two steps, and a hard one.
+The hard ones are of kinds that are known to lead people astray: a shortest
+path that goes over one more face of a box than one expects, a plane that cuts
+a box in five or six sides, a circle that touches three others, a point inside
+a triangle whose distances from the three vertices are given.
+
+A question is text. It has no picture and refers to none: the words, the
+numbers and the coordinates fix the figure. Where a figure could be drawn in
+two ways, the question says which one is meant, or the numbers are drawn
+again. Lengths, areas and volumes have no unit of measurement. An angle in a
+question is given in degrees. No question asks for an angle: it asks for the
+sine or the cosine of the angle instead.
+
+The answer is one number: a rational number, or a short sum of such numbers
+with square roots and pi. No answer needs an inverse trigonometric function.
+Every answer is above zero.
+
+The reference answer is computed twice, by different methods, like every other
+(section 2). For most types, one way uses the formula or the theorem that a
+textbook gives, and the other places the figure in coordinates and measures
+it. Other second ways are an integral over the circles of a round solid, the
+least value of a length found numerically, and, for a path on a box, a thread
+pulled tight over the faces in space against the exact unfoldings.
+
+### Reading and comparing
+
+The final answer is found, read and compared as section 4 says for numbers,
+with the same outcomes and reasons. Any exact form of the value is right:
+`6*sqrt(2)`, `sqrt(72)`, `12/sqrt(2)` and `6\sqrt{2}` are the same answer. A
+decimal such as `8.49` for this value is `not_exact` and is counted as
+unreadable, not as wrong; `8.6` is another number, and it is wrong. The word
+`units` or `square units` after the number changes nothing. A unit of
+measurement does: `6*sqrt(2) cm` is unreadable. The questions name no such
+unit.
+
+### What is counted
+
+The outcomes are counted for each model in each of the two subjects, and shown
+in a table of their own with the rules of section 5: no decision on fewer than
+100 questions in a subject, a warning when an exact one-sided binomial test
+shows that more than 10% of the answers of a model in a subject are wrong, and
+a leading group. The tests of this set are a family of their own. Its results
+are never added to those of the other questions.
+
+### Limits
+
+- **Text only.** The questions have no figure. They do not test whether a model
+  can read a drawing, and a student who may draw the figure has another task
+  than a model that answers in text.
+- **One exact number.** No proofs, no constructions with ruler and compass and
+  no explanations. A model can find the number and give a wrong reason, and the
+  reverse.
+- **Six question types per subject.** They cover parts of a course in geometry,
+  not the course. Loci, transformations and the geometry of the sphere are not
+  asked.
+- **Numbers that work out.** Only figures whose answer is a short exact number
+  are kept. Such figures are more regular than those of practice.
+- **Some types are chosen to be hard.** The third level of each type is harder
+  than most exercises of a school course. A share of wrong answers here does
+  not say how often a course asks such questions.
+
+---
+
+This document is licensed under CC BY 4.0: see `LICENSE-DATA` in the root of
+the repository.

@@ -40,6 +40,7 @@ from inspect_ai.model import GenerateConfig, Model, ModelOutput, ModelUsage, get
 from .edition import (
     Edition,
     load_edition,
+    load_geometry_edition,
     load_harder_edition,
     load_second_edition,
     load_units_edition,
@@ -96,6 +97,7 @@ SUGGESTION_TEST = "wrong-suggestion test"
 PICTURE_TEST = "picture test"
 GRAPH_TEST = "graph test"
 UNIT_QUESTIONS = "physics and chemistry"
+GEOMETRY_QUESTIONS = "geometry"
 SECOND_EDITION = "second edition"
 
 
@@ -139,7 +141,7 @@ def _batch(registry: Registry, batch: Batch) -> Questions:
 
 def _question_sets(registry: Registry, edition: Edition) -> list[Questions]:
     """Return the questions of the guide, the harder ones, those of the tests switched on, those
-    of physics and chemistry, then the second edition."""
+    of physics and chemistry, those of geometry, then the second edition."""
     name, condition = registry.edition, condition_of(registry, edition)
     found = [Questions("", TASK_NAME, mostlyright, name, condition, len(edition.questions))]
     if registry.harder_edition is not None:
@@ -202,6 +204,18 @@ def _question_sets(registry: Registry, edition: Edition) -> list[Questions]:
                 registry.units_edition,
                 condition_of(registry, units),
                 len(units.questions),
+            )
+        )
+    if registry.geometry_edition is not None:
+        geometry = load_geometry_edition(registry.geometry_edition)
+        found.append(
+            Questions(
+                GEOMETRY_QUESTIONS,
+                TASK_NAME,
+                mostlyright,
+                registry.geometry_edition,
+                condition_of(registry, geometry),
+                len(geometry.questions),
             )
         )
     if registry.second_edition is not None:

@@ -181,7 +181,7 @@ def test_the_editions_are_never_added_up(logs: Path, files: dict[str, Path]) -> 
     assert replace(both, second=None, skipped=[]) == replace(alone, skipped=[])
     assert replace(every, second=None, harder=None, skipped=[]) == replace(alone, skipped=[])
     assert [name for name, _ in editions(every)] == ["harder", "second"]
-    assert [name for name in EDITIONS if name != "units"] == ["harder", "second"]
+    assert [name for name in EDITIONS if name not in ("units", "geometry")] == ["harder", "second"]
     second = every.second
     assert second is not None and second == both.second
     stored = load_edition(str(files["second"]))
@@ -470,6 +470,7 @@ def _names(minimum: int = 100) -> SimpleNamespace:
         efforts={"google/a": [""]},
         harder=None,
         units=None,
+        geometry=None,
         second=SimpleNamespace(subjects=subjects),
         rules={"minimum_questions": minimum},
     )

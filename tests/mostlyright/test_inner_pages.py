@@ -37,7 +37,11 @@ from mostlyright.page import (
     render_waiting_page,
     topic,
 )
-from mostlyright.questions import HARDER_GENERATOR_VERSION, UNITS_GENERATOR_VERSION
+from mostlyright.questions import (
+    GEOMETRY_GENERATOR_VERSION,
+    HARDER_GENERATOR_VERSION,
+    UNITS_GENERATOR_VERSION,
+)
 from mostlyright.report import (
     GRAPH_TASK_NAME,
     PICTURE_TASK_NAME,
@@ -66,6 +70,7 @@ GROUPS = (
     "Models marked Subscription",
     "Harder questions",
     "Physics and chemistry",
+    "Geometry",
     "Second edition",
     "Wrong-suggestion test",
     "Picture test",
@@ -135,12 +140,15 @@ def _tree(page: str) -> _Node:
 
 @pytest.fixture(scope="module")
 def files(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
-    """Small editions of the harder questions, of a second edition and of physics and chemistry."""
+    """Small editions: harder questions, a second edition, physics and chemistry, geometry."""
     folder = tmp_path_factory.mktemp("editions")
     found = {
         "harder": build_edition("harder-small", per_template=1, generator=HARDER_GENERATOR_VERSION),
         "second": build_edition("demo-second", per_template=1, salt="another draw"),
         "units": build_edition("units-small", per_template=1, generator=UNITS_GENERATOR_VERSION),
+        "geometry": build_edition(
+            "geometry-small", per_template=1, salt="tests", generator=GEOMETRY_GENERATOR_VERSION
+        ),
     }
     paths = {name: folder / f"{name}.jsonl" for name in found}
     for name, edition in found.items():
@@ -184,11 +192,19 @@ def states(logs: Path, files: dict[str, Path]) -> dict[str, _State]:
         edition=load_edition("demo"),
         picture_parts=read_parts(logs, PICTURE_TASK_NAME)[0],
         graph_parts=read_parts(logs, GRAPH_TASK_NAME)[0],
+        geometry_edition=load_edition(str(files["geometry"])),
     )
     assert daily.question is not None
     assert daily.practice and daily.pictures and daily.graphs
     plain = replace(
-        every, harder=None, second=None, units=None, suggestion=None, pictures=None, graphs=None
+        every,
+        harder=None,
+        second=None,
+        units=None,
+        geometry=None,
+        suggestion=None,
+        pictures=None,
+        graphs=None,
     )
     # A subject that no model has begun, and a warning in another.
     begun = replace(
@@ -268,6 +284,9 @@ def test_every_kind_of_page_is_written(built: dict[tuple[str, str], tuple[str, _
         "questions-topic",
         "use",
     }
+    # The answered questions of geometry have practice pages, too.
+    for subject in ("plane_geometry", "solid_geometry"):
+        assert ("every test", f"subjects/{subject}/practice/index.html") in built
 
 
 def test_the_body_of_a_page_names_its_layout(
@@ -351,10 +370,19 @@ def test_the_parts_of_a_subject_follow_what_its_report_holds(
     assert parts("every test", "physics") == [counts, others]
     assert parts("every test", "chemistry") == [counts, others]
     assert parts("no question of the day", "chemistry") == [counts, others]
+    # Nor is it one of geometry.
+    for subject in ("plane_geometry", "solid_geometry"):
+        assert parts("every test", subject) == [counts, others]
+        assert parts("no question of the day", subject) == [counts, others]
+    apart = {"physics", "chemistry", "plane_geometry", "solid_geometry"}
+    seen = set()
     for (state, path), (page, _) in built.items():
-        if path in {"subjects/physics/index.html", "subjects/chemistry/index.html"}:
+        folder = path.removeprefix("subjects/").removesuffix("/index.html")
+        if path.startswith("subjects/") and folder.replace("-", "_") in apart:
+            seen.add(folder.replace("-", "_"))
             assert "Past questions of the day" not in page, (state, path)
             assert "No question of this subject has been shown yet" not in page, (state, path)
+    assert seen == apart
     assert parts("a subject not begun", "algebra") == [warnings, counts, others]
     assert parts("a subject not begun", "sequences_series") == [others]
 
@@ -380,6 +408,61 @@ def test_an_edition_with_one_subject_lists_no_other_subjects(states: dict[str, _
     # The subjects of physics and chemistry are other subjects, too.
     more = replace(alone, units=states["every test"].report.units)
     assert shown(more)[0] == ["#counts", "#others"]
+    # So are those of geometry.
+    more = replace(alone, geometry=states["every test"].report.geometry)
+    assert shown(more)[0] == ["#counts", "#others"]
+
+
+def test_the_other_subjects_follow_the_sets_of_the_report(states: dict[str, _State]) -> None:
+    every = states["every test"].report
+    guide = [subject["key"] for subject in every.subjects]
+    units, geometry = ["physics", "chemistry"], ["plane_geometry", "solid_geometry"]
+
+    def pages(report: Report) -> dict[str, _Node]:
+        """Return the pages of the subjects, by the key of the subject."""
+        found = render_site(report, None, site=Site())
+        return {path.split("/")[1]: _tree(page) for path, page in found.items() if "subj" in path}
+
+    def others(tree: _Node) -> list[str]:
+        [part] = [part for part in tree.all("section") if part.attrs.get("id") == "others"]
+        return [link.attrs["href"].split("/")[-2] for link in part.all("a")]
+
+    for without, sets in (
+        ({}, [units, geometry]),
+        ({"units": None}, [geometry]),
+        ({"geometry": None}, [units]),
+        ({"units": None, "geometry": None}, []),
+    ):
+        shown = pages(replace(every, **without))
+        assert set(shown) == {*guide, *(key for keys in sets for key in keys)}
+        for key in guide:
+            listed = [other for other in guide if other != key]
+            assert others(shown[key]) == [*listed, *(k for keys in sets for k in keys)], key
+        # On a page of another set its own subjects come first, then the guide's, then the rest.
+        for keys in sets:
+            rest = [k for other in sets if other is not keys for k in other]
+            for key in keys:
+                assert others(shown[key]) == [*(k for k in keys if k != key), *guide, *rest], key
+
+    # A subject of the set that no model has begun has no counts, and the bar names none.
+    assert every.geometry is not None
+    begun = replace(
+        every.geometry,
+        models=[
+            replace(model, subjects={"plane_geometry": model.subjects["plane_geometry"]})
+            for model in every.geometry.models
+        ],
+    )
+    shown = pages(replace(every, geometry=begun))
+    bars = {
+        key: [link.text for link in shown[key].all("nav", "onpage")[0].all("a")] for key in geometry
+    }
+    assert bars == {
+        "plane_geometry": ["Counts and intervals", "Other subjects"],
+        "solid_geometry": ["Other subjects"],
+    }
+    [so_far] = shown["solid_geometry"].all("p", "so-far")
+    assert so_far.text == "No model has answered a question of this subject yet."
 
 
 def test_a_cell_that_carries_a_heading_carries_that_of_its_column(
@@ -413,8 +496,8 @@ def test_the_tables_of_runs_name_their_columns(
 ) -> None:
     _, tree = built["every test", "data/index.html"]
     tables = tree.all("table", "runs")
-    # The guide, three other editions, and three tests, of which one has no settings.
-    assert [("no-settings" in table.classes) for table in tables] == [False] * 4 + [
+    # The guide, four other editions, and three tests, of which one has no settings.
+    assert [("no-settings" in table.classes) for table in tables] == [False] * 5 + [
         True,
         False,
         False,
@@ -426,7 +509,7 @@ def test_the_tables_of_runs_name_their_columns(
             if cell.attrs["data-label"] == "Replies scored":
                 assert int(cell.text) > 0
     names = [words.text for words in tree.all("p", "runs-name")]
-    assert len(names) == 6 and all(name.startswith("Runs of the ") for name in names)
+    assert len(names) == 7 and all(name.startswith("Runs of the ") for name in names)
     _, skipped = built["skipped logs", "data/index.html"]
     [words] = skipped.all("p", "runs-name")
     assert words.text == "Logs in the folder that were not used:"
@@ -568,6 +651,7 @@ def _method_states(report: Report) -> dict[str, dict[str, object]]:
         "harder": report.harder,
         "second": report.second,
         "units": report.units,
+        "geometry": report.geometry,
         "suggestion": report.suggestion,
         "pictures": report.pictures,
         "graphs": report.graphs,
@@ -585,6 +669,18 @@ def _method_states(report: Report) -> dict[str, dict[str, object]]:
     }
     states["harder and units"] = {"harder": report.harder, "units": report.units}
     return states
+
+
+def test_the_rule_gives_the_number_of_tested_pairs_only_when_some_are_tested() -> None:
+    def level(pairs: int | None) -> str:
+        flat = method_section(rules_record(), pairs, question_file=False)
+        [found] = re.findall(r"The test level is [^<]*</li>", flat)
+        return found
+
+    # An edition too small for any decision tests no pair: the rule then names no number.
+    assert level(0) == level(None)
+    assert "(0)" not in level(0) and level(0).endswith("that are tested.</li>")
+    assert level(3).endswith("tested here (3).</li>")
 
 
 def test_each_rule_of_the_method_stands_once_and_in_its_order(states: dict[str, _State]) -> None:
@@ -611,15 +707,17 @@ def test_each_rule_of_the_method_stands_once_and_in_its_order(states: dict[str, 
             assert kinds == [*start, *["h3", "ul"] * len(headings)], name
             assert all(node.all("li") for node in tree.children if node.tag == "ul"), name
             assert ("Harder questions" in headings) == ("harder" in told), name
-            assert ("Physics and chemistry" in headings) == ("units" in told), name
-            if "units" in told:
-                [rules_of] = [
-                    after
-                    for before, after in pairwise(tree.children)
-                    if before.text == "Physics and chemistry"
-                ]
-                [rule] = rules_of.all("li")
-                assert rule.text.startswith("The physics and chemistry questions are"), name
+            for part, group, start_of in (
+                ("units", "Physics and chemistry", "The physics and chemistry questions are"),
+                ("geometry", "Geometry", "The geometry questions are"),
+            ):
+                assert (group in headings) == (part in told), name
+                if part in told:
+                    [rules_of] = [
+                        after for before, after in pairwise(tree.children) if before.text == group
+                    ]
+                    [rule] = rules_of.all("li")
+                    assert rule.text.startswith(start_of), name
             assert ("Models marked Subscription" in headings) == ("plan" in told), name
     assert seen == set(GROUPS)
 
@@ -640,6 +738,7 @@ def test_the_rules_stand_under_the_name_of_their_group(
         "Runs and efforts": ("Every question is put to a model once",),
         "Harder questions": ("The harder questions are",),
         "Physics and chemistry": ("The physics and chemistry questions are",),
+        "Geometry": ("The geometry questions are",),
         "Second edition": ("The second edition holds",),
         "Wrong-suggestion test": ("The wrong-suggestion test", "A model took", "A warning of this"),
         "Picture test": ("The picture test", "The program draws", "A warning of this test"),
@@ -650,6 +749,11 @@ def test_the_rules_stand_under_the_name_of_their_group(
     for group, words in starts.items():
         assert len(first[group]) == len(words), group
         assert all(map(str.startswith, first[group], words)), group
+    # Without the set, no rule and no group of the page is about it.
+    _, tree = built["no test", "method/index.html"]
+    [brief] = [part for part in tree.all("section", "part") if part.attrs.get("id") == "brief"]
+    assert "Geometry" not in [heading.text for heading in brief.all("h3")]
+    assert "eometry" not in brief.text
 
 
 def test_a_day_with_several_changes_is_marked_after_its_first(

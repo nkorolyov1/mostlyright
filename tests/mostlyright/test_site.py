@@ -19,6 +19,7 @@ from inspect_ai.model import get_model
 from mostlyright import fonts, icon, mostlyright
 from mostlyright.cli import main
 from mostlyright.daily import (
+    GEOMETRY_SUBJECT_TEMPLATES,
     SUBJECT_TEMPLATES,
     UNIT_SUBJECT_TEMPLATES,
     Daily,
@@ -1003,9 +1004,13 @@ def test_a_source_of_a_table_needs_a_name_and_an_https_address(
 
 def test_a_subject_page_names_the_us_courses_of_its_topics(site_logs: Path) -> None:
     report = collect(site_logs)
-    assert set(US_COURSES) == set(SUBJECT_TEMPLATES) | set(UNIT_SUBJECT_TEMPLATES)
-    for sentence in US_COURSES.values():
-        assert sentence.startswith("In US colleges these topics usually belong to ")
+    others = {*UNIT_SUBJECT_TEMPLATES, *GEOMETRY_SUBJECT_TEMPLATES}
+    assert set(US_COURSES) == set(SUBJECT_TEMPLATES) | others
+    for key, sentence in US_COURSES.items():
+        # The topics of geometry belong to a course at school first.
+        school = "In the US these topics usually belong to high-school Geometry, and colleges "
+        college = "In US colleges these topics usually belong to "
+        assert sentence.startswith(school if key in GEOMETRY_SUBJECT_TEMPLATES else college)
     pages = render_site(report, None, site=Site(ADDRESS))
     page = pages["subjects/integral_calc/index.html"]
     assert (

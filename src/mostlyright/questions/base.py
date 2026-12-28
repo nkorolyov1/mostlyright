@@ -30,12 +30,13 @@ from ..answers.quantity import (
 )
 from ..prng import Rng
 
-#: The first set of question types, the harder set, and the set of questions whose
-#: answer has a unit.  An edition is drawn from one set, and the generator version
-#: in its file names the set.
+#: The first set of question types, the harder set, the set of questions whose answer
+#: has a unit, and the set of geometry.  An edition is drawn from one set, and the
+#: generator version in its file names the set.
 GENERATOR_VERSION = "0.1"
 HARDER_GENERATOR_VERSION = "harder-0.2"
 UNITS_GENERATOR_VERSION = "units-0.1"
+GEOMETRY_GENERATOR_VERSION = "geometry-0.1"
 
 #: The first word of the key from which the numbers of every question are drawn.
 #: It was the working name of this project, and it stays as it is: with another
@@ -52,6 +53,8 @@ SUBJECTS: dict[str, str] = {
     "sequences_series": "Sequences and series",
     "physics": "Physics",
     "chemistry": "Chemistry",
+    "plane_geometry": "Plane geometry",
+    "solid_geometry": "Solid geometry",
 }
 LEVELS = (1, 2, 3)
 
@@ -154,11 +157,14 @@ TEMPLATES: dict[tuple[str, str], Template] = {}
 HARDER_TEMPLATES: dict[tuple[str, str], Template] = {}
 #: The question types whose answer has a unit.
 UNIT_TEMPLATES: dict[tuple[str, str], Template] = {}
+#: The question types of geometry.
+GEOMETRY_TEMPLATES: dict[tuple[str, str], Template] = {}
 #: The question types of each generator version.
 TEMPLATE_SETS: dict[str, dict[tuple[str, str], Template]] = {
     GENERATOR_VERSION: TEMPLATES,
     HARDER_GENERATOR_VERSION: HARDER_TEMPLATES,
     UNITS_GENERATOR_VERSION: UNIT_TEMPLATES,
+    GEOMETRY_GENERATOR_VERSION: GEOMETRY_TEMPLATES,
 }
 
 
@@ -189,10 +195,16 @@ def unit_template(subject: str, name: str) -> Callable[[Template], Template]:
     return template(subject, name, generator=UNITS_GENERATOR_VERSION)
 
 
+def geometry_template(subject: str, name: str) -> Callable[[Template], Template]:
+    """Register a function as the template ``name`` of ``subject`` in the set of geometry."""
+    return template(subject, name, generator=GEOMETRY_GENERATOR_VERSION)
+
+
 def subjects_of(generator: str = GENERATOR_VERSION) -> list[str]:
     """Return the subjects that a set of question types has, in the fixed subject order.
 
-    The sets of mathematics have six subjects; the set with units has physics and chemistry.
+    The two sets of mathematics have six subjects; the set with units has physics and
+    chemistry, and the set of geometry has plane geometry and solid geometry.
     """
     if generator not in TEMPLATE_SETS:
         raise ValueError(f"unknown generator version {generator}")

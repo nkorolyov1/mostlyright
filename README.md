@@ -351,6 +351,34 @@ for practice. Section 2 of the method has the table of question types, and
 [section 13](docs/METHOD.md#13-the-physics-and-chemistry-questions) the
 rules of the check.
 
+## Geometry
+
+A fourth set asks questions of plane and solid geometry, with six question
+types in each subject. A question describes a figure in words, numbers and
+coordinates, without a picture. The answer is one exact number, such as
+`4*sqrt(5)` or `9*pi/2`, and the page gives the set a table of its own:
+
+```bash
+uv run mostlyright build-edition geometry-2027 --geometry --per-template 30 --salt "a public random value" --out geometry-2027.jsonl
+uv run mostlyright simulate --out out --geometry geometry-2027.jsonl
+```
+
+For real models, name the file in the file of models:
+
+```toml
+geometry_edition = "geometry-2027.jsonl"
+```
+
+A model then gets these questions after those of physics and chemistry and
+before a second edition, inside the same request and spending limits. The
+answers are read and compared like those of the other questions of
+mathematics. With 30 questions of each type, a subject has 180 of them. The
+same two rules hold as for the other sets, and no figure adds the sets
+together. Each of the two subjects has a page of its own on the site, with its
+answered questions for practice. Section 2 of the method has the table of
+question types, and [section 15](docs/METHOD.md#15-the-geometry-questions)
+says what is asked and what the set leaves out.
+
 ## A second edition
 
 The questions and answers of an edition are public, so a later model could
@@ -370,10 +398,11 @@ second_edition = "second-2026-12"
 ```
 
 A model then gets these questions last, after the harder questions, the
-three tests below and the physics and chemistry questions, inside the same
-request and spending limits. The same rules and the same checker hold for
-both editions, and no figure adds them together. Where a type has few different questions, a new draw repeats some
-of them: the page says how many. The guide does not test whether a model did
+three tests below, the physics and chemistry questions and the geometry
+questions, inside the same request and spending limits. The same rules and
+the same checker hold for both editions, and no figure adds them together.
+Where a type has few different questions, a new draw repeats some of them:
+the page says how many. The guide does not test whether a model did
 differently in the two editions; section 5 of [docs/METHOD.md](docs/METHOD.md)
 says why.
 

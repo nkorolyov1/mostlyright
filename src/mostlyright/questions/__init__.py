@@ -3,6 +3,7 @@
 from . import (  # ruff: ignore[unused-import]
     algebra,
     differential,
+    geometry,
     harder,
     integral,
     multivariable,
@@ -12,6 +13,8 @@ from . import (  # ruff: ignore[unused-import]
 )
 from .base import (
     GENERATOR_VERSION,
+    GEOMETRY_GENERATOR_VERSION,
+    GEOMETRY_TEMPLATES,
     HARDER_GENERATOR_VERSION,
     HARDER_TEMPLATES,
     LEVELS,
@@ -28,6 +31,8 @@ from .base import (
 
 __all__ = [
     "GENERATOR_VERSION",
+    "GEOMETRY_GENERATOR_VERSION",
+    "GEOMETRY_TEMPLATES",
     "HARDER_GENERATOR_VERSION",
     "HARDER_TEMPLATES",
     "LEVELS",

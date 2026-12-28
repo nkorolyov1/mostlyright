@@ -28,11 +28,10 @@ from importlib import resources
 from typing import Any
 
 from .daily import (
+    GEOMETRY_SUBJECT_TEMPLATES,
     HARDER_SUBJECT_TEMPLATES,
     MEMORY,
-    SUBJECT_TEMPLATES,
     TOPICS,
-    UNIT_SUBJECT_TEMPLATES,
     Daily,
     DailyQuestion,
     Reply,
@@ -93,6 +92,7 @@ from .page import (
     subject_card,
     subject_detail,
     subject_list,
+    subject_topics,
     subject_warnings,
     topic,
     units_check,
@@ -840,6 +840,10 @@ US_COURSES = {
     "General Physics II, also called College Physics or University Physics.",
     "chemistry": "In US colleges these topics usually belong to General Chemistry I and "
     "General Chemistry II.",
+    "plane_geometry": "In the US these topics usually belong to high-school Geometry, and "
+    "colleges take them up again in College Geometry and Precalculus.",
+    "solid_geometry": "In the US these topics usually belong to high-school Geometry, and "
+    "colleges use them in Calculus III and in engineering courses.",
 }
 
 
@@ -954,27 +958,36 @@ def _past_questions(report: Report, daily: Daily | None, key: str, root: str) ->
     return [_Part("Past questions of the day", "past", body=past)]
 
 
-def _with_units() -> str:
-    """Return what an answer to a question of physics or chemistry is, and when it is right."""
+def _own_answers(key: str) -> str:
+    """Return what an answer to a question of a set with subjects of its own is."""
+    if key in GEOMETRY_SUBJECT_TEMPLATES:
+        return (
+            "<p>Each question describes a figure in words, numbers and coordinates, without a "
+            "picture, and asks for one exact number. An answer is right when it equals the "
+            "computed one. The right value given as a rounded decimal is counted as unreadable, "
+            "not as wrong.</p>"
+        )
     return f"<p>The answer to each question is a number with its unit. {units_check()}</p>"
 
 
 def _further_list(report: Report, guide: Report | None, link: Callable[[str], str]) -> str:
-    """Return the subjects of the other set of the two, as a second list of subjects.
+    """Return the subjects of the other sets, as further lists of subjects.
 
-    On a page of physics or chemistry these are the subjects of the guide; on a page of the
-    guide, the subjects that only the physics and chemistry set has.
+    On a page of a set with subjects of its own, such as physics, these are the subjects of
+    the guide and then those of the other such sets; on a page of the guide, the subjects
+    that only those sets have.
     """
-    if guide is not None:
-        return subject_list(guide, link)
-    further = [subject for _, subject in further_subjects(report)]
-    if report.units is None or not further:
-        return ""
-    return subject_list(replace(report.units, subjects=further), link)
+    lists = [subject_list(guide, link)] if guide is not None else []
+    sets: dict[int, tuple[Report, list[dict[str, Any]]]] = {}
+    for other, subject in further_subjects(guide if guide is not None else report):
+        if other is not report:
+            sets.setdefault(id(other), (other, []))[1].append(subject)
+    lists += [subject_list(replace(other, subjects=found), link) for other, found in sets.values()]
+    return "".join(lists)
 
 
 def _subject_about(
-    report: Report, daily: Daily | None, key: str, name: str, *, root: str, more: str, units: bool
+    report: Report, daily: Daily | None, key: str, name: str, *, root: str, more: str, apart: bool
 ) -> str:
     """Return what the page of a subject is about, with the link to its practice questions.
 
@@ -984,7 +997,8 @@ def _subject_about(
         key, name: the subject.
         root: the way from the page to the main page.
         more: the sentence that leads to the tables of the other editions.
-        units: the answers to its questions are numbers with units.
+        apart: the subject belongs to a set with subjects of its own, such as physics, and the
+            page says what an answer to its questions is.
     """
     questions = next(int(found["questions"]) for found in report.subjects if found["key"] == key)
     # A model with runs at several efforts counts once as a model; each of its runs
@@ -1010,7 +1024,7 @@ def _subject_about(
             f"from {asked:,} of {models:,} models."
         )
     imported = made_from_question_file(report.condition.generator_version)
-    words = "" if imported else _topics({**SUBJECT_TEMPLATES, **UNIT_SUBJECT_TEMPLATES}, key)
+    words = subject_topics(report, key)
     courses = "" if imported else US_COURSES.get(key, "")
     topics = (
         f'<p class="topics">Its questions cover {escape(words)}.'
@@ -1033,7 +1047,7 @@ def _subject_about(
         f'<p class="lead">How often each AI model answered the {questions:,} questions of this '
         "subject right, wrong or not at all. Every answer is checked by computation, not by "
         f"another AI model.</p>{topics}"
-        f"{_with_units() if units else ''}{practice}"
+        f"{_own_answers(key) if apart else ''}{practice}"
         f'<p class="so-far">{escape(so_far)}{more}</p>'
         f'<p class="meta">Edition {escape(report.condition.edition)}{source}. '
         f"{latest_answers(report, daily)} "
@@ -1046,13 +1060,14 @@ def _subject_page(
 ) -> _Page:
     """Return the page of one subject: how each model did in it, and its past questions.
 
-    For a subject of the physics and chemistry set, `report` is the report on that set and
-    `guide` the report of the guide, whose subjects the page lists as the other ones.  Such a
-    subject has no past questions of the day: none of its questions is ever one.
+    For a subject of the physics and chemistry set or of the geometry set, `report` is the
+    report on that set and `guide` the report of the guide, whose subjects the page lists as
+    other ones.  Such a subject has no past questions of the day: none of its questions is
+    ever one.
     """
     root = "../" * str(subject_address(key)).count("/")
     others, more = _other_parts(report, key, name)
-    text = _subject_about(report, daily, key, name, root=root, more=more, units=guide is not None)
+    text = _subject_about(report, daily, key, name, root=root, more=more, apart=guide is not None)
     inner = (
         f'<div class="subject-hero"><div class="hero-text">{text}</div>'
         '<section class="board" aria-labelledby="board-title">'
@@ -1073,7 +1088,8 @@ def _subject_page(
         parts.append(_Part("Counts and intervals", "counts", words, plot, table))
     parts += others
     # The question of the day is drawn from the guide's own questions only.  A subject of the
-    # physics and chemistry set can never have one, so its page has no part that waits for it.
+    # physics and chemistry set or of the geometry set can never have one, so its page has no
+    # part that waits for it.
     if guide is None:
         parts += _past_questions(report, daily, key, root)
     listed = f"{subject_list(report, other, leave_out=key)}{_further_list(report, guide, other)}"
@@ -1669,6 +1685,7 @@ def _method_page(
         harder=report.harder,
         second=report.second,
         units=report.units,
+        geometry=report.geometry,
         suggestion=report.suggestion,
         pictures=report.pictures,
         graphs=report.graphs,
@@ -1725,6 +1742,7 @@ def _harder_edition(report: Report) -> str:
         what = {
             "second": "The second edition is",
             "units": "The physics and chemistry questions are",
+            "geometry": "The geometry questions are",
         }.get(part, "The harder questions are")
         found += (
             f"<p>{what} edition {escape(condition.edition)}: {total:,} questions in "

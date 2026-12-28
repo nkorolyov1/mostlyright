@@ -124,6 +124,19 @@ TOPICS = {
     "solution_concentration": "concentrations of solutions",
     "titration": "titrations",
     "weak_acid": "weak acids and bases",
+    # The questions of plane and solid geometry.
+    "circles_and_tangents": "circles with their chords and tangents",
+    "coordinate_figures": "figures in coordinates",
+    "quadrilaterals_and_polygons": "polygons",
+    "sectors_and_segments": "parts of a disc",
+    "similarity_and_ratios": "similar figures",
+    "triangle_measures": "lengths and areas in a triangle",
+    "inscribed_solids": "solids inside other solids",
+    "prisms_and_pyramids": "prisms and pyramids",
+    "sections_of_solids": "plane sections of solids",
+    "shortest_paths_on_surfaces": "shortest paths on a surface",
+    "spheres_cylinders_cones": "round solids",
+    "vectors_in_space": "points, lines and planes in space",
 }
 
 #: The templates of each subject, in the order of `TOPICS`.  The page of a subject
@@ -233,6 +246,27 @@ UNIT_SUBJECT_TEMPLATES: dict[str, tuple[str, ...]] = {
         "solution_concentration",
         "titration",
         "weak_acid",
+    ),
+}
+
+
+#: The same for the question types of geometry.
+GEOMETRY_SUBJECT_TEMPLATES: dict[str, tuple[str, ...]] = {
+    "plane_geometry": (
+        "circles_and_tangents",
+        "coordinate_figures",
+        "quadrilaterals_and_polygons",
+        "sectors_and_segments",
+        "similarity_and_ratios",
+        "triangle_measures",
+    ),
+    "solid_geometry": (
+        "inscribed_solids",
+        "prisms_and_pyramids",
+        "sections_of_solids",
+        "shortest_paths_on_surfaces",
+        "spheres_cylinders_cones",
+        "vectors_in_space",
     ),
 }
 
@@ -937,6 +971,7 @@ def build_daily(
     harder_edition: Edition | None = None,
     graph_parts: list[Part] | None = None,
     units_edition: Edition | None = None,
+    geometry_edition: Edition | None = None,
 ) -> Daily:
     """Return the question of the day and the changes of the results, from the logs of a report.
 
@@ -944,8 +979,9 @@ def build_daily(
     logs of the picture test, its questions and the picture of the day do too; with those
     of the graph test, its questions and the graph of the day; with those of the harder
     questions, one of them and the changes of their results; with those of the physics and
-    chemistry questions, the changes of their results and, with their edition, the answered
-    ones to practise; and with those of the second edition, the changes of its results.
+    chemistry questions and of the geometry questions, the changes of their results and, with
+    their edition, the answered ones to practise; and with those of the second edition, the
+    changes of its results.
     """
     allowed = _allowed(report)
     counted = [part for part in parts if allowed(part.model)]
@@ -955,14 +991,15 @@ def build_daily(
     used = [part for run in runs for part in run.used]
     harder = None
     practice = practice_questions(report, runs, edition)
+    # The subjects of these sets are no subjects of the guide, so the two do not mix.
+    apart = {"units": units_edition, "geometry": geometry_edition}
     for name, other in editions(report):
         theirs, _ = join_runs(counted, other.condition)
         used += [part for run in theirs for part in run.used]
         if name == "harder":
             harder = harder_question(other, theirs, today, harder_edition)
-        elif name == "units":
-            # Its subjects are no subjects of the guide, so the two do not mix.
-            practice += practice_questions(other, theirs, units_edition)
+        elif name in apart:
+            practice += practice_questions(other, theirs, apart[name])
         there = [subject["key"] for subject in other.subjects]
         changes += events(history(counted, other.condition, rules), there, part=name)
     # The newest day first; within a day, the changes of the first table come first, then

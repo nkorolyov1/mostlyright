@@ -45,6 +45,13 @@ edition = "pilot"
 # their own.
 # units_edition = "units-2026-12"
 
+# The geometry questions (README): the file of an edition of them: questions of
+# plane and solid geometry, given in words without a picture, whose answer is
+# one exact number.  A model is asked them after the physics and chemistry
+# questions and before a second edition; the page gives them a table of their
+# own.
+# geometry_edition = "/etc/mostlyright/geometry-2027.jsonl"
+
 # The second edition (README): the name of a packaged second edition of the
 # edition above, or the file of one: the same types of question, drawn again
 # with new numbers.  A model is asked it last, after everything else in this

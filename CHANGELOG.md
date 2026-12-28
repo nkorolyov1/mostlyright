@@ -16,13 +16,15 @@ The first release.
 - Questions of first-year physics and chemistry, ten question types in each,
   whose answer is a number with its unit: the edition `units-2026-12` (400
   questions).
+- Questions of plane and solid geometry, six question types in each, asked in
+  words without a picture, whose answer is one exact number.
 - A checker that reads the final answer of a reply and compares it with the
   reference answer by computation, with four outcomes: right, wrong, declined
   and invalid. For an answer with a unit it knows a table of units: any unit
   of the right kind of quantity will do, and the value is right within 1%.
 - Tasks for Inspect: the questions of the guide, the harder questions, the
-  physics and chemistry questions, a second edition, the wrong-suggestion
-  test, the picture test and the graph test.
+  physics and chemistry questions, the geometry questions, a second edition,
+  the wrong-suggestion test, the picture test and the graph test.
 - A runner that asks several models inside the limits of their providers, in
   parts, and joins the parts.
 - A report with two rules fixed in advance (a warning and a leading group),
