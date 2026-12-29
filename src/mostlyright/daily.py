@@ -492,6 +492,9 @@ class Event:
     #: Whether that run is the first one that the guide had of its model.  The key of
     #: such a change names the model alone, as it did before the model had a second run.
     original: bool = True
+    #: For answers: whether these are the first answers of that part of the report, with
+    #: none of an earlier day.
+    opening: bool = False
 
     @property
     def key(self) -> str:
@@ -939,6 +942,8 @@ def events(snapshots: list[Snapshot], subjects: list[str], *, part: str = "") ->
     """
     found: list[Event] = []
     before: Snapshot | None = None
+    # Whether an earlier day has answers.
+    begun = False
     # The first run that the guide had of each model, by the text that names the run.
     original: dict[str, str] = {}
 
@@ -976,7 +981,8 @@ def events(snapshots: list[Snapshot], subjects: list[str], *, part: str = "") ->
         # Within a day: the answers, then the warnings, then the subjects finished.
         today: list[Event] = []
         if answered:
-            today.append(Event(day, when, "answers", answered=tuple(answered)))
+            today.append(Event(day, when, "answers", answered=tuple(answered), opening=not begun))
+            begun = True
         finished: list[Event] = []
         for row, result in sorted(snapshot.models.items()):
             earlier = before.models.get(row) if before is not None else None

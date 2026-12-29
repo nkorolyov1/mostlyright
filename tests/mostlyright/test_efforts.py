@@ -561,12 +561,15 @@ def test_the_news_name_the_run_and_keep_the_keys_of_the_first(tmp_path: Path) ->
         "180 new answers from 1 model; 2 of them were wrong. "
         "First answers from google/a at High effort."
     )
-    # A later day on which only a model new to the guide answers reads as it did before.
+    # A later day on which only a model new to the guide answers: its answers are its first
+    # ones, not the first answers to these questions.
     later = [*parts, _part("groq/b", "2026-12-23T10:00:00+00:00", {}, wrong=1, right=9)]
     newest = events(history(later, CONDITION), ["algebra"])[0]
     assert (newest.day, newest.kind) == ("2026-12-23", "answers")
+    assert [event.opening for event in found if event.kind == "answers"] == [False, True]
+    assert not newest.opening
     assert event_words(newest, _collected(tmp_path, later))[1] == (
-        "The first answers: 10 from 1 model; 1 of them was wrong."
+        "10 new answers from 1 model; 1 of them was wrong. First answers from groq/b."
     )
     # A question answered wrongly in both runs is one question, from its first day on.
     runs, _ = join_runs(parts, CONDITION)

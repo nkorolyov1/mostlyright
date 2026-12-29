@@ -9,6 +9,17 @@
 [[change]]
 date = 2026-12-29
 part = "pages"
+text = """The list of what is new, and the feed, said “The first answers to …” of a set of \
+questions whenever every answer of a day came from a model that had not answered the set \
+before, also when other models had answered it on earlier days. One line read so: the one \
+of 27 December 2026 about the harder questions. Such a line now gives the number of new \
+answers and names the model whose first answers they are. “The first answers” is said only \
+of the first day on which a set of questions has answers. No table, count or rule of the \
+guide changed."""
+
+[[change]]
+date = 2026-12-29
+part = "pages"
 text = """The main page now leads to the page All the questions: a sentence under its \
 list of subjects names it. The files of the editions, to which the page Data leads, now \
 open in the browser as plain text; before, a browser could only download them."""

@@ -537,6 +537,26 @@ def test_the_news_tell_the_two_sets_apart() -> None:
         "Model A finished the harder questions of Algebra: 8 of 10 right",
         "Model A has answered all 10 harder questions of Algebra: 8 right.",
     )
+    # A model that answers the set alone on a later day gives its own first answers, not the
+    # first answers to the set.
+    joined = [
+        *few,
+        _part("groq/b", "2027-01-12", ["correct"] * 9 + ["incorrect"], "algebra", 10),
+    ]
+    later = events(history(joined, HARDER), ["algebra", "integral_calc"], part="harder")
+    answers = [event for event in later if event.kind == "answers"]
+    assert [(event.day, event.opening) for event in answers] == [
+        ("2027-01-12", False),
+        ("2027-01-10", True),
+    ]
+    assert event_words(answers[0], _names()) == (
+        "12 January 2027: 10 new answers to harder questions, 1 wrong",
+        "10 new answers to harder questions from 1 model; 1 of them was wrong. "
+        "First answers to harder questions from groq/b.",
+    )
+    assert event_words(answers[1], _names())[1] == (
+        "The first answers to harder questions: 10 from 1 model; 2 of them were wrong."
+    )
     many = [
         _part("google/a", "2027-01-10", ["correct"] * 60 + ["incorrect"] * 60, "algebra", 120),
         _part("google/a", "2027-01-10", ["correct"] * 120, "integral_calc", 120),

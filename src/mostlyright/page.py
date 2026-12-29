@@ -4560,8 +4560,10 @@ def _answers_words(event: Event, report: Report) -> tuple[str, str]:
     asked = OTHERS[event.part].to if event.part else ""
     sentence = f"{_plural(answers, 'new answer')}{asked} from {source}; {verdict}."
     first = [shown_name(report, item.model, item.effort) for item in event.answered if item.first]
-    # Every answer of the day is from a model that the guide had not asked before.
-    if first and all(item.first and item.original for item in event.answered):
+    # No earlier day has an answer to these questions, and every answer of the day is from
+    # a model that the guide had not asked before.
+    opening = event.opening and all(item.first and item.original for item in event.answered)
+    if first and opening:
         sentence = f"The first answers{asked}: {answers:,} from {source}; {verdict}."
     elif first:
         sentence += f" First answers{asked} from {names_list(first)}."
