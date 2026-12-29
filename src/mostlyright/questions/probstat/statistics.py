@@ -672,6 +672,8 @@ def _value_of_a_score(rng: Rng) -> Draft:
     mean, spread = _scale(rng)
     z = _short(rng)
     answer = mean + z * spread
+    if answer <= 0:
+        raise Retry  # a rod has a length
 
     def verify() -> str:
         equal(answer, _through((0, mean), (1, mean + spread), z))
@@ -689,6 +691,8 @@ def _deviation_from_a_score(rng: Rng) -> Draft:
     mean, spread = _scale(rng)
     z = _short(rng)
     value = mean + z * spread
+    if value <= 1:
+        raise Retry  # a rod has a length, and the words give it in the plural
     centre = rng.chance(1, 2)
     answer = value - z * spread if centre else (value - mean) / z
 
@@ -790,8 +794,8 @@ def _score_in_a_sample(rng: Rng) -> Draft:
 def _two_known_scores(rng: Rng) -> tuple[int, int, list[tuple[Fraction, Fraction]]]:
     mean, spread = _scale(rng)
     scores = sorted((_short(rng), _short(rng)))
-    if scores[1] - scores[0] < 1:
-        raise Retry
+    if scores[1] - scores[0] < 1 or mean + scores[0] * spread <= 1:
+        raise Retry  # two scores far enough apart; a rod has a length, given in the plural
     return mean, spread, [(mean + z * spread, z) for z in scores]
 
 
@@ -1730,8 +1734,8 @@ def _score_of_a_mean(rng: Rng) -> Draft:
     mean, spread, size = rng.randint(20, 200), rng.randint(2, 30), rng.choice(_SQUARES)
     seen = mean + Fraction(rng.nonzero(-30, 30), rng.choice((1, 2, 5)))
     answer = (seen - mean) * math.isqrt(size) / spread
-    if abs(answer) > 4:
-        raise Retry
+    if abs(answer) > 4 or seen <= 0:
+        raise Retry  # a mean that is written in the words of the question is above 0
 
     def verify() -> str:
         variance = spread_of_mean(spread, size)
@@ -1849,8 +1853,8 @@ def _score_of_a_total(rng: Rng) -> Draft:
     mean, spread, size = rng.randint(10, 90), rng.randint(2, 15), rng.choice(_SQUARES[:10])
     seen = size * mean + rng.nonzero(-200, 200)
     answer = Fraction(seen - size * mean, spread * math.isqrt(size))
-    if not Fraction(1, 5) < abs(answer) < 4:
-        raise Retry
+    if not Fraction(1, 5) < abs(answer) < 4 or seen <= 1:
+        raise Retry  # parcels have a weight, and the words give it in the plural
 
     def verify() -> str:
         off = Fraction(seen, size) - mean
@@ -1875,6 +1879,8 @@ def _limit_for_a_mean(rng: Rng) -> Draft:
     above = rng.chance(1, 2)
     step = z * Fraction(spread, math.isqrt(size))
     answer = mean + step if above else mean - step
+    if answer <= 0:
+        raise Retry  # like the mean itself, the number that is asked for is above 0
 
     def verify() -> str:
         equal((answer - mean) ** 2, z**2 * spread_of_mean(spread, size))

@@ -276,7 +276,7 @@ def test_a_question_depends_only_on_the_edition_and_its_salt() -> None:
             4,
             edition=edition,
             salt=salt,
-            generator="statistics-0.1",
+            generator="statistics-0.2",
         )
 
     assert make() == make()
@@ -288,7 +288,7 @@ def test_a_question_depends_only_on_the_edition_and_its_salt() -> None:
 def test_an_edition_of_the_set_is_built_written_read_and_verified(
     trial: Edition, tmp_path: Path
 ) -> None:
-    assert trial.generator_version == STATISTICS_GENERATOR_VERSION == "statistics-0.1"
+    assert trial.generator_version == STATISTICS_GENERATOR_VERSION == "statistics-0.2"
     assert len(trial.questions) == len({question.prompt for question in trial.questions}) == 360
     assert {key: len(found) for key, found in trial.by_subject().items()} == dict.fromkeys(
         SUBJECTS, 180
@@ -300,7 +300,7 @@ def test_an_edition_of_the_set_is_built_written_read_and_verified(
     assert load_edition(str(path)) == trial
     # The same name and salt give the same questions, and another salt gives others.
     small = [
-        build_edition("small", per_template=1, salt=salt, generator="statistics-0.1")
+        build_edition("small", per_template=1, salt=salt, generator="statistics-0.2")
         for salt in ("t", "t", "u")
     ]
     assert small[0] == small[1]
@@ -900,6 +900,21 @@ def test_kinds_refuse_degenerate_numbers() -> None:
         (probability._which_fails_first, (4, "lamp", 4, "fan")),
         # The middle values of the list are equal, so the median is a value of the list.
         (statistics._median_of_a_list, (4, 3, 9, 9, 20)),
+        # Three deviations of 16 below a mean of 40: a rod with a length of -8 centimetres,
+        # as the answer, as the value that is given, and as one of two values that are given.
+        (statistics._value_of_a_score, (40, 16, -12, 4)),
+        (statistics._deviation_from_a_score, (40, 16, -12, 4)),
+        (statistics._mean_and_deviation, (40, 16, -12, 4, 4, 4)),
+        (statistics._third_score, (40, 16, -12, 4, 4, 4)),
+        # Three deviations of 16 below 48, or of 13 below 40: "0 centimetres", "1 centimetres".
+        (statistics._deviation_from_a_score, (48, 16, -12, 4)),
+        (statistics._mean_and_deviation, (40, 13, -12, 4, 4, 4)),
+        # A mean of 9 observations that is 27 below 20: the words would give it as -7.
+        (statistics._score_of_a_mean, (20, 27, 9, -27, 1)),
+        # Nine parcels with a mean of 10 kilograms that weigh 94 less than expected: -4.
+        (statistics._score_of_a_total, (10, 11, 9, -94)),
+        # 2.58 deviations of 39/3 below a mean of 25: the number asked for would be -8.54.
+        (statistics._limit_for_a_mean, (25, 39, 9, F(258, 100), 0)),
     ]
     for kind, numbers in cases:
         with pytest.raises(Retry):

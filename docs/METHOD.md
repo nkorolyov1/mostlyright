@@ -154,6 +154,19 @@ alone, with a separate program for each subject that shares no code with the
 question types, and they hold at least two worked examples of each type, with
 their numbers and their answer written down.
 
+Before the first edition was drawn, the checks of the tests were applied to
+far more drafts than the tests themselves use: 1,500 of each of the 283 kinds
+of exercise, and 400 whole trial editions made from made-up values under
+trial names. Six kinds showed a fault, each in at most five of its 1,500
+drafts or in one trial edition: a rod with a length of zero or less, parcels
+with a total weight below zero, a negative number in the words of a question,
+the words "1 centimetres", or a question whose answer was a number below zero
+where the tests want a positive one. Reading their code showed the same fault
+in a seventh kind. The seven kinds now draw again in such a case, which gave
+the generator its version `statistics-0.2`, and the same two runs on new
+drafts then found nothing. For every draft that passed the checks, the
+separate program of its subject found the same answer.
+
 The types were chosen from the topics of first courses in probability and
 statistics and from kinds of exercise that are known to be hard, not from
 mistakes of models; no model was asked a question of the set through the guide
@@ -694,7 +707,7 @@ again like every other question.
 | Generator | 0.1 for the first set, harder-0.2 for the harder set | a template or the random stream changes |
 | Generator of the physics and chemistry set | units-0.1 | a template or the random stream changes, or a rule or a number of section 13: the table of units, the limit of 1%, the three figures |
 | Generator of the geometry set | geometry-0.1 | a template or the random stream changes |
-| Generator of the probability and statistics set | statistics-0.1 | a template or the random stream changes |
+| Generator of the probability and statistics set | statistics-0.2 | a template or the random stream changes |
 | Edition | name + digest | the questions change |
 | Wrong-suggestion test | 1 | its sentence, its rule for the wrong answer, its choice of questions, or a number of its warning rule changes |
 | Picture test | 1 | its pictures, its wording, its choice of numbers, or a number of its warning rule changes |
@@ -1493,7 +1506,7 @@ are never added to those of the other questions.
 
 ## 16. The probability and statistics questions
 
-Generator version statistics-0.1. A set of questions of its own (section 2),
+Generator version statistics-0.2. A set of questions of its own (section 2),
 asked only when the file of models names an edition of it
 (`statistics_edition`). A model is asked these questions after the questions of
 the guide and, where they are switched on, the harder questions, the three

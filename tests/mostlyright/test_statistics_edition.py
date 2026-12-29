@@ -311,8 +311,9 @@ def test_an_answer_of_the_set_is_one_number_or_a_pair() -> None:
     for question in edition.questions:
         assert len(question.names) == (2 if question.kind == "tuple" else 0), question.id
         # A rational number, a root, a power of e or a logarithm; no percentage, no decimal.
+        # The number e itself is written as E, as in the editions of the first set.
         words = set(re.findall(r"[A-Za-z]+", question.answer))
-        assert words <= {"sqrt", "exp", "log"}, (question.id, question.answer)
+        assert words <= {"sqrt", "exp", "log", "E"}, (question.id, question.answer)
         assert not re.search(r"[%.]", question.answer), (question.id, question.answer)
         # A share is asked for as a number between 0 and 1, and nothing in percent.
         asked = question.prompt.rsplit(". ", 1)[-1]

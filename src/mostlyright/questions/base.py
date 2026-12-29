@@ -37,7 +37,7 @@ GENERATOR_VERSION = "0.1"
 HARDER_GENERATOR_VERSION = "harder-0.2"
 UNITS_GENERATOR_VERSION = "units-0.1"
 GEOMETRY_GENERATOR_VERSION = "geometry-0.1"
-STATISTICS_GENERATOR_VERSION = "statistics-0.1"
+STATISTICS_GENERATOR_VERSION = "statistics-0.2"
 
 #: The first word of the key from which the numbers of every question are drawn.
 #: It was the working name of this project, and it stays as it is: with another
