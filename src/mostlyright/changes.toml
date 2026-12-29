@@ -9,6 +9,13 @@
 [[change]]
 date = 2026-12-29
 part = "pages"
+text = """The main page now leads to the page All the questions: a sentence under its \
+list of subjects names it. The files of the editions, to which the page Data leads, now \
+open in the browser as plain text; before, a browser could only download them."""
+
+[[change]]
+date = 2026-12-29
+part = "pages"
 text = """The guide has a new set of questions, of probability and statistics: 360 questions \
 of 24 types, twelve in each subject. A question gives its numbers in words, as a list or as \
 points, and its answer is one exact number or a pair of exact numbers. Where an answer \

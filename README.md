@@ -801,7 +801,10 @@ shows all the answers at once. A question that no model has answered says so.
 These pages are written for every edition that the command has at hand, that
 is, whose file has the digest that the logs name. The file of each such
 edition is written into the folder `editions` beside the main page, a packaged
-edition byte for byte, and the page Data leads to it.
+edition byte for byte, and the page Data leads to it. The main page leads to
+the page All the questions with one sentence under its list of subjects, the
+sentence that the page How to use it has; where that page is not written, the
+main page has no such sentence.
 `tests/mostlyright/test_all_questions.py` checks these pages and files.
 
 `--report-link` gives the address of a form where readers report a mistake, and

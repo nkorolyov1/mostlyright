@@ -40,6 +40,7 @@ from mostlyright.page import (
     list_address,
     practice_address,
     practice_anchor,
+    render_page,
     upper_first,
 )
 from mostlyright.question_file import read_question_file
@@ -464,6 +465,12 @@ def test_the_overview_names_only_what_the_site_has(state: _State) -> None:
         '<li><a href="../questions/all/">All the questions</a> lists questions by set, subject '
         "and type, each with its right answer.</li>"
     ) in pages["use/index.html"]
+    # The main page says the same under its list of subjects.
+    main_page = render_page(report, daily=replace(daily, all_questions=some), site=SITE)
+    assert (
+        '</ul><p class="pick-all"><a href="questions/all/">All the questions</a> lists questions '
+        "by set, subject and type, each with its right answer.</p></nav>"
+    ) in main_page
 
 
 def test_one_question_in_one_subject_is_counted_as_one(state: _State) -> None:
@@ -795,6 +802,10 @@ def test_an_edition_from_a_question_file_has_no_types(
     )
     assert "of the guide, by set and subject: <a" in text("questions")
     assert "lists every question by set and subject, with its right answer." in text("use")
+    assert (
+        '<p class="pick-all"><a href="questions/all/">All the questions</a> lists every question '
+        "by set and subject, with its right answer.</p></nav>"
+    ) in (out / "index.html").read_text(encoding="utf-8")
     assert (out / "editions" / f"{mine.name}.jsonl").read_bytes() == path.read_bytes()
     # The harder questions can have subjects that the file has not: they have no page of
     # results, and the trail of their practice pages leads past it.
@@ -1008,12 +1019,43 @@ def test_the_other_pages_lead_to_all_the_questions(site: Path) -> None:
         '<li><a href="../questions/all/">All the questions</a> lists every question by set, '
         "subject and type, with its right answer.</li>"
     ) in teacher
+    main_page = (site / "index.html").read_text(encoding="utf-8")
+    assert (
+        '</ul><p class="pick-all"><a href="questions/all/">All the questions</a> lists every '
+        "question by set, subject and type, with its right answer.</p></nav>"
+    ) in main_page
+    assert main_page.count('class="pick-all"') == 1
+
+
+def test_the_main_page_leads_there_only_among_its_pages(state: _State) -> None:
+    # One page alone has no pages around it, and so nothing to lead to.
+    alone = render_page(state.report, daily=state.daily)
+    assert 'class="pick-all"' not in alone and "questions/all/" not in alone
+    # Among its pages it has the sentence exactly when the page with all the questions is written.
+    daily = state.daily
+    assert daily is not None
+    harder_only = {part: found for part, found in daily.all_questions.items() if part == "harder"}
+    for shown in (
+        daily,
+        None,
+        replace(daily, all_questions={}),
+        replace(daily, all_questions=harder_only),
+    ):
+        main_page = render_page(state.report, daily=shown, site=SITE)
+        written = LISTS in _State(state.report, shown).pages()
+        assert (
+            main_page.count('class="pick-all"')
+            == main_page.count('href="questions/all/"')
+            == written
+        )
 
 
 def test_without_an_edition_at_hand_nothing_names_these_pages(state: _State) -> None:
     daily = state.daily
     assert daily is not None
     for shown in (None, replace(daily, all_questions={})):
+        main_page = render_page(state.report, daily=shown, site=SITE)
+        assert 'class="pick-all"' not in main_page and "questions/all/" not in main_page
         for path, page in _State(state.report, shown).pages().items():
             assert not path.startswith("questions/all/"), path
             assert "practice/harder" not in path and "practice/second" not in path, path

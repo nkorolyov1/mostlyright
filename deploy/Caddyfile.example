@@ -16,6 +16,11 @@ guide.example.org {
         # two typefaces, from the folder fonts of the site itself.
         Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     }
+    # The files of the editions are plain text, one question on a line.  The web
+    # server does not know their ending, and with nosniff a browser may not guess:
+    # named as text, they open in the browser instead of being downloaded.
+    @editions path /editions/*.jsonl
+    header @editions Content-Type "text/plain; charset=utf-8"
     root * /srv/mostlyright/site
     file_server {
         hide .mostlyright-site

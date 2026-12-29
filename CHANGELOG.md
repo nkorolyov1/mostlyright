@@ -53,7 +53,8 @@ The first release.
   their subjects and types, and one for each subject of a set with every
   question, answered or not, and its right answer behind a click. Practice
   pages for the harder questions and for the second edition. The file of
-  every edition at hand comes with the pages, in the folder `editions`.
+  every edition at hand comes with the pages, in the folder `editions`. The
+  main page leads to the list of the sets.
 - An importer for a teacher's own file of questions.
 - A form at GitHub where teachers and students send in a question with its right
   answer, and the page Readers' questions that leads to it (`--question-link`).

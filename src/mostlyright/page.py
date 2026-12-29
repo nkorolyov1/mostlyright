@@ -683,6 +683,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .pick-topics{display:block;flex-grow:1;font:1rem/1.5 var(--sans);color:var(--ink-2)}
 .pick .tiles .pick-state{display:block;font:600 .9375rem/1.4 var(--sans);color:var(--ink);
   white-space:normal;padding-top:.75rem;border-top:1px solid var(--hairline)}
+.guide .pick-all{max-width:none;margin:1.75rem 0 0}
 .more{margin:4.5rem 0 0}
 .guide .more h2{margin:0 0 1.5rem}
 .more-list{list-style:none;margin:0;padding:0;display:grid;
@@ -1328,6 +1329,7 @@ def subject_tiles(
     link: Callable[[str], str],
     *,
     further_link: Callable[[str], str] | None = None,
+    lists: str = "",
 ) -> str:
     """Return the subjects as tiles under a heading: each leads to its results.
 
@@ -1340,6 +1342,8 @@ def subject_tiles(
         link: the address of the results of a subject, from its key.
         further_link: the same for a subject that the guide does not have, when it is
             another address.
+        lists: the sentence that leads to the page with all the questions, as
+            `browse_line` gives it; it comes under the tiles.  Empty without that page.
     """
     items = []
     shown = [(report, subject, link) for subject in report.subjects]
@@ -1360,12 +1364,13 @@ def subject_tiles(
         if len(counts) == 1
         else f"A subject has {counts[0]:,} to {counts[-1]:,} questions."
     )
+    more = f'<p class="pick-all">{lists}</p>' if lists else ""
     return (
         '<nav class="pick" id="subjects" aria-labelledby="pick-title">'
         '<h2 id="pick-title">Pick your subject</h2>'
         '<p class="pick-lead">Before you rely on a model for your course, see how often it '
         f"was right in your subject. {each}</p>"
-        f'<ul class="pick-list tiles">{"".join(items)}</ul></nav>'
+        f'<ul class="pick-list tiles">{"".join(items)}</ul>{more}</nav>'
     )
 
 
@@ -4195,6 +4200,60 @@ def list_address(edition: str, key: str) -> str | None:
     return f"{LISTS_ADDRESS}{edition}/{key}/"
 
 
+def listed_subjects(report: Report, questions: Iterable[PracticeQuestion]) -> list[tuple[str, str]]:
+    """Return the key and the name of each subject of a set that has a page with its questions.
+
+    `report` is the report of the set, and `questions` are the questions of its edition.
+    """
+    asked = {question.subject for question in questions}
+    return [
+        (subject["key"], subject["name"])
+        for subject in report.subjects
+        if subject["key"] in asked and list_address(report.condition.edition, subject["key"])
+    ]
+
+
+def listed_sets(
+    report: Report, daily: Daily | None
+) -> tuple[list[tuple[str, Report, tuple[PracticeQuestion, ...]]], bool]:
+    """Return the sets of questions that the pages with all the questions show.
+
+    Each set comes with the name of its part of the report (empty for the guide's own),
+    its report and the questions of its edition; a set whose edition is not at hand is
+    left out.  The second value says whether these are all the sets of the report.
+    """
+    parts = [("", report), *editions(report)]
+    sets: dict[str, tuple[str, Report, tuple[PracticeQuestion, ...]]] = {}
+    for part, other in parts:
+        questions = tuple(daily.all_questions.get(part, ())) if daily is not None else ()
+        # Two editions of one name would share their addresses: the first one has them.
+        if listed_subjects(other, questions):
+            sets.setdefault(other.condition.edition, (part, other, questions))
+    return list(sets.values()), len(sets) == len(parts)
+
+
+def list_order(questions: Iterable[PracticeQuestion]) -> str:
+    """Return by what the listed questions are sorted; those of a question file have no types."""
+    typed = any(question.template in TOPICS for question in questions)
+    return "set, subject and type" if typed else "set and subject"
+
+
+def browse_line(report: Report, daily: Daily | None, address: str) -> str:
+    """Return the sentence that leads to the page with all the questions; empty without it.
+
+    `address` is the address of that page, from the page that says the sentence.
+    """
+    found, whole = listed_sets(report, daily)
+    if not found:
+        return ""
+    order = list_order(question for _, _, questions in found for question in questions)
+    return (
+        f'<a href="{escape(address, quote=True)}">All the questions</a> lists '
+        f"{'every question' if whole else 'questions'} by {order}, "
+        f"{'' if whole else 'each '}with its right answer."
+    )
+
+
 def edition_address(edition: str) -> str | None:
     """Return the file of an edition, relative to the main page, or None.
 
@@ -4947,8 +5006,14 @@ def render_page(
     }
     body = (
         f"{banner(report)}{band(hero, menu=links)}{MAIN}{_found(report, link)}"
-        f"{subject_tiles(report, link, further_link=link if site else _further_part_link)}"
-        f"{_card(report, subject_link=_subject_page_link if site is not None else None)}"
+        # Under the tiles of the subjects, the way to every question; one page alone has none.
+        + subject_tiles(
+            report,
+            link,
+            further_link=link if site else _further_part_link,
+            lists=browse_line(report, daily, LISTS_ADDRESS) if site is not None else "",
+        )
+        + f"{_card(report, subject_link=_subject_page_link if site is not None else None)}"
         f"{warnings if report.warnings else ''}{more_tests(report)}"
         f"{_guidance(report, imported=imported, code_link=code_link)}{tables['harder']}"
         f"{tables['units']}{tables['geometry']}{tables['statistics']}"

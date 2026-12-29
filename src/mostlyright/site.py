@@ -63,6 +63,7 @@ from .page import (
     art,
     band,
     banner,
+    browse_line,
     card_legend,
     citation,
     cite_body,
@@ -74,7 +75,10 @@ from .page import (
     further_subjects,
     latest_answers,
     list_address,
+    list_order,
     listed_question,
+    listed_sets,
+    listed_subjects,
     log_name,
     long_date,
     mail_link,
@@ -1447,12 +1451,7 @@ class _Set:
 
     def subjects(self) -> list[tuple[str, str]]:
         """Return the key and the name of each subject that has a page with its questions."""
-        asked = {question.subject for question in self.questions}
-        return [
-            (subject["key"], subject["name"])
-            for subject in self.report.subjects
-            if subject["key"] in asked and list_address(self.edition, subject["key"])
-        ]
+        return listed_subjects(self.report, self.questions)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1466,10 +1465,7 @@ class _Every:
     @property
     def order(self) -> str:
         """Return by what the questions are sorted; those of a question file have no types."""
-        typed = any(
-            question.template in TOPICS for found in self.sets for question in found.questions
-        )
-        return "set, subject and type" if typed else "set and subject"
+        return list_order(question for found in self.sets for question in found.questions)
 
     def link(self, part: str, key: str, root: str) -> str:
         """Return the link to the page with all questions of a subject in a set, or nothing."""
@@ -1486,14 +1482,8 @@ class _Every:
 
 def _every(report: Report, daily: Daily | None) -> _Every:
     """Return the sets of questions of the report of the guide whose edition is at hand."""
-    parts = [("", report), *editions(report)]
-    sets: dict[str, _Set] = {}
-    for part, other in parts:
-        found = _Set(part, other, daily.all_questions.get(part, ()) if daily is not None else ())
-        # Two editions of one name would share their addresses: the first one has them.
-        if found.subjects():
-            sets.setdefault(found.edition, found)
-    return _Every(tuple(sets.values()), whole=len(sets) == len(parts))
+    found, whole = listed_sets(report, daily)
+    return _Every(tuple(_Set(*each) for each in found), whole=whole)
 
 
 def _by_type(questions: Sequence[PracticeQuestion]) -> dict[str, list[PracticeQuestion]]:
@@ -1846,14 +1836,8 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
         if subjects
         else ""
     )
-    every = _every(report, daily)
-    browse = (
-        '<li><a href="../questions/all/">All the questions</a> lists '
-        f"{'every question' if every.whole else 'questions'} by {every.order}, "
-        f"{'' if every.whole else 'each '}with its right answer.</li>"
-        if every.sets
-        else ""
-    )
+    all_line = browse_line(report, daily, f"../{LISTS_ADDRESS}")
+    browse = f"<li>{all_line}</li>" if all_line else ""
     parts = [_syllabus(site), _own_question(report, readers=bool(site.question_link))]
     if site.question_link and code_link:
         parts.append(_own_exercises(report, code_link))

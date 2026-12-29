@@ -279,7 +279,8 @@ icon there; the pages carry the icon written into them, as their policy
 allows only images held in the page. In the folder `fonts` come the two
 typefaces of the pages with their licence texts. In the folder `editions`
 come the files of the editions at hand, `editions/EDITION.jsonl`, which the
-page of data leads to. The policy has to allow
+page of data leads to. `Caddyfile.example` names them as plain text, so that a
+browser shows them instead of downloading them. The policy has to allow
 fonts from the site itself (`font-src 'self'`, as in `Caddyfile.example`);
 without that the pages are shown in the typefaces of the reader's device.
 
