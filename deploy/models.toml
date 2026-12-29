@@ -676,12 +676,16 @@ plans = "Max and Ultra, for up to half of the weekly limit; on Pro paid for with
 source = "https://claude.com/pricing"
 
 # Claude Haiku 5.5, asked through Claude Code in the same way and at the same
-# effort, but only for the picture test.  The entry above asks the same model the questions of the guide,
+# effort.  The entry above asks the same model the questions of the guide,
 # through Anthropic's paid interface.
 [[model]]
 id = "claude-code/claude-haiku-5-5"
 name = "Claude Haiku 5.5 (command line)"
-where = "Model by Anthropic, asked through its command-line program, in a new session for each question, with no tools. It was asked the picture questions only."
+where = "Model by Anthropic, asked through its command-line program, in a new session for each question, with no tools."
+# Until 29 December 2026 this text ended with "It was asked the picture questions only."
+# The model answered the graph test on 25 December 2026; on
+# 29 December 2026 its answers to the other sets of questions, asked on another
+# computer at the same effort, were added to the logs.
 cost = "plan"
 default_effort = "medium"
 plan_share = 0.80

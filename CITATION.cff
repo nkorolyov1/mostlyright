@@ -4,8 +4,9 @@
 # "license" below is the licence of the code. The question editions and the
 # documents are under CC BY 4.0: see LICENSE-DATA and the readme.
 #
-# No release yet: date-released and the DOI (under "identifiers") come with
-# the first one.
+# The first release. A release cannot name its own DOI, which exists only once
+# it is archived: this file names the DOI (under "identifiers") from the next
+# commit on.
 cff-version: 1.2.0
 message: >-
   If you use this software, its question editions or its results, please cite
@@ -23,7 +24,9 @@ abstract: >-
 authors:
   - family-names: Korolov
     given-names: Mykola
+    orcid: "https://orcid.org/0009-0005-6378-9728"
 version: "0.1.0"
+date-released: "2026-12-29"
 license: MIT
 repository-code: "https://github.com/nkorolyov1/mostlyright"
 url: "https://mostlyright.org/"
