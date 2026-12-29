@@ -44,6 +44,7 @@ PARAGRAPH = (
     f"{READERS}.</p>"
 )
 PAGE, USE, QUESTIONS = "readers/index.html", "use/index.html", "questions/index.html"
+LISTS = "questions/all/index.html"
 METHOD = "method/index.html"
 #: The list of changes on the page Method is the guide's own history, the same in every build:
 #: its notes on the new page name it, also where the page itself is not written.
@@ -142,7 +143,7 @@ def _part(page: str, title: str) -> str:
     return part
 
 
-def test_the_option_adds_a_page_and_changes_two(logs: Path, tmp_path: Path) -> None:
+def test_the_option_adds_a_page_and_changes_three(logs: Path, tmp_path: Path) -> None:
     before = _write(logs, tmp_path / "without")
     after = _write(logs, tmp_path / "with", "--question-link", FORM)
     assert set(after) - set(before) == {PAGE} and set(before) <= set(after)
@@ -150,6 +151,7 @@ def test_the_option_adds_a_page_and_changes_two(logs: Path, tmp_path: Path) -> N
     assert {path for path in before if before[path] != after[path]} == {
         USE,
         QUESTIONS,
+        LISTS,
         "sitemap.xml",
     }
     listed = after["sitemap.xml"].decode()
@@ -182,9 +184,12 @@ def test_without_the_option_nothing_names_the_page(states: dict[str, _State]) ->
             assert "readers/" not in told and "Readers’ questions" not in told, (name, path)
         assert "The guide cannot check a question of your own: it measures" in pages[USE], name
         assert "Your own exercises" not in pages[USE], name
-        # The two pages that change differ by what the option adds, and no other page does.
+        # The pages that change differ by what the option adds, and no other page does.  The one
+        # with all the questions is there only with the edition.
         after = state.pages(WITH)
-        assert {path for path in pages if pages[path] != after[path]} == {USE, QUESTIONS}, name
+        changed = {USE, QUESTIONS} | ({LISTS} & set(pages))
+        assert (LISTS in pages) == (state.daily is not None), name
+        assert {path for path in pages if pages[path] != after[path]} == changed, name
 
 
 def test_the_page_asks_for_questions_and_leads_to_the_form(states: dict[str, _State]) -> None:
@@ -236,9 +241,12 @@ def test_the_list_of_questions_leads_to_the_page(states: dict[str, _State]) -> N
         assert page.count(PARAGRAPH) == 1, name
         assert f"{PARAGRAPH}</div></header>" in page, name
         by_subject = re.search(r'<p class="by-subject">By subject: .*?</p>', page)
-        # It follows the links to the subjects, or the lead while there is none.
+        # It follows the links to the subjects; while there is none, the way to all the questions,
+        # or the lead without the edition.
         assert (by_subject is not None) == (name == "questions of the day"), name
-        before = by_subject.group() if by_subject else "can go on a worksheet.</p>"
+        every = 'type: <a href="all/">All the questions</a>.</p>'
+        lead = every if state.daily is not None else "can go on a worksheet.</p>"
+        before = by_subject.group() if by_subject else lead
         assert f"{before}{PARAGRAPH}" in page, name
 
 

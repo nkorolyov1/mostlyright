@@ -51,6 +51,7 @@ from .daily import (
     PictureQuestion,
     PracticeQuestion,
     Reply,
+    answered_questions,
 )
 from .edition import made_from_question_file
 from .graphs import (
@@ -3983,6 +3984,11 @@ FROM_FILE = "as the question file gives it"
 COMPUTED_TWICE = "computed in two independent ways that agree"
 
 
+def _right_answer(answer: tuple[str, str], source: str) -> str:
+    """Return the line that gives the right answer, in LaTeX and in plain form, and its source."""
+    return f'<p class="right">The right answer is {_math(*answer)}, {source}.</p>'
+
+
 def answers_table(
     report: Report,
     replies: Sequence[Reply],
@@ -4016,7 +4022,7 @@ def answers_table(
     )
     return (
         '<details class="reveal"><summary>Show the answers</summary><div class="reveal-body">'
-        f'<p class="right">The right answer is {_math(*answer)}, {source}.</p>'
+        f"{_right_answer(answer, source)}"
         f"{table}{shown}{_report_line(report_link, question)}"
         "</div></details>"
     )
@@ -4056,15 +4062,44 @@ def question_block(
     )
 
 
-def practice_address(key: str) -> str | None:
-    """Return the folder of the practice page of a subject, relative to the main page, or None."""
+#: The other editions that ask the subjects of the guide: the questions of each have practice
+#: pages of their own, in a folder with this name under the one of the guide's own questions.
+PRACTISED_APART = ("harder", "second")
+
+
+def practice_address(key: str, part: str = "") -> str | None:
+    """Return the folder of the practice page of a subject, relative to the main page, or None.
+
+    `part` is the name of the set of questions, as `report.editions` gives it.
+    """
     folder = subject_address(key)
-    return f"{folder}practice/" if folder is not None else None
+    if folder is None:
+        return None
+    return f"{folder}practice/{f'{part}/' if part in PRACTISED_APART else ''}"
 
 
 def practice_anchor(key: str) -> str:
     """Return the id of a question on its practice page: its topic and its number."""
     return "-".join(key.split("/")[-2:])
+
+
+#: Where the page with all the questions of the guide is, from the main page.
+LISTS_ADDRESS = "questions/all/"
+
+
+def list_address(edition: str, key: str) -> str | None:
+    """Return the folder of the page with all questions of a subject in an edition, or None."""
+    if not all(_SEGMENT.fullmatch(part) for part in (edition, key)):
+        return None
+    return f"{LISTS_ADDRESS}{edition}/{key}/"
+
+
+def edition_address(edition: str) -> str | None:
+    """Return the file of an edition, relative to the main page, or None.
+
+    An edition whose name cannot name a file has none.
+    """
+    return f"editions/{edition}.jsonl" if _SEGMENT.fullmatch(edition) else None
 
 
 def practice_item(
@@ -4095,6 +4130,33 @@ def practice_item(
             report_link=report_link,
         )
         + "</article>"
+    )
+
+
+def listed_question(
+    question: PracticeQuestion,
+    *,
+    from_file: bool,
+    levels: bool,
+    links: Sequence[tuple[str, str]] = (),
+) -> str:
+    """Return one question of a page that lists them all, with its right answer behind a click.
+
+    `levels` tells whether its level is named, and `links` are the ways to its other pages,
+    each as an address and the words of the link.
+    """
+    note = _practice_note(question) if question.replies else "No AI model has answered it yet."
+    level = f"Level {question.level}. " if levels and question.level >= 1 else ""
+    source = FROM_FILE if from_file else COMPUTED_TWICE
+    more = "".join(f'<a href="{escape(href, quote=True)}">{words}</a>' for href, words in links)
+    ways = f'<p class="listed-links">{more}</p>' if more else ""
+    right = _right_answer((question.answer_latex, question.answer), source)
+    return (
+        f'<li id="{escape(practice_anchor(question.id), quote=True)}">'
+        f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
+        f'<p class="practice-note">{level}{note}</p>'
+        '<details class="reveal" data-answer><summary>The right answer</summary>'
+        f'<div class="reveal-body">{right}</div></details>{ways}</li>'
     )
 
 
@@ -4249,7 +4311,20 @@ def upper_first(words: str) -> str:
 
 def practice_count(daily: Daily | None, key: str) -> int:
     """Return how many questions of a subject can be practised."""
-    return sum(1 for found in daily.practice if found.subject == key) if daily is not None else 0
+    return len(practised(daily, key))
+
+
+def practised(daily: Daily | None, key: str, part: str = "") -> list[PracticeQuestion]:
+    """Return the questions of the practice page of a subject; there is no page without one.
+
+    `part` is the name of the set of questions, as for `practice_address`.
+    """
+    if daily is None:
+        return []
+    found = daily.practice
+    if part in PRACTISED_APART:
+        found = answered_questions(daily.all_questions.get(part, ()))
+    return [question for question in found if question.subject == key]
 
 
 def _today(
@@ -4507,6 +4582,23 @@ def version_day(report: Report, daily: Daily | None) -> str:
 CHECK_SCRIPT = resources.files(__package__).joinpath("check.js").read_text(encoding="utf-8")
 
 
+#: The script of the button that opens and closes all the answers of a page.
+ANSWERS_SCRIPT = """
+(function () {
+  var button = document.querySelector("button[data-answers]");
+  var answers = document.querySelectorAll("details[data-answer]");
+  if (!button || !answers.length) { return; }
+  var open = false;
+  button.hidden = false;
+  button.addEventListener("click", function () {
+    open = !open;
+    Array.prototype.forEach.call(answers, function (answer) { answer.open = open; });
+    button.textContent = open ? "Hide all the answers" : "Show all the answers";
+  });
+})();
+"""
+
+
 #: The first link of every page leads past the name and the menu to its main part, for
 #: readers who use the keyboard or a screen reader; it shows when it is reached.
 SKIP = '<a class="skip" href="#content">Skip to the content</a>'
@@ -4535,6 +4627,8 @@ def document(
     """
     checks = any(mark in body for mark in ('class="try"', "data-practice", "data-copy="))
     more = f"<script>{CHECK_SCRIPT}</script>" if checks else ""
+    if '<button type="button" data-answers ' in body:
+        more += f"<script>{ANSWERS_SCRIPT}</script>"
     words = escape(" ".join((description or DESCRIPTION).split()), quote=True)
     about = (
         f'<meta name="description" content="{words}">'

@@ -724,7 +724,8 @@ the guide's own questions only.
 The layouts of these pages are written in `src/mostlyright/site.py`, and their
 style, which the main page does not carry, is `src/mostlyright/inner_style.py`. A
 page of text is made of parts, each with its heading in the margin; the long
-ones (a subject, the method, the data) have a bar under the top that lists
+ones (a subject, the method, the data, the pages with all the questions) have
+a bar under the top that lists
 their parts. The page of a subject has its table of right answers beside its
 title and the link to its practice questions under it. A question to solve, on
 the practice pages and on its own page, lies on a sheet. The page of a question
@@ -750,6 +751,19 @@ scripts the practice page lists all its questions and shows no box.
 installed, on answers that the checker also judges. The page on how to use the
 guide says how its results can help with a question of one's own, with the
 instructions that every model was given, to copy.
+
+The harder questions and the questions of the second edition that a model has
+answered have practice pages of their own, under the practice page of their
+subject. And every question of an edition can be read, answered or not: the
+page All the questions lists the sets of questions with their subjects and
+types, and a page for each subject of a set has all its questions by type,
+each with its right answer behind a click and, with scripts, a button that
+shows all the answers at once. A question that no model has answered says so.
+These pages are written for every edition that the command has at hand, that
+is, whose file has the digest that the logs name. The file of each such
+edition is written into the folder `editions` beside the main page, a packaged
+edition byte for byte, and the page Data leads to it.
+`tests/mostlyright/test_all_questions.py` checks these pages and files.
 
 `--report-link` gives the address of a form where readers report a mistake, and
 implies `--pages`. Under the answers of every question a link then opens the

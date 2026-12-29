@@ -29,6 +29,7 @@ from .edition import (
     load_second_edition,
     load_units_edition,
     made_from_question_file,
+    packaged_file,
     repeated,
     write_edition,
 )
@@ -44,6 +45,7 @@ from .stats import binomial_upper_tail, smallest_count_with_tail_below
 if TYPE_CHECKING:
     from .page import Site
     from .readers import Batch
+    from .report import Report
 
 _TRUE_SHARES = (Fraction(5, 100), Fraction(10, 100), Fraction(15, 100), Fraction(20, 100),
                 Fraction(25, 100), Fraction(30, 100))  # fmt: skip
@@ -213,6 +215,42 @@ def _publish_logs(log_dir: Path, out: Path, names: set[str]) -> None:
             _copy_log(source, target / source.name)
 
 
+def _publish_editions(
+    report: Report, given: Mapping[str, Edition | None], out: Path
+) -> tuple[str, ...]:
+    """Write the file of every edition at hand into the folder `editions` of a report.
+
+    `given` holds the editions by the names of their parts of the report; empty for the
+    edition of the guide.  An edition that is not the one of the report has no file.
+    Return the names of the parts whose files were written.
+    """
+    from .page import edition_address
+    from .report import editions
+
+    written: dict[str, str] = {}
+    for part, other in [("", report), *editions(report)]:
+        found = given.get(part)
+        if found is None or found.sha256 != other.condition.edition_sha256:
+            continue
+        address = edition_address(found.name)
+        # Two editions of one name would share their file: the first one has it.
+        if address is None or address in written.values():
+            continue
+        target = out / address
+        partial = target.with_name(f".{target.name}.partial")
+        packaged = packaged_file(found)
+        if packaged is None:
+            write_edition(found, partial)
+        else:
+            # A packaged edition keeps its own file, byte for byte: written again, its
+            # first line would name the SymPy version that is installed now.
+            partial.parent.mkdir(parents=True, exist_ok=True)
+            partial.write_bytes(packaged)
+        os.replace(partial, target)
+        written[part] = address
+    return tuple(written)
+
+
 def _web_address(text: str) -> str:
     """Accept an http or https address, for a link on the page."""
     if not text.startswith(("https://", "http://")):
@@ -350,6 +388,7 @@ def write_report(
     a page for every question shown so far, the past questions, and how to
     use, check and cite the guide; the icon of the guide as two files
     beside the page, `favicon.ico` and `apple-touch-icon.png` (see `icon`);
+    the file of every edition at hand, in the folder `editions`;
     and the two typefaces of the pages with their licence texts, in the
     folder `fonts` (see `fonts`).
     """
@@ -410,6 +449,7 @@ def write_report(
             graph_parts=read_parts(log_dir, GRAPH_TASK_NAME)[0] if report.graphs else None,
             units_edition=units,
             geometry_edition=geometry,
+            second_edition=second,
         )
     except Exception as problem:  # the page is written without these parts
         print(
@@ -443,8 +483,22 @@ def write_report(
         site=site,
     )
     if site is not None:
+        given = {
+            "": questions,
+            "harder": harder,
+            "units": units,
+            "geometry": geometry,
+            "second": second,
+        }
+        edition_files = _publish_editions(report, given, out)
         pages = render_site(
-            report, daily, site=site, author=author, code_link=code_link, logs=publish_logs
+            report,
+            daily,
+            site=site,
+            author=author,
+            code_link=code_link,
+            logs=publish_logs,
+            edition_files=edition_files,
         )
         for path, text in pages.items():
             (out / path).parent.mkdir(parents=True, exist_ok=True)

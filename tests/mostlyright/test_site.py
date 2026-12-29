@@ -397,7 +397,9 @@ def test_each_answered_subject_has_its_practice_questions(site_logs: Path, tmp_p
     wrong = page.count(" data-wrong hidden>")
     assert 0 < wrong < len(integral)
     assert f"Only the {wrong} questions that a model answered wrongly</label>" in page
-    assert f"{len(integral)} questions so far, {wrong} of them answered wrongly" in page
+    assert (
+        f"All {len(integral)} questions of this subject are here, {wrong} of them answered wrongly"
+    ) in page
     # The questions come one at a time with a script; without one, all of them are shown.
     assert '<div class="practice pile" data-practice>' in page and CHECK_SCRIPT in page
     assert '<button type="button" class="practice-next">Next question</button>' in page

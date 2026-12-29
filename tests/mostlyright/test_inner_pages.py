@@ -259,7 +259,9 @@ def _kind(path: str) -> str:
     """Return the kind of a page, which its folder gives."""
     parts = path.split("/")[:-1]
     if parts[0] == "subjects":
-        return "practice" if parts[-1] == "practice" else "subject"
+        return "practice" if "practice" in parts else "subject"
+    if parts[:2] == ["questions", "all"]:
+        return "lists" if len(parts) == 2 else "list"
     if parts[0] == "questions":
         return {1: "questions", 3: "questions-subject", 4: "questions-topic"}.get(
             len(parts), "question"
@@ -267,7 +269,7 @@ def _kind(path: str) -> str:
     return parts[0]
 
 
-LONG = {"subject", "method", "data"}
+LONG = {"subject", "method", "data", "lists", "list"}
 
 
 def test_every_kind_of_page_is_written(built: dict[tuple[str, str], tuple[str, _Node]]) -> None:
@@ -488,7 +490,7 @@ def test_a_cell_that_carries_a_heading_carries_that_of_its_column(
                 assert "data-label" not in row.children[0].attrs
                 assert all("data-label" in cell.attrs for cell in row.children[1:]), (state, path)
             lists[path] += 1
-    assert set(lists) == {"data/index.html", "method/index.html"}
+    assert set(lists) == {"data/index.html", "method/index.html", "questions/all/index.html"}
 
 
 def test_the_tables_of_runs_name_their_columns(

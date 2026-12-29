@@ -281,6 +281,43 @@ INNER_STYLE = """
 
 .guide .sheet-one .practice-link{margin:1.375rem 0 0}
 
+/* The pages with all the questions: a list for each type, and the tables that lead there */
+
+.guide .listed-link{font:600 .9375rem/1.5 var(--sans);margin:0 0 1rem}
+
+.listed-go{display:flex;flex-wrap:wrap;gap:.875rem;margin:1.375rem 0 0}
+
+.listed-go a.button{min-height:3rem;font-size:1rem}
+
+.listed{margin:0;padding:0 0 0 2.25rem}
+
+.guide .listed>li{max-width:none;padding:0 0 1.125rem;margin:0 0 1.125rem;
+  border-bottom:1px solid var(--hairline)}
+
+.listed>li::marker{font:600 .9375rem/1 var(--sans);color:var(--ink-2)}
+
+.guide .listed>li:last-child{border-bottom:0;margin-bottom:0}
+
+.listed .exercise{background:none;border:0;border-radius:0;padding:0;margin:0 0 .375rem;
+  font-size:1.125rem;line-height:1.7}
+
+.guide .listed .practice-note{margin:0 0 .25rem}
+
+.listed .reveal{border:0}
+
+.listed .reveal>summary{font-size:.9375rem;padding:.375rem 0}
+
+.guide .listed .reveal-body{padding:0}
+
+.guide .listed .listed-links{display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;margin:.25rem 0 0;
+  font:.9375rem/1.6 var(--sans)}
+
+.guide .types td.text{max-width:none}
+
+.guide .types td.text ul{display:flex;flex-wrap:wrap;gap:.25rem 1.25rem}
+
+.guide .types tbody th{min-width:9rem}
+
 .desk .side{grid-column:1;margin:0}
 
 .desk .side-part:last-child{margin-bottom:0}
@@ -426,6 +463,9 @@ INNER_STYLE = """
 
 @media (min-width:62.0625rem){
   .files-grid{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.9fr)}
+  /* The fifth tile has the longest text: a row of its own. */
+  .files-grid:has(>:nth-child(5)){grid-template-columns:repeat(4,minmax(0,1fr))}
+  .files-grid>:nth-child(5){grid-column:1 / -1}
 }
 
 .files-grid>div{position:relative;display:flex;flex-direction:column;gap:.375rem;

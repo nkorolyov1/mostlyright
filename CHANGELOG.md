@@ -45,6 +45,11 @@ The first release.
   of a question, one row for each day in the lists of past questions, buttons
   that copy a citation, and tables that become lists on a phone. With
   simulated models every page says so, as the main page does.
+- Pages with all the questions: one that lists the sets of questions with
+  their subjects and types, and one for each subject of a set with every
+  question, answered or not, and its right answer behind a click. Practice
+  pages for the harder questions and for the second edition. The file of
+  every edition at hand comes with the pages, in the folder `editions`.
 - An importer for a teacher's own file of questions.
 - A form at GitHub where teachers and students send in a question with its right
   answer, and the page Readers' questions that leads to it (`--question-link`).

@@ -261,7 +261,10 @@ around the main page, each in a folder of its own:
 |---|---|
 | `subjects/SUBJECT/` | one subject: how each model did in it, its warnings, and its latest questions of the day; the list of subjects at the top of the main page leads here |
 | `subjects/SUBJECT/practice/` | the practice questions of a subject: every question answered so far, one at a time, with a box that checks the reader's answer in the browser; written once a model has answered a question of the subject |
+| `subjects/SUBJECT/practice/harder/` and `subjects/SUBJECT/practice/second/` | the same for the harder questions of the subject and for its questions in the second edition, each written once a model has answered one of them |
 | `questions/` | the past questions of the day, by date |
+| `questions/all/` | all the questions: the sets of questions with their subjects and their types |
+| `questions/all/EDITION/SUBJECT/` | every question of one subject in one edition, answered or not, by type, each with its right answer behind a click; written for every edition whose file the command has at hand |
 | `questions/EDITION/SUBJECT/` and `questions/EDITION/SUBJECT/TYPE/` | the past questions of one subject, and of one of its topics |
 | `questions/EDITION/SUBJECT/TYPE/NUMBER/` | one question: its page keeps the address made of the question's identifier, so a link on a worksheet stays good; beside it, its facts, the questions of the days before and after it, and its citation |
 | `use/` | how students and teachers can use the guide |
@@ -274,7 +277,9 @@ Beside the main page come two image files of the sign of the guide,
 `favicon.ico` and `apple-touch-icon.png`, for the programs that look for an
 icon there; the pages carry the icon written into them, as their policy
 allows only images held in the page. In the folder `fonts` come the two
-typefaces of the pages with their licence texts. The policy has to allow
+typefaces of the pages with their licence texts. In the folder `editions`
+come the files of the editions at hand, `editions/EDITION.jsonl`, which the
+page of data leads to. The policy has to allow
 fonts from the site itself (`font-src 'self'`, as in `Caddyfile.example`);
 without that the pages are shown in the typefaces of the reader's device.
 

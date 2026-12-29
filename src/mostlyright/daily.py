@@ -13,7 +13,7 @@ import hashlib
 import json
 import tomllib
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from importlib import resources
@@ -320,7 +320,7 @@ class DailyQuestion:
 
 @dataclass(frozen=True, slots=True)
 class PracticeQuestion:
-    """A question that the models of the guide have answered, for practice.
+    """A question of an edition with the answers of the models of the guide, for practice.
 
     It holds what each model gave as its final answer, not the replies
     themselves, which stay in the logs: the text of each reply is empty.
@@ -335,10 +335,13 @@ class PracticeQuestion:
     answer: str
     #: The right answer in LaTeX, or an empty text when only the plain form is known.
     answer_latex: str
-    #: The final answer of each model that answered it, in the order of the report.
+    #: The final answer of each model that answered it, in the order of the report; none
+    #: before the first, which only a question of `Daily.all_questions` can lack.
     replies: tuple[Reply, ...]
     #: What a page needs to check an answer in the browser, as JSON, or an empty text.
     check: str = ""
+    #: The level of the question in its edition; 0 for a question without one.
+    level: int = 0
 
     @property
     def wrong(self) -> bool:
@@ -467,6 +470,10 @@ class Daily:
     #: the one shown today.
     graphs: tuple[GraphQuestion, ...] = ()
     graph: GraphQuestion | None = None
+    #: Every question of each edition at hand, answered or not, in the order of the edition.
+    #: The key is the name of the edition's part of the report, such as harder or second;
+    #: empty for the edition of the guide.
+    all_questions: Mapping[str, tuple[PracticeQuestion, ...]] = field(default_factory=dict)
 
 
 def _allowed(report: Report) -> Callable[[str], bool]:
@@ -718,14 +725,14 @@ def check_text(spec: AnswerSpec | None) -> str:
     return json.dumps(found, separators=(",", ":")) if found is not None else ""
 
 
-def practice_questions(
+def edition_questions(
     report: Report, runs: list[Run], edition: Edition | None
 ) -> tuple[PracticeQuestion, ...]:
-    """Return every question that a model of the guide has answered, in the order of the edition.
+    """Return every question of the edition of a report, in its order, with the final answers.
 
     The questions and their answers come from the edition, and the answers of
-    the models from the runs, so no log is read again.  Without the edition of
-    the report there are none.
+    the models from the runs, so no log is read again.  A question that no model
+    has answered has no replies.  Without the edition of the report there are none.
     """
     if edition is None or edition.sha256 != report.condition.edition_sha256:
         return ()
@@ -742,20 +749,25 @@ def practice_questions(
             for run in chosen
             if (answer := run.answers.get(question.id)) is not None
         )
-        if replies:
-            found.append(
-                PracticeQuestion(
-                    id=question.id,
-                    subject=question.subject,
-                    template=question.template,
-                    prompt=question.prompt,
-                    answer=shown_answer(question.kind, question.answer),
-                    answer_latex=question.answer_latex,
-                    replies=replies,
-                    check=check_text(question.spec()),
-                )
+        found.append(
+            PracticeQuestion(
+                id=question.id,
+                subject=question.subject,
+                template=question.template,
+                prompt=question.prompt,
+                answer=shown_answer(question.kind, question.answer),
+                answer_latex=question.answer_latex,
+                replies=replies,
+                check=check_text(question.spec()),
+                level=question.level,
             )
+        )
     return tuple(found)
+
+
+def answered_questions(found: Iterable[PracticeQuestion]) -> tuple[PracticeQuestion, ...]:
+    """Return the questions that a model of the guide has answered, in the same order."""
+    return tuple(question for question in found if question.replies)
 
 
 _Drawn = TypeVar("_Drawn", Exercise, GraphExercise)
@@ -972,6 +984,7 @@ def build_daily(
     graph_parts: list[Part] | None = None,
     units_edition: Edition | None = None,
     geometry_edition: Edition | None = None,
+    second_edition: Edition | None = None,
 ) -> Daily:
     """Return the question of the day and the changes of the results, from the logs of a report.
 
@@ -981,7 +994,8 @@ def build_daily(
     questions, one of them and the changes of their results; with those of the physics and
     chemistry questions and of the geometry questions, the changes of their results and, with
     their edition, the answered ones to practise; and with those of the second edition, the
-    changes of its results.
+    changes of its results.  For every edition given, all its questions come too, for the
+    pages that list them.
     """
     allowed = _allowed(report)
     counted = [part for part in parts if allowed(part.model)]
@@ -990,16 +1004,23 @@ def build_daily(
     changes = events(history(counted, report.condition, rules), subjects)
     used = [part for run in runs for part in run.used]
     harder = None
-    practice = practice_questions(report, runs, edition)
-    # The subjects of these sets are no subjects of the guide, so the two do not mix.
-    apart = {"units": units_edition, "geometry": geometry_edition}
+    every = {"": edition_questions(report, runs, edition)}
+    practice = answered_questions(every[""])
+    given = {
+        "harder": harder_edition,
+        "units": units_edition,
+        "geometry": geometry_edition,
+        "second": second_edition,
+    }
     for name, other in editions(report):
         theirs, _ = join_runs(counted, other.condition)
         used += [part for run in theirs for part in run.used]
+        every[name] = edition_questions(other, theirs, given[name])
         if name == "harder":
             harder = harder_question(other, theirs, today, harder_edition)
-        elif name in apart:
-            practice += practice_questions(other, theirs, apart[name])
+        elif name in ("units", "geometry"):
+            # Their subjects are no subjects of the guide, so the two do not mix.
+            practice += answered_questions(every[name])
         there = [subject["key"] for subject in other.subjects]
         changes += events(history(counted, other.condition, rules), there, part=name)
     # The newest day first; within a day, the changes of the first table come first, then
@@ -1028,4 +1049,5 @@ def build_daily(
         harder=harder,
         graphs=graphs,
         graph=picture_of(today, graphs),
+        all_questions={name: found for name, found in every.items() if found},
     )

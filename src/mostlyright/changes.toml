@@ -7,6 +7,20 @@
 # newest change of the method names the version that the program uses.
 
 [[change]]
+date = 2026-12-29
+part = "pages"
+text = """Every question of the guide can now be read on its pages. A new page, All the \
+questions, lists the sets of questions with their subjects and their types. From there, a \
+page for each subject of a set shows all its questions as the models are asked them, by \
+type, each with its right answer behind a click, and a button shows all the answers at once. \
+A question that no model has answered yet is there too, and says so. The harder questions \
+and the questions of the second edition that a model has answered have practice pages of \
+their own, like those of the guide’s own questions. The page Data has the file of every \
+edition, with one question and its right answer on a line. The page of past questions, the \
+pages of the subjects and the page How to use it lead to the new pages. No table, count or \
+rule of the guide changed."""
+
+[[change]]
 date = 2026-12-28
 part = "pages"
 text = """The guide has a new set of questions, of plane and solid geometry: 360 questions of 12 \

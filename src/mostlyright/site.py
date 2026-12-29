@@ -21,7 +21,7 @@ from __future__ import annotations
 import hashlib
 import re
 import tomllib
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from html import escape, unescape
 from importlib import resources
@@ -34,6 +34,7 @@ from .daily import (
     TOPICS,
     Daily,
     DailyQuestion,
+    PracticeQuestion,
     Reply,
     check_text,
     shown_answer,
@@ -45,9 +46,11 @@ from .mathml import text_with_math
 from .naming import NAME, TITLE
 from .page import (
     GRAPHS_ADDRESS,
+    LISTS_ADDRESS,
     MAIN,
     OTHERS,
     PICTURES_ADDRESS,
+    PRACTISED_APART,
     Citation,
     Site,
     addressed,
@@ -64,10 +67,13 @@ from .page import (
     cite_body,
     column_label,
     document,
+    edition_address,
     few_note,
     framed,
     further_subjects,
     latest_answers,
+    list_address,
+    listed_question,
     log_name,
     long_date,
     mail_link,
@@ -80,8 +86,10 @@ from .page import (
     paired,
     picture_item,
     practice_address,
+    practice_anchor,
     practice_count,
     practice_item,
+    practised,
     question_address,
     question_block,
     reply_name,
@@ -375,6 +383,12 @@ def _archive(report: Report, daily: Daily | None, *, site: Site) -> _Page:
         "at least one AI model answered wrongly. Every question keeps its own page at an "
         "address that does not change, so a link to it can go on a worksheet.</p>"
     )
+    every = _every(report, daily)
+    if every.sets:
+        inner += (
+            f'<p class="so-far">{"Every question" if every.whole else "Questions"} of the guide, '
+            f'by {every.order}: <a href="all/">All the questions</a>.</p>'
+        )
     main = _by_month(_dated(report, daily, list(daily.shown), "../")) if daily is not None else ""
     if not main:
         main = (
@@ -880,10 +894,13 @@ def _counts(
     return words, *subject_detail(report, key, name)
 
 
-def _other_part(report: Report, part: str, key: str, name: str) -> _Part | None:
+def _other_part(
+    report: Report, daily: Daily | None, part: str, key: str, name: str
+) -> _Part | None:
     """Return how the models did in a subject on the questions of another edition, or None.
 
-    `part` is the name of that edition's part of the report: harder or second.
+    `part` is the name of that edition's part of the report: harder or second.  Links lead
+    to the practice page of its questions and to the page that lists them all.
     """
     other: Report | None = getattr(report, part)
     if other is None:
@@ -908,7 +925,7 @@ def _other_part(report: Report, part: str, key: str, name: str) -> _Part | None:
         intro=(
             f"<p>{int(found['questions']):,} other questions, {escape(other_kind(part, other))}."
             f"{cover} They are checked in the same way, and their results are never added to "
-            f"those above.{note}</p>"
+            f"those above.{note}</p>{_other_links(report, daily, part, key)}"
         ),
         body=body,
         wide=table,
@@ -917,9 +934,27 @@ def _other_part(report: Report, part: str, key: str, name: str) -> _Part | None:
     )
 
 
-def _other_parts(report: Report, key: str, name: str) -> tuple[list[_Part], str]:
+def _other_links(report: Report, daily: Daily | None, part: str, key: str) -> str:
+    """Return the links from the page of a subject to its questions in another edition."""
+    root = "../" * str(subject_address(key)).count("/")
+    found = ""
+    count = len(practised(daily, key, part)) if part in PRACTISED_APART else 0
+    if count:
+        kind = "harder question" if part == "harder" else "question"
+        counted = f"the {kind}" if count == 1 else f"the {count:,} {kind}s"
+        found = (
+            f'<p><a href="{root}{escape(str(practice_address(key, part)), quote=True)}">Practice '
+            f"with {counted} answered so far</a>.</p>"
+        )
+    listed = _every(report, daily).link(part, key, root)
+    return found + (f"<p>{listed}.</p>" if listed else "")
+
+
+def _other_parts(
+    report: Report, daily: Daily | None, key: str, name: str
+) -> tuple[list[_Part], str]:
     """Return the tables of the other editions for a subject, and the sentence that leads there."""
-    found = {part: _other_part(report, part, key, name) for part, _ in editions(report)}
+    found = {part: _other_part(report, daily, part, key, name) for part, _ in editions(report)}
     # Only the editions that ask questions of this subject have a table on its page.
     here = replace(report, **{part: None for part, shown in found.items() if shown is None})
     return [part for part in found.values() if part is not None], also_tables(
@@ -987,7 +1022,15 @@ def _further_list(report: Report, guide: Report | None, link: Callable[[str], st
 
 
 def _subject_about(
-    report: Report, daily: Daily | None, key: str, name: str, *, root: str, more: str, apart: bool
+    report: Report,
+    daily: Daily | None,
+    key: str,
+    name: str,
+    *,
+    root: str,
+    more: str,
+    apart: bool,
+    listed: str,
 ) -> str:
     """Return what the page of a subject is about, with the link to its practice questions.
 
@@ -999,6 +1042,7 @@ def _subject_about(
         more: the sentence that leads to the tables of the other editions.
         apart: the subject belongs to a set with subjects of its own, such as physics, and the
             page says what an answer to its questions is.
+        listed: the link to the page with all its questions; empty without such a page.
     """
     questions = next(int(found["questions"]) for found in report.subjects if found["key"] == key)
     # A model with runs at several efforts counts once as a model; each of its runs
@@ -1041,6 +1085,8 @@ def _subject_about(
             f'<p class="go"><a href="practice/">Practice with {counted} answered so '
             "far</a>, one at a time, and check your answers.</p>"
         )
+    if listed:
+        practice += f'<p class="listed-link">{listed}</p>'
     return (
         f"{_trail([(root, 'Results')])}"
         f'<div class="subject-title"><h1>{escape(name)}</h1>{art(key, "art hero-art")}</div>'
@@ -1066,8 +1112,19 @@ def _subject_page(
     ever one.
     """
     root = "../" * str(subject_address(key)).count("/")
-    others, more = _other_parts(report, key, name)
-    text = _subject_about(report, daily, key, name, root=root, more=more, apart=guide is not None)
+    others, more = _other_parts(report, daily, key, name)
+    # The name of the set that asks this subject, which is empty for the guide itself.
+    part = next((found for found, other in editions(guide or report) if other is report), "")
+    text = _subject_about(
+        report,
+        daily,
+        key,
+        name,
+        root=root,
+        more=more,
+        apart=guide is not None,
+        listed=_every(guide or report, daily).link(part, key, root),
+    )
     inner = (
         f'<div class="subject-hero"><div class="hero-text">{text}</div>'
         '<section class="board" aria-labelledby="board-title">'
@@ -1198,35 +1255,90 @@ def _practice_box(items: str, count: int, wrong: int) -> str:
     )
 
 
+def _practice_so_far(found: Sequence[PracticeQuestion], total: int, part: str) -> str:
+    """Return how many questions a practice page has, and how many were answered wrongly.
+
+    `total` is the number of questions of the subject in the edition, and `part` the name of
+    the set.
+    """
+    wrong = sum(1 for question in found if question.wrong)
+    if len(found) < total:
+        counted = "1 question" if len(found) == 1 else f"{len(found):,} questions"
+        if not wrong:
+            so_far = f"{counted} so far; no model has answered any of them wrongly."
+        else:
+            so_far = f"{counted} so far, {wrong:,} of them answered wrongly by at least one model."
+        return f"{so_far} More are added as the models answer."
+    whose = f"{'harder ' if part == 'harder' else ''}question{'s' * (total != 1)} of this subject"
+    if part == "second":
+        whose += " in the second edition"
+    if total == 1:
+        clause = (
+            ", answered wrongly by at least one model."
+            if wrong
+            else "; no model has answered it wrongly."
+        )
+        return f"The one {whose} is here{clause}"
+    clause = (
+        f", {wrong:,} of them answered wrongly by at least one model."
+        if wrong
+        else "; no model has answered any of them wrongly."
+    )
+    return f"All {total:,} {whose} are here{clause}"
+
+
+def _meta(report: Report, daily: Daily | None, root: str) -> str:
+    """Return the line on a page of questions with its edition, latest answers and method."""
+    return (
+        f'<p class="meta">Edition {escape(report.condition.edition)}. '
+        f"{latest_answers(report, daily)} "
+        f'<a href="{root}method/">Method version {escape(report.method_version)}</a>.</p>'
+    )
+
+
 def _practice_page(
-    report: Report, daily: Daily, key: str, name: str, *, report_link: str | None = None
+    report: Report,
+    daily: Daily,
+    key: str,
+    name: str,
+    *,
+    part: str = "",
+    within: bool = True,
+    report_link: str | None = None,
 ) -> _Page:
     """Return the practice page of a subject: every question answered so far, one at a time.
 
     The questions come in an order that mixes the topics and stays the same from
-    day to day.  Without scripts the page shows them all, one after another.
+    day to day.  Without scripts the page shows them all, one after another.  `part` is
+    the name of the set of questions, whose report is `report`; without `within`, the
+    subject has no page that the trail could lead to.
     """
-    root = "../" * str(practice_address(key)).count("/")
+    root = "../" * str(practice_address(key, part)).count("/")
     found = sorted(
-        (question for question in daily.practice if question.subject == key),
+        practised(daily, key, part),
         key=lambda question: hashlib.sha256(question.id.encode()).hexdigest(),
     )
     wrong = sum(1 for question in found if question.wrong)
-    counted = "1 question" if len(found) == 1 else f"{len(found):,} questions"
-    if not wrong:
-        so_far = f"{counted} so far; no model has answered any of them wrongly."
-    else:
-        so_far = f"{counted} so far, {wrong:,} of them answered wrongly by at least one model."
+    total = next(int(item["questions"]) for item in report.subjects if item["key"] == key)
+    title, whose = f"Practice questions in {name}", "The questions of this subject"
+    if part == "harder":
+        title, whose = (
+            f"Harder practice questions in {name}",
+            "The harder questions of this subject",
+        )
+    elif part == "second":
+        title, whose = f"{title}, second edition", f"{whose} in the second edition"
+    links = [(root, "Results")]
+    if within:
+        links.append((root + str(subject_address(key)), name))
     inner = (
-        f"{_trail([(root, 'Results'), (root + str(subject_address(key)), name)])}"
-        f"<h1>Practice questions in {escape(name)}</h1>"
-        '<p class="lead">The questions of this subject that the AI models have answered so '
+        f"{_trail(links)}"
+        f"<h1>{escape(title)}</h1>"
+        f'<p class="lead">{whose} that the AI models have answered so '
         "far, with the right answer to each and the final answer of every model. Solve a "
         "question, check your answer in the box under it, then go on to the next.</p>"
-        f'<p class="so-far">{escape(so_far)} More are added as the models answer.</p>'
-        f'<p class="meta">Edition {escape(report.condition.edition)}. '
-        f"{latest_answers(report, daily)} "
-        f'<a href="{root}method/">Method version {escape(report.method_version)}</a>.</p>'
+        f'<p class="so-far">{escape(_practice_so_far(found, total, part))}</p>'
+        f"{_meta(report, daily, root)}"
     )
     from_file = made_from_question_file(report.condition.generator_version)
     items = "".join(
@@ -1234,7 +1346,6 @@ def _practice_page(
         for question in found
     )
     main = _practice_box(items, len(found), wrong)
-    title = f"Practice questions in {name}"
     return _Page(title, "", root, "practice", inner, main, within=True, desk=True)
 
 
@@ -1294,6 +1405,337 @@ def _graphs_page(report: Report, daily: Daily, *, report_link: str | None = None
     main = _practice_box(items, len(found), wrong)
     title = "Practice with graphs"
     return _Page(title, "", "../", "graphs", inner, main, within=True, desk=True)
+
+
+#: The anchor of the questions of the guide on the page that lists every set of them.
+GUIDE_PART = "guide"
+
+#: The heading of the questions of a type without a name, as in an edition from a question file.
+_NO_TYPE = "Questions"
+
+
+@dataclass(frozen=True, slots=True)
+class _Set:
+    """One set of questions whose edition is at hand: the guide's own or another edition."""
+
+    #: The name of its part of the report, such as harder; empty for the guide's own.
+    part: str
+    report: Report
+    questions: tuple[PracticeQuestion, ...]
+
+    @property
+    def edition(self) -> str:
+        """Return the name of the edition."""
+        return self.report.condition.edition
+
+    def of(self, key: str) -> list[PracticeQuestion]:
+        """Return the questions of a subject, in the order of the edition."""
+        return [question for question in self.questions if question.subject == key]
+
+    def subjects(self) -> list[tuple[str, str]]:
+        """Return the key and the name of each subject that has a page with its questions."""
+        asked = {question.subject for question in self.questions}
+        return [
+            (subject["key"], subject["name"])
+            for subject in self.report.subjects
+            if subject["key"] in asked and list_address(self.edition, subject["key"])
+        ]
+
+
+@dataclass(frozen=True, slots=True)
+class _Every:
+    """The sets of questions that the pages with all the questions show, in their order."""
+
+    sets: tuple[_Set, ...]
+    #: Whether these are all the sets of the report.
+    whole: bool
+
+    @property
+    def order(self) -> str:
+        """Return by what the questions are sorted; those of a question file have no types."""
+        typed = any(
+            question.template in TOPICS for found in self.sets for question in found.questions
+        )
+        return "set, subject and type" if typed else "set and subject"
+
+    def link(self, part: str, key: str, root: str) -> str:
+        """Return the link to the page with all questions of a subject in a set, or nothing."""
+        found = next((item for item in self.sets if item.part == part), None)
+        if found is None or key not in dict(found.subjects()):
+            return ""
+        count = len(found.of(key))
+        kind = "harder question" if part == "harder" else "question"
+        counted = f"The one {kind}" if count == 1 else f"All {count:,} {kind}s"
+        where = " in the second edition" if part == "second" else ""
+        address = escape(root + str(list_address(found.edition, key)), quote=True)
+        return f'<a href="{address}">{counted} of this subject{where}</a>'
+
+
+def _every(report: Report, daily: Daily | None) -> _Every:
+    """Return the sets of questions of the report of the guide whose edition is at hand."""
+    parts = [("", report), *editions(report)]
+    sets: dict[str, _Set] = {}
+    for part, other in parts:
+        found = _Set(part, other, daily.all_questions.get(part, ()) if daily is not None else ())
+        # Two editions of one name would share their addresses: the first one has them.
+        if found.subjects():
+            sets.setdefault(found.edition, found)
+    return _Every(tuple(sets.values()), whole=len(sets) == len(parts))
+
+
+def _by_type(questions: Sequence[PracticeQuestion]) -> dict[str, list[PracticeQuestion]]:
+    """Return questions by their type, in the order in which the types come."""
+    found: dict[str, list[PracticeQuestion]] = {}
+    for question in questions:
+        found.setdefault(question.template, []).append(question)
+    return found
+
+
+def _type_title(template: str, count: int) -> str:
+    """Return the name of a type of question, with the number of its questions."""
+    return f"{upper_first(TOPICS.get(template, _NO_TYPE))} ({count:,})"
+
+
+def _answered_so_far(questions: Sequence[PracticeQuestion]) -> str:
+    """Return how many questions of a list were answered, and how many of them wrongly."""
+    count = len(questions)
+    answered = sum(1 for question in questions if question.replies)
+    wrong = sum(1 for question in questions if question.wrong)
+    if not answered:
+        return f"No AI model has answered {'it' if count == 1 else 'any of them'} yet."
+    by = "answered by at least one AI model"
+    if answered == count:
+        start = f"{'It' if count == 1 else 'Each of them'} has been {by}"
+    else:
+        start = f"{answered:,} of them {'has' if answered == 1 else 'have'} been {by} so far"
+    if not wrong:
+        none = "it was not" if answered == 1 else "none of them was"
+        return f"{start}; {none} answered wrongly."
+    if answered == 1:
+        return f"{start}, wrongly by at least one."
+    return f"{start}, {wrong:,} of them wrongly by at least one."
+
+
+def _practise_all(count: int, total: int) -> str:
+    """Return the words of the link from a list of questions to their practice page.
+
+    That page has the `count` questions of the `total` that a model has answered.
+    """
+    if count < total:
+        some = "question" if count == 1 else f"{count:,} questions"
+        return f"Practise the {some} answered so far{'' if count == 1 else ', one at a time'}"
+    return "Practise it" if total == 1 else "Practise them one at a time"
+
+
+def _list_page(found: _Set, daily: Daily, key: str, name: str) -> _Page:
+    """Return the page with all questions of a subject in one edition, by type."""
+    root = "../" * str(list_address(found.edition, key)).count("/")
+    questions = found.of(key)
+    count = len(questions)
+    title, kind, where = f"All questions in {name}", "question", ""
+    if found.part == "harder":
+        title, kind = f"All harder questions in {name}", "harder question"
+    elif found.part == "second":
+        title, where = f"{title}, second edition", " in the second edition"
+    types = _by_type(questions)
+    if count == 1:
+        lead = (
+            f"The one {kind} of this subject{where}, as the models are asked it. The right answer "
+            "to it is behind a click."
+        )
+    else:
+        by = ", by type" if any(template in TOPICS for template in types) else ""
+        lead = (
+            f"The {count:,} {kind}s of this subject{where}, as the models are asked them{by}. The "
+            "right answer to each is behind a click."
+        )
+    practice = root + str(practice_address(key, found.part))
+    ready = {question.id for question in practised(daily, key, found.part)}
+    go = (
+        f'<a class="button button-main" href="{escape(practice, quote=True)}">'
+        f"{_practise_all(len(ready), count)}</a>"
+        if ready
+        else ""
+    )
+    inner = (
+        f"{_trail(_lists_trail(root, 'All the questions'))}<h1>{escape(title)}</h1>"
+        f'<p class="lead">{lead}</p><p class="so-far">{_answered_so_far(questions)}</p>'
+        f"{_meta(found.report, daily, root)}"
+        f'<div class="listed-go">{go}'
+        '<button type="button" data-answers hidden>Show all the answers</button></div>'
+    )
+    from_file = made_from_question_file(found.report.condition.generator_version)
+    levels = len({question.level for question in questions}) > 1
+
+    def links(question: PracticeQuestion) -> list[tuple[str, str]]:
+        ways = []
+        if question.id in ready:
+            ways.append((f"{practice}#{practice_anchor(question.id)}", "Practise it"))
+        own = question_address(question.id)
+        if question.id in daily.questions and own is not None:
+            ways.append((root + own, "Its own page"))
+        return ways
+
+    parts = [
+        _Part(
+            escape(_type_title(template, len(asked))),
+            escape(template, quote=True),
+            body='<ol class="listed">'
+            + "".join(
+                listed_question(question, from_file=from_file, levels=levels, links=links(question))
+                for question in asked
+            )
+            + "</ol>",
+        )
+        for template, asked in types.items()
+    ]
+    return _Page(
+        title, "questions/", root, "list", inner, _parts(parts), within=True, bar=_bar(parts)
+    )
+
+
+def _lists_trail(root: str, *names: str) -> list[tuple[str, str]]:
+    """Return the trail of the pages with all the questions; with a name, down to the first."""
+    links = [(root, "Results"), (f"{root}questions/", "Questions")]
+    return links + [(f"{root}{LISTS_ADDRESS}", name) for name in names]
+
+
+def _set_table(found: _Set, daily: Daily, root: str) -> str:
+    """Return the subjects of a set with the number of their questions and their types."""
+    rows = ""
+    for key, name in found.subjects():
+        questions = found.of(key)
+        address = escape(root + str(list_address(found.edition, key)), quote=True)
+        items = "".join(
+            f'<li><a href="{address}#{escape(template, quote=True)}">'
+            f"{escape(_type_title(template, len(asked)))}</a></li>"
+            for template, asked in _by_type(questions).items()
+            if template in TOPICS
+        )
+        types = '<td class="quiet" data-label="Types">\u2013</td>'
+        if items:
+            types = f'<td class="text" data-label="Types"><ul>{items}</ul></td>'
+        practice = '<td class="quiet" data-label="Practice">\u2013</td>'
+        if practised(daily, key, found.part):
+            to = escape(root + str(practice_address(key, found.part)), quote=True)
+            practice = (
+                f'<td data-label="Practice"><a href="{to}">Practise'
+                f'<span class="vh"> {escape(name)}</span></a></td>'
+            )
+        rows += (
+            f'<tr><th scope="row"><a href="{address}">{escape(name)}</a></th>'
+            f'<td class="num" data-label="Questions">{len(questions):,}</td>'
+            f"{types}{practice}</tr>"
+        )
+    return (
+        '<div class="scroll stacks"><table class="versions types"><thead><tr>'
+        '<th scope="col">Subject</th><th scope="col" class="num">Questions</th>'
+        '<th scope="col">Types</th><th scope="col">Practice</th></tr></thead>'
+        f"<tbody>{rows}</tbody></table></div>"
+    )
+
+
+def _more_questions(report: Report, daily: Daily, *, site: Site, root: str) -> list[_Part]:
+    """Return the part that leads to the pictures, the graphs and the readers' questions.
+
+    There is no such part without any of the three.
+    """
+    drawn = [
+        (address, count, word)
+        for address, count, word in (
+            (PICTURES_ADDRESS, len(daily.pictures), "picture"),
+            (GRAPHS_ADDRESS, len(daily.graphs), "graph"),
+        )
+        if count
+    ]
+    body = ""
+    if drawn:
+        links = names_list([
+            f'<a href="{root}{address}">{count:,} {word}{"s" * (count != 1)}</a>'
+            for address, count, word in drawn
+        ])
+        body = f"<p>There {'is' if drawn[0][1] == 1 else 'are'} also {links} to practise with.</p>"
+    readers = f'<a href="{root}{READERS_ADDRESS}">Readers’ questions</a>'
+    if report.readers is not None:
+        body += f"<p>The page {readers} lists the questions that readers have sent in.</p>"
+    elif site.question_link:
+        body += f"<p>On the page {readers} you can send in a question of your own.</p>"
+    return [_Part("More questions", "more", body=body)] if body else []
+
+
+def _lists(report: Report, daily: Daily, every: _Every, *, site: Site) -> _Page:
+    """Return the page that leads to all the questions, by set, subject and type."""
+    root = "../" * LISTS_ADDRESS.count("/")
+    parts = []
+    for found in every.sets:
+        subjects = found.subjects()
+        total = sum(len(found.of(key)) for key, _ in subjects)
+        words = (
+            f"<p>Edition {escape(found.edition)}: {total:,} question{'s' * (total != 1)} in "
+            f"{len(subjects):,} subject{'s' * (len(subjects) != 1)}.</p>"
+        )
+        parts.append(
+            _Part(
+                OTHERS[found.part].title if found.part else "The questions of the guide",
+                found.part or GUIDE_PART,
+                body=f"{words}{_set_table(found, daily, root)}",
+            )
+        )
+    parts += _more_questions(report, daily, site=site, root=root)
+    inner = (
+        f"{_trail(_lists_trail(root))}<h1>All the questions</h1>"
+        f'<p class="lead">{"Every question" if every.whole else "Questions"} that the models of '
+        f"this guide are asked, by {every.order}. Open a subject to read its questions, each with "
+        "its right answer.</p>"
+    )
+    return _Page(
+        "All the questions",
+        "questions/",
+        root,
+        "lists",
+        inner,
+        _parts(parts),
+        within=True,
+        bar=_bar(parts),
+    )
+
+
+def _all_pages(report: Report, daily: Daily, *, site: Site) -> dict[str, _Page]:
+    """Return the pages with all the questions, by their path; none without an edition."""
+    every = _every(report, daily)
+    if not every.sets:
+        return {}
+    pages = {f"{LISTS_ADDRESS}index.html": _lists(report, daily, every, site=site)}
+    for found in every.sets:
+        for key, name in found.subjects():
+            address = list_address(found.edition, key)
+            pages[f"{address}index.html"] = _list_page(found, daily, key, name)
+    return pages
+
+
+def _apart_practice(
+    report: Report, daily: Daily, *, report_link: str | None = None
+) -> dict[str, _Page]:
+    """Return the practice pages of the harder questions and of the second edition."""
+    # A question file can have fewer subjects than the harder questions.
+    own = {subject["key"] for subject in report.subjects}
+    own |= {subject["key"] for _, subject in further_subjects(report)}
+    pages = {}
+    for part, other in editions(report):
+        for subject in other.subjects if part in PRACTISED_APART else ():
+            key = subject["key"]
+            address = practice_address(key, part)
+            if address is not None and practised(daily, key, part):
+                pages[f"{address}index.html"] = _practice_page(
+                    other,
+                    daily,
+                    key,
+                    subject["name"],
+                    part=part,
+                    within=key in own,
+                    report_link=report_link,
+                )
+    return pages
 
 
 def _syllabus(site: Site) -> _Part:
@@ -1391,6 +1833,14 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
         if subjects
         else ""
     )
+    every = _every(report, daily)
+    browse = (
+        '<li><a href="../questions/all/">All the questions</a> lists '
+        f"{'every question' if every.whole else 'questions'} by {every.order}, "
+        f"{'' if every.whole else 'each '}with its right answer.</li>"
+        if every.sets
+        else ""
+    )
     parts = [_syllabus(site), _own_question(report, readers=bool(site.question_link))]
     if site.question_link and code_link:
         parts.append(_own_exercises(report, code_link))
@@ -1415,7 +1865,7 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
         "look for.</li>"
         "<li>The table shows, subject by subject, which models were right most often and which "
         "ones were wrong often enough to need checking. You can use it to tell students which "
-        f"models to check with care.</li>{teach}{own}{feed}</ul></section></div>"
+        f"models to check with care.</li>{teach}{browse}{own}{feed}</ul></section></div>"
         f"{_parts(parts)}"
     )
     return _Page("How to use it", "use/", "../", "use", inner, main)
@@ -1733,8 +2183,11 @@ def _method_page(
     return _Page("Method", "method/", "../", "method", inner, _parts(parts), bar=_bar(parts))
 
 
-def _harder_edition(report: Report) -> str:
-    """Return which editions the harder questions and the second edition are, or nothing."""
+def _harder_edition(report: Report, more: Mapping[str, str] | None = None) -> str:
+    """Return which editions the harder questions and the second edition are, or nothing.
+
+    `more` holds what follows on an edition, by the name of its part of the report.
+    """
     found = ""
     for part, other in editions(report):
         condition = other.condition
@@ -1747,9 +2200,34 @@ def _harder_edition(report: Report) -> str:
         found += (
             f"<p>{what} edition {escape(condition.edition)}: {total:,} questions in "
             f"{len(other.subjects)} subjects, with the SHA-256 digest "
-            f'<code class="digest">{escape(condition.edition_sha256)}</code>.</p>'
+            f'<code class="digest">{escape(condition.edition_sha256)}</code>.'
+            f"{(more or {}).get(part, '')}</p>"
         )
     return found
+
+
+def _edition_files(report: Report, daily: Daily | None, files: Collection[str]) -> dict[str, str]:
+    """Return the sentence on the file of each edition that has one, by the name of its part.
+
+    It also leads to the questions of the edition on the page that lists them all, when that
+    page has them.
+    """
+    browsed = {found.part for found in _every(report, daily).sets}
+    sentences = {}
+    for part, other in [("", report), *editions(report)]:
+        address = edition_address(other.condition.edition)
+        if part not in files or address is None:
+            continue
+        browse = (
+            f'; <a href="../{LISTS_ADDRESS}#{part or GUIDE_PART}">browse the questions</a>'
+            if part in browsed
+            else ""
+        )
+        sentences[part] = (
+            f' <a href="../{escape(address, quote=True)}">Its file</a> has one question on a '
+            f"line, with its right answer{browse}."
+        )
+    return sentences
 
 
 def _dataset(report: Report, daily: Daily | None, *, site: Site, author: str | None) -> str:
@@ -1827,13 +2305,27 @@ def _readers_batches(report: Report, log_links: str | None) -> str:
 
 
 def _data(
-    report: Report, daily: Daily | None, *, logs: bool, site: Site, author: str | None
+    report: Report,
+    daily: Daily | None,
+    *,
+    logs: bool,
+    site: Site,
+    author: str | None,
+    edition_files: Collection[str] = (),
 ) -> _Page:
     """Return the page that lists the published files, the runs and the licence."""
+    stored = _edition_files(report, daily, edition_files)
     files = [
         ('<a href="../report.json">report.json</a>', "Every number of the results, for programs."),
         ('<a href="../report.md">report.md</a>', "The same results as text."),
     ]
+    if stored:
+        whole = len(stored) == 1 + len(editions(report))
+        files.append((
+            '<a href="#questions">The questions</a>',
+            f"{'Every question with its right answer' if whole else 'Questions with their answers'}"
+            ", one file for each edition.",
+        ))
     if daily is not None:
         files.append((
             '<a href="../feed.xml">feed.xml</a>',
@@ -1862,7 +2354,8 @@ def _data(
         f"<p>Edition {escape(condition.edition)}: {total:,} questions in "
         f"{len(report.subjects)} subjects. Its SHA-256 digest, "
         f'<code class="digest">{escape(condition.edition_sha256)}</code>, identifies the '
-        f"questions and their answers exactly.</p>{_harder_edition(report)}"
+        f"questions and their answers exactly.{stored.get('', '')}</p>"
+        f"{_harder_edition(report, stored)}"
         f"{_readers_batches(report, '../logs/' if logs else None)}"
     )
     words, runs = runs_parts(report, "../logs/" if logs else None, labelled=True)
@@ -2162,6 +2655,7 @@ def render_site(
     author: str | None = None,
     code_link: str | None = None,
     logs: bool = False,
+    edition_files: Collection[str] = (),
 ) -> dict[str, str]:
     """Return the pages around the main page, by their path from its folder.
 
@@ -2174,6 +2668,9 @@ def render_site(
         site: the public address of the main page, for the citations.
         author, code_link: as for `page.render_page`.
         logs: the logs are published in the folder `logs` beside the main page.
+        edition_files: the editions whose files are written into the folder `editions`
+            beside the main page, by the names of their parts of the report; empty for the
+            edition of the guide.
     """
     pages = {
         "questions/index.html": _archive(report, daily, site=site),
@@ -2181,7 +2678,9 @@ def render_site(
         "method/index.html": _method_page(
             report, report_link=site.report_link, contact=site.contact
         ),
-        "data/index.html": _data(report, daily, logs=logs, site=site, author=author),
+        "data/index.html": _data(
+            report, daily, logs=logs, site=site, author=author, edition_files=edition_files
+        ),
         "cite/index.html": _cite(report, daily, site=site, author=author),
         "about/index.html": _about(
             author,
@@ -2219,6 +2718,9 @@ def render_site(
             pages[f"{practice}index.html"] = _practice_page(
                 other, daily, subject["key"], subject["name"], report_link=site.report_link
             )
+    if daily is not None:
+        pages |= _apart_practice(report, daily, report_link=site.report_link)
+        pages |= _all_pages(report, daily, site=site)
     if daily is not None and daily.pictures:
         pages[f"{PICTURES_ADDRESS}index.html"] = _pictures_page(
             report, daily, report_link=site.report_link

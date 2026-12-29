@@ -184,6 +184,22 @@ def packaged_editions() -> list[str]:
     )
 
 
+def packaged_file(edition: Edition) -> bytes | None:
+    """Return the packaged file of an edition as it stands, or None when it has none.
+
+    An edition has one when a packaged edition has its name and its digest.  The file
+    names the SymPy version that made it, which a file written again would not keep.
+    """
+    if edition.name not in packaged_editions():
+        return None
+    data = (resources.files("mostlyright") / "editions" / f"{edition.name}.jsonl").read_bytes()
+    try:
+        found = parse_edition(data.decode("utf-8"), f"edition {edition.name}")
+    except ValueError:
+        return None
+    return data if found.sha256 == edition.sha256 else None
+
+
 def load_edition(name_or_path: str) -> Edition:
     """Load an edition by the name of a packaged edition or by a file path."""
     path = Path(name_or_path)
