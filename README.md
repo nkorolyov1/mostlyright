@@ -85,6 +85,11 @@ Version 0.1. What has been done and what has not:
   questions of 12 types, drawn on 28 December 2026 from a value of the same
   beacon, after the types and the rules of the check were public. A model is
   asked it once it has answered the questions of physics and chemistry.
+- The first edition of the probability and statistics questions is
+  `statistics-2026-12`: 360 questions of 24 types, drawn on 29 December 2026
+  from a value of the same beacon, after the types and the rules of the check
+  were public. A model is asked it once it has answered the geometry
+  questions.
 - Real models have been asked since 21 December 2026: first the five models
   that cost nothing to call, in daily sessions on a server, and since
   22 December 2026 models of Anthropic through Claude Code, on the maker's
@@ -136,7 +141,7 @@ for any decision. Options of the task:
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-T edition=NAME` | `pilot` | a packaged edition (`pilot`, `demo`, `second-2026-12` with the types of `pilot` drawn again, `harder-2026-12` with harder questions, `units-2026-12` with questions of physics and chemistry, or `geometry-2026-12` with questions of geometry) or the path of an edition file |
+| `-T edition=NAME` | `pilot` | a packaged edition (`pilot`, `demo`, `second-2026-12` with the types of `pilot` drawn again, `harder-2026-12` with harder questions, `units-2026-12` with questions of physics and chemistry, `geometry-2026-12` with questions of geometry, or `statistics-2026-12` with questions of probability and statistics) or the path of an edition file |
 | `-T subjects=a,b` | all of the edition | subject keys to keep |
 | `-T decline_option=false` | `true` | do not tell the model that it may answer `ANSWER: UNKNOWN` |
 
@@ -398,10 +403,11 @@ uv run mostlyright build-edition statistics-2027 --statistics --per-template 15 
 uv run mostlyright simulate --out out --statistics statistics-2027.jsonl
 ```
 
-For real models, name the file in the file of models:
+For real models, name the file in the file of models, or the edition
+`statistics-2026-12`, which ships with the package (360 questions):
 
 ```toml
-statistics_edition = "statistics-2027.jsonl"
+statistics_edition = "statistics-2026-12"
 ```
 
 A model then gets these questions after those of geometry and before a second

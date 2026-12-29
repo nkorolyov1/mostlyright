@@ -204,7 +204,7 @@ An edition is stored as a file with a SHA-256 digest of its questions. Every
 log records the digest, and `mostlyright verify-edition` generates the
 edition again and compares.
 
-Six editions ship with the package:
+Seven editions ship with the package:
 
 | Edition | Questions | Use |
 |---|---|---|
@@ -214,6 +214,7 @@ Six editions ship with the package:
 | `second-2026-12` | 1,200 (50 per template, 200 per subject) | the second edition of the first set: the types of `pilot`, drawn again; its salt comes from a public randomness beacon |
 | `units-2026-12` | 400 of the physics and chemistry set (20 per template, 200 per subject) | the first edition of the physics and chemistry set; its salt comes from a public randomness beacon |
 | `geometry-2026-12` | 360 of the geometry set (30 per template, 180 per subject) | the first edition of the geometry set; its salt comes from a public randomness beacon |
+| `statistics-2026-12` | 360 of the probability and statistics set (15 per template, 180 per subject) | the first edition of the probability and statistics set; its salt comes from a public randomness beacon |
 
 The questions of a published edition can end up in the training data of later
 models. New editions therefore draw their numbers anew; where a type has few
@@ -273,6 +274,19 @@ newest at that moment, and the edition was made from it within a minute; no
 other value, name or number of questions was tried. The digest of the edition
 is
 `bd487017e418f8ae4bb892a92ccb2e49b8316b70e3e6f9707de105303f940193`.
+
+The salt of `statistics-2026-12` is the output value of pulse 2084775 of the
+same chain, which carries the time 29 December 2026, 12:53 UTC:
+<https://beacon.nist.gov/beacon/2.0/chain/2/pulse/2084775>.
+The question types of the probability and statistics set (generator
+`statistics-0.2`) and the rules of their check were in the public repository
+of the program before that minute (commit `f662b3d`, pushed at 12:40 UTC), so
+nobody could know or choose the 360 questions earlier, and anyone can make
+them again from the value. The value was fetched once, at 12:54 UTC, as the
+pulse that the beacon gave as its newest at that moment, and the edition was
+made from it within a minute; no other value, name or number of questions was
+tried. The digest of the edition is
+`62b3bb9c128da2a4cd0c4321b541bf53f21f8a35c33d40558e12bc5ef73f7bb0`.
 
 ### Editions made from a question file
 

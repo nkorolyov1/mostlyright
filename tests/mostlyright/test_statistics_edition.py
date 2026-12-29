@@ -708,9 +708,11 @@ def test_every_page_of_the_site_leads_to_the_set(
     plain = tmp_path / "plain"
     assert main([*arguments[:4], "--out", str(plain), "--today", day, "--address", address]) == 0
     assert not (plain / "subjects" / "probability").exists()
+    # The page Method tells of the program, whatever it is asked to show.
     for path in plain.rglob("*.html"):
-        shown = _shown(path.read_text(encoding="utf-8"))
-        assert "robability and statistics" not in shown, path
+        if path.parent.name != "method":
+            shown = _shown(path.read_text(encoding="utf-8"))
+            assert "robability and statistics" not in shown, path
 
 
 # The news.

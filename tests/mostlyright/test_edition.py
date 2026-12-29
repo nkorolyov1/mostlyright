@@ -16,6 +16,7 @@ from mostlyright.edition import (
     load_geometry_edition,
     load_harder_edition,
     load_second_edition,
+    load_statistics_edition,
     load_units_edition,
     packaged_editions,
     read_edition,
@@ -26,6 +27,8 @@ from mostlyright.questions import (
     GEOMETRY_GENERATOR_VERSION,
     GEOMETRY_TEMPLATES,
     HARDER_GENERATOR_VERSION,
+    STATISTICS_GENERATOR_VERSION,
+    STATISTICS_TEMPLATES,
     UNIT_TEMPLATES,
     UNITS_GENERATOR_VERSION,
     subjects_of,
@@ -59,8 +62,15 @@ GEOMETRY, GEOMETRY_DIGEST = (
 )
 
 
+#: The first edition of the probability and statistics set, and the digest of its questions.
+STATISTICS, STATISTICS_DIGEST = (
+    "statistics-2026-12",
+    "62b3bb9c128da2a4cd0c4321b541bf53f21f8a35c33d40558e12bc5ef73f7bb0",
+)
+
+
 def test_packaged_editions() -> None:
-    assert packaged_editions() == ["demo", GEOMETRY, HARDER, "pilot", SECOND, UNITS]
+    assert packaged_editions() == ["demo", GEOMETRY, HARDER, "pilot", SECOND, STATISTICS, UNITS]
     demo, pilot = load_edition("demo"), load_edition("pilot")
     assert Counter(q.subject for q in demo.questions) == dict.fromkeys(subjects_of(), 20)
     assert Counter(q.subject for q in pilot.questions) == dict.fromkeys(subjects_of(), 200)
@@ -239,6 +249,41 @@ def test_the_published_geometry_edition_has_thirty_questions_of_each_type() -> N
     for other in ("pilot", HARDER, SECOND, UNITS):
         with pytest.raises(ValueError, match="no questions of the geometry set"):
             load_geometry_edition(other)
+
+
+def test_the_published_statistics_edition_has_fifteen_questions_of_each_type() -> None:
+    statistics = load_statistics_edition(STATISTICS)
+    assert (statistics.name, statistics.sha256) == (STATISTICS, STATISTICS_DIGEST)
+    version = STATISTICS_GENERATOR_VERSION
+    assert (statistics.generator_version, statistics.per_template) == (version, 15)
+    # The salt is the output value of a pulse of a public randomness beacon: 512 bits.
+    assert len(statistics.salt) == 128 and int(statistics.salt, 16) > 0
+    subjects = subjects_of(version)
+    assert subjects == ["probability", "statistics"]
+    assert Counter(q.subject for q in statistics.questions) == dict.fromkeys(subjects, 180)
+    assert set(Counter((q.subject, q.template) for q in statistics.questions).values()) == {15}
+    assert len(STATISTICS_TEMPLATES) == 24
+    # Each type is asked at its three levels, five questions at each.
+    levels = Counter((q.subject, q.template, q.level) for q in statistics.questions)
+    assert len(levels) == 72 and set(levels.values()) == {5}
+    assert {q.kind for q in statistics.questions} == {"number", "tuple"}
+    assert len({q.id for q in statistics.questions}) == 360
+    assert len({q.prompt for q in statistics.questions}) == 360
+    # The edition can be made again from its name and its salt, question for question.
+    rebuilt = build_edition(
+        STATISTICS, per_template=statistics.per_template, salt=statistics.salt, generator=version
+    )
+    assert rebuilt.sha256 == statistics.sha256 and rebuilt.questions == statistics.questions
+    # It is an edition of its own set: no other table takes it, and it takes no other.
+    with pytest.raises(ValueError, match="harder"):
+        load_harder_edition(STATISTICS)
+    with pytest.raises(ValueError, match="whose answer has a unit"):
+        load_units_edition(STATISTICS)
+    with pytest.raises(ValueError, match="no questions of the geometry set"):
+        load_geometry_edition(STATISTICS)
+    for other in ("pilot", HARDER, SECOND, UNITS, GEOMETRY):
+        with pytest.raises(ValueError, match="no questions of the probability and statistics"):
+            load_statistics_edition(other)
 
 
 def test_every_answer_of_the_units_edition_is_right_as_asked_for_and_as_shown() -> None:

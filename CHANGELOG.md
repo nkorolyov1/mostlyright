@@ -20,8 +20,8 @@ The first release.
   words without a picture, whose answer is one exact number: the edition
   `geometry-2026-12` (360 questions).
 - Questions of probability and statistics, twelve question types in each,
-  whose answer is one exact number or a pair of exact numbers. No edition of
-  them is drawn yet.
+  whose answer is one exact number or a pair of exact numbers: the edition
+  `statistics-2026-12` (360 questions).
 - A checker that reads the final answer of a reply and compares it with the
   reference answer by computation, with four outcomes: right, wrong, declined
   and invalid. For an answer with a unit it knows a table of units: any unit

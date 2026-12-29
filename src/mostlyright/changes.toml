@@ -9,6 +9,21 @@
 [[change]]
 date = 2026-12-29
 part = "pages"
+text = """The guide has a new set of questions, of probability and statistics: 360 questions \
+of 24 types, twelve in each subject. A question gives its numbers in words, as a list or as \
+points, and its answer is one exact number or a pair of exact numbers. Where an answer \
+depends on a convention, such as the divisor of a variance, the question states it. The \
+questions were drawn from a value that a public randomness beacon gave out on 29 December \
+2026 at 12:53 UTC, after the question types and the rules of their check were public. A \
+model is asked them after the geometry questions and before the second edition. Their \
+results get a table of their own, which comes onto the main page with the first answers, \
+and are never added to those of the other questions. From then on the page All the \
+questions leads to all 360 questions, each with its right answer, and the questions that a \
+model has answered can be practised on the pages of the two subjects."""
+
+[[change]]
+date = 2026-12-29
+part = "pages"
 text = """Every question of the guide can now be read on its pages. A new page, All the \
 questions, lists the sets of questions with their subjects and their types. From there, a \
 page for each subject of a set shows all its questions as the models are asked them, by \

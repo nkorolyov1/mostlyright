@@ -12,6 +12,7 @@ the SHA-256 digest of its questions. Every other line is one question.
 | `second-2026-12` | 1,200 | the second edition: the types of `pilot`, drawn again with new numbers |
 | `units-2026-12` | 400 | questions of physics and chemistry, whose answer is a number with its unit |
 | `geometry-2026-12` | 360 | questions of plane and solid geometry, whose answer is one exact number |
+| `statistics-2026-12` | 360 | questions of probability and statistics, whose answer is one exact number or a pair of exact numbers |
 
 A batch of questions that readers sent in is an edition too, named `readers-`
 and four digits. Beside its `.jsonl` file stands the question file from which
@@ -40,6 +41,10 @@ chain, of 25 December 2026, 12:42 UTC:
 The salt of `geometry-2026-12` is the output value of pulse 2083667 of the
 same chain, of 28 December 2026, 18:25 UTC:
 <https://beacon.nist.gov/beacon/2.0/chain/2/pulse/2083667>.
+
+The salt of `statistics-2026-12` is the output value of pulse 2084775 of the
+same chain, of 29 December 2026, 12:53 UTC:
+<https://beacon.nist.gov/beacon/2.0/chain/2/pulse/2084775>.
 
 ## Licence
 

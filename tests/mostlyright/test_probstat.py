@@ -20,7 +20,14 @@ from mpmath import mp
 
 from mostlyright.answers.check import Outcome, check_answer
 from mostlyright.daily import TOPICS
-from mostlyright.edition import Edition, build_edition, load_edition, template_order, write_edition
+from mostlyright.edition import (
+    Edition,
+    build_edition,
+    load_edition,
+    load_statistics_edition,
+    template_order,
+    write_edition,
+)
 from mostlyright.mathml import text_with_math
 from mostlyright.prng import Rng
 from mostlyright.questions import (
@@ -616,6 +623,23 @@ def test_a_second_program_finds_the_same_answer_from_the_printed_text(
         if index == 0:
             with pytest.raises(solver.Unknown):
                 solver.solve(f"{question.prompt} Round the result to two places.")
+
+
+def test_the_published_edition_passes_every_check_and_is_solved_again_from_its_text() -> None:
+    """The 360 questions of the first edition, as a model is asked them."""
+    edition = load_statistics_edition("statistics-2026-12")
+    assert len(edition.questions) == 360
+    _check_questions(edition.questions)
+    for question in edition.questions:
+        found = SOLVERS[question.subject].solve(question.prompt)
+        assert isinstance(found, list) == (question.kind == "tuple"), question.id
+        reply = f"({', '.join(found)})" if isinstance(found, list) else found
+        verdict = check_answer(f"ANSWER: {reply}", question.spec())
+        assert (verdict.outcome, verdict.reason) == (Outcome.CORRECT, "equal"), (
+            question.id,
+            question.answer,
+            found,
+        )
 
 
 def test_the_second_program_shares_no_code_with_the_question_types() -> None:

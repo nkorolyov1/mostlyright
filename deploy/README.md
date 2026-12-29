@@ -522,13 +522,16 @@ program first, then the file.
 The guide can ask questions of probability and statistics, whose answer is one
 exact number or a pair of exact numbers, and show the results in a table of
 their own. Name their edition in the file of models, before the first table.
-The file of models of this bundle leaves it off. Make an edition ("Probability
-and statistics" in the README of the project), copy the file to
-`/etc/mostlyright` and give its path:
+The file of models of this bundle leaves it off: take the `#` away from its
+line.
 
 ```toml
-statistics_edition = "/etc/mostlyright/statistics-2027.jsonl"
+statistics_edition = "statistics-2026-12"
 ```
+
+That edition ships with the program: 360 questions. For another one, make it
+("Probability and statistics" in the README of the project), copy its file to
+`/etc/mostlyright` and give the path of the file in that line.
 
 A model gets these questions in the sessions after its run, the harder
 questions, the tests below, the physics and chemistry questions and the
