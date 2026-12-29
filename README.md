@@ -916,8 +916,10 @@ outcomes and the rest of the log. Reuse of the replies can also depend on
 the terms of the maker of the model.
 
 To cite the project, use [CITATION.cff](CITATION.cff). There is no paper
-yet. From its first release on, the program is archived at Zenodo with its
-questions and its method, and the guide's page Cite names the DOI.
+yet. From release 0.1.0 on, the program is archived at Zenodo with its
+questions and its method, under the DOI
+[10.5281/zenodo.25768660](https://doi.org/10.5281/zenodo.25768660), which leads to the newest
+release; the guide's page Cite names it too.
 
 The `u_math` task is a port of the evaluation code of U-MATH
 (<https://github.com/Toloka/u-math>, MIT licence, copyright 2024 Toloka.ai).

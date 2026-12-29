@@ -9,6 +9,13 @@
 [[change]]
 date = 2026-12-29
 part = "pages"
+text = """The program that makes the guide is now archived at Zenodo, with its questions and \
+its method, as release 0.1.0. The page Cite names its DOI and says when to cite the program \
+and when to cite the guide."""
+
+[[change]]
+date = 2026-12-29
+part = "pages"
 text = """The list of what is new, and the feed, said “The first answers to …” of a set of \
 questions whenever every answer of a day came from a model that had not answered the set \
 before, also when other models had answered it on earlier days. One line read so: the one \

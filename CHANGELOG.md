@@ -4,9 +4,14 @@ The versions of the package, the newest first. What changed in the guide's
 method and pages, day by day, is listed in `src/mostlyright/changes.toml` and
 on the guide's page Method.
 
+## Not released yet
+
+- The guide's page Cite names the DOI under which the program is archived at
+  Zenodo: the two service files give it with `--doi`.
+
 ## 0.1.0 (29 December 2026)
 
-The first release.
+The first release, archived at Zenodo: <https://doi.org/10.5281/zenodo.25768661>.
 
 - Questions of six subjects of university mathematics, made from templates:
   the edition `pilot` (1,200 questions), its second edition `second-2026-12`
