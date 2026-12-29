@@ -384,6 +384,38 @@ answered questions for practice. Section 2 of the method has the table of
 question types, and [section 15](docs/METHOD.md#15-the-geometry-questions)
 says what is asked and what the set leaves out.
 
+## Probability and statistics
+
+A fifth set asks questions of probability and statistics, with twelve question
+types in each subject. Where an answer depends on a convention, such as the
+divisor of a variance or the form of a confidence interval, the question
+states it, so no table of a distribution is needed. The answer is one exact
+number, such as `5/42` or `1 - e^-3`, or a pair of exact numbers, and the page
+gives the set a table of its own:
+
+```bash
+uv run mostlyright build-edition statistics-2027 --statistics --per-template 15 --salt "a public random value" --out statistics-2027.jsonl
+uv run mostlyright simulate --out out --statistics statistics-2027.jsonl
+```
+
+For real models, name the file in the file of models:
+
+```toml
+statistics_edition = "statistics-2027.jsonl"
+```
+
+A model then gets these questions after those of geometry and before a second
+edition, inside the same request and spending limits. The answers are read and
+compared like those of the other questions of mathematics: `0.05` is right for
+1/20, a rounded decimal is counted as unreadable and not as wrong, and so is
+an answer with a percent sign. With 15 questions of each type, a subject has
+180 of them. The same two rules hold as for the other sets, and no figure adds
+the sets together. Each of the two subjects has a page of its own on the site,
+with its answered questions for practice. Section 2 of the method has the
+table of question types, and
+[section 16](docs/METHOD.md#16-the-probability-and-statistics-questions) says
+what is asked and what the set leaves out.
+
 ## A second edition
 
 The questions and answers of an edition are public, so a later model could
@@ -403,9 +435,10 @@ second_edition = "second-2026-12"
 ```
 
 A model then gets these questions last, after the harder questions, the
-three tests below, the physics and chemistry questions and the geometry
-questions, inside the same request and spending limits. The same rules and
-the same checker hold for both editions, and no figure adds them together.
+three tests below, the physics and chemistry questions, the geometry
+questions and the probability and statistics questions, inside the same
+request and spending limits. The same rules and the same checker hold for both
+editions, and no figure adds them together.
 Where a type has few different questions, a new draw repeats some of them:
 the page says how many. The guide does not test whether a model did
 differently in the two editions; section 5 of [docs/METHOD.md](docs/METHOD.md)

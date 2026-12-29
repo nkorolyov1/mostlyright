@@ -52,6 +52,24 @@ def test_limits_go_under_a_limit_and_beside_an_integral() -> None:
     assert "<msub><mo>\u222e</mo><mi>C</mi></msub>" in latex_to_mathml(r"\oint_{C} x \, dy")
 
 
+def test_a_bar_and_a_hat_stand_over_their_letter() -> None:
+    assert latex_to_mathml(r"\bar{x}") == (
+        '<math><mover accent="true"><mi>x</mi><mo stretchy="false">\u203e</mo></mover></math>'
+    )
+    shown = latex_to_mathml(r"\hat{p}_1 - \hat{p}_2")
+    hat = '<mover accent="true"><mi>p</mi><mo stretchy="false">\u02c6</mo></mover>'
+    assert shown.count(f"<msub>{hat}<mn>") == 2
+    # The fraction of a test statistic, with a mean of differences over a root.
+    shown = latex_to_mathml(r"t = \frac{\bar{d}}{s / \sqrt{n}}")
+    assert shown.count("<mover") == 1
+    assert "<mfrac><mover" in shown
+    assert "<code>" not in text_with_math(r"The mean is $\bar{x} = 4$.")
+    with pytest.raises(Unknown):
+        latex_to_mathml(r"\bar")
+    with pytest.raises(Unknown):
+        latex_to_mathml(r"\tilde{x}")
+
+
 def test_a_function_name_gets_a_thin_space_after_a_value() -> None:
     shown = latex_to_mathml(r"5 \cos{\left(3 x \right)}")
     assert '<mn>5</mn><mspace width="0.1667em"></mspace><mi>cos</mi><mo>\u2061</mo>' in shown

@@ -31,6 +31,7 @@ from .daily import (
     GEOMETRY_SUBJECT_TEMPLATES,
     HARDER_SUBJECT_TEMPLATES,
     MEMORY,
+    STATISTICS_SUBJECT_TEMPLATES,
     TOPICS,
     Daily,
     DailyQuestion,
@@ -858,6 +859,10 @@ US_COURSES = {
     "colleges take them up again in College Geometry and Precalculus.",
     "solid_geometry": "In the US these topics usually belong to high-school Geometry, and "
     "colleges use them in Calculus III and in engineering courses.",
+    "probability": "In US colleges these topics usually belong to Introduction to Probability; "
+    "many of them are also taught in Introductory Statistics.",
+    "statistics": "In US colleges these topics usually belong to Introductory Statistics, "
+    "also called Elementary Statistics.",
 }
 
 
@@ -1002,6 +1007,14 @@ def _own_answers(key: str) -> str:
             "computed one. The right value given as a rounded decimal is counted as unreadable, "
             "not as wrong.</p>"
         )
+    if key in STATISTICS_SUBJECT_TEMPLATES:
+        return (
+            "<p>Each question asks for one exact number or a pair of exact numbers, and states "
+            "the conventions that its answer depends on. An answer is right when it equals the "
+            "computed one. A decimal is right when it is exactly the value, such as 0.05 for "
+            "1/20. The right value given as a rounded decimal is counted as unreadable, not as "
+            "wrong, and so is an answer with a percent sign.</p>"
+        )
     return f"<p>The answer to each question is a number with its unit. {units_check()}</p>"
 
 
@@ -1106,10 +1119,10 @@ def _subject_page(
 ) -> _Page:
     """Return the page of one subject: how each model did in it, and its past questions.
 
-    For a subject of the physics and chemistry set or of the geometry set, `report` is the
-    report on that set and `guide` the report of the guide, whose subjects the page lists as
-    other ones.  Such a subject has no past questions of the day: none of its questions is
-    ever one.
+    For a subject of a set with subjects of its own, such as physics, plane geometry or
+    probability, `report` is the report on that set and `guide` the report of the guide,
+    whose subjects the page lists as other ones.  Such a subject has no past questions of the
+    day: none of its questions is ever one.
     """
     root = "../" * str(subject_address(key)).count("/")
     others, more = _other_parts(report, daily, key, name)
@@ -1144,9 +1157,9 @@ def _subject_page(
         words, plot, table = counts
         parts.append(_Part("Counts and intervals", "counts", words, plot, table))
     parts += others
-    # The question of the day is drawn from the guide's own questions only.  A subject of the
-    # physics and chemistry set or of the geometry set can never have one, so its page has no
-    # part that waits for it.
+    # The question of the day is drawn from the guide's own questions only.  A subject of a
+    # set with subjects of its own can never have one, so its page has no part that waits
+    # for it.
     if guide is None:
         parts += _past_questions(report, daily, key, root)
     listed = f"{subject_list(report, other, leave_out=key)}{_further_list(report, guide, other)}"
@@ -2136,6 +2149,7 @@ def _method_page(
         second=report.second,
         units=report.units,
         geometry=report.geometry,
+        statistics=report.statistics,
         suggestion=report.suggestion,
         pictures=report.pictures,
         graphs=report.graphs,
@@ -2196,6 +2210,7 @@ def _harder_edition(report: Report, more: Mapping[str, str] | None = None) -> st
             "second": "The second edition is",
             "units": "The physics and chemistry questions are",
             "geometry": "The geometry questions are",
+            "statistics": "The probability and statistics questions are",
         }.get(part, "The harder questions are")
         found += (
             f"<p>{what} edition {escape(condition.edition)}: {total:,} questions in "

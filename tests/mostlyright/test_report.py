@@ -18,6 +18,7 @@ from mostlyright import mostlyright
 from mostlyright.cli import write_report
 from mostlyright.daily import (
     GEOMETRY_SUBJECT_TEMPLATES,
+    STATISTICS_SUBJECT_TEMPLATES,
     SUBJECT_TEMPLATES,
     UNIT_SUBJECT_TEMPLATES,
 )
@@ -283,7 +284,11 @@ def test_the_top_says_what_is_asked_and_how_many_answers_are_in(report: Report) 
 
 def test_every_subject_has_a_drawing_that_says_nothing_in_words(report: Report) -> None:
     # The six subjects of mathematics, and physics and chemistry.
-    others = {*UNIT_SUBJECT_TEMPLATES, *GEOMETRY_SUBJECT_TEMPLATES}
+    others = {
+        *UNIT_SUBJECT_TEMPLATES,
+        *GEOMETRY_SUBJECT_TEMPLATES,
+        *STATISTICS_SUBJECT_TEMPLATES,
+    }
     assert set(SUBJECT_ART) == set(SUBJECT_TEMPLATES) | others
     for key, drawing in SUBJECT_ART.items():
         for absent in ("<text", "<a", "href", "url(", "<script", "style="):

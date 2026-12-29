@@ -26,7 +26,7 @@ from mostlyright.edition import (
     repeated,
     write_edition,
 )
-from mostlyright.page import event_words, render_feed, render_page
+from mostlyright.page import OTHERS, event_words, render_feed, render_page
 from mostlyright.questions import HARDER_GENERATOR_VERSION, subjects_of
 from mostlyright.registry import RegistryError, parse_registry
 from mostlyright.report import (
@@ -181,7 +181,7 @@ def test_the_editions_are_never_added_up(logs: Path, files: dict[str, Path]) -> 
     assert replace(both, second=None, skipped=[]) == replace(alone, skipped=[])
     assert replace(every, second=None, harder=None, skipped=[]) == replace(alone, skipped=[])
     assert [name for name, _ in editions(every)] == ["harder", "second"]
-    assert [name for name in EDITIONS if name not in ("units", "geometry")] == ["harder", "second"]
+    assert [name for name in EDITIONS if not OTHERS[name].own_subjects] == ["harder", "second"]
     second = every.second
     assert second is not None and second == both.second
     stored = load_edition(str(files["second"]))
@@ -471,6 +471,7 @@ def _names(minimum: int = 100) -> SimpleNamespace:
         harder=None,
         units=None,
         geometry=None,
+        statistics=None,
         second=SimpleNamespace(subjects=subjects),
         rules={"minimum_questions": minimum},
     )

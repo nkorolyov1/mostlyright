@@ -52,6 +52,13 @@ edition = "pilot"
 # them a table of their own.
 # geometry_edition = "geometry-2026-12"
 
+# The probability and statistics questions (README): the file of an edition of
+# them: questions of probability and statistics whose answer is one exact number
+# or a pair of exact numbers.  A model is asked them after the geometry
+# questions and before a second edition; the page gives them a table of their
+# own.
+# statistics_edition = "/etc/mostlyright/statistics-2027.jsonl"
+
 # The second edition (README): the name of a packaged second edition of the
 # edition above, or the file of one: the same types of question, drawn again
 # with new numbers.  A model is asked it last, after everything else in this

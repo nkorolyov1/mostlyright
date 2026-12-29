@@ -30,6 +30,10 @@ One more set, of plane and solid geometry, is measured in the same way and has
 a table of its own too. The answer to each of its questions is one exact
 number. Section 15 describes it.
 
+Another set, of probability and statistics, is measured in the same way and has
+a table of its own as well. The answer to each of its questions is one exact
+number or a pair of exact numbers. Section 16 describes it.
+
 ## 2. Questions
 
 ### Subjects and templates
@@ -132,6 +136,30 @@ asked a question of the set through the guide before its first edition. An
 edition is drawn from one set only, and the results of this set are never
 added to those of the other three. Section 15 says what is asked and what the
 set leaves out.
+
+### The probability and statistics set
+
+A fifth set has twelve question types in each of two subjects, 24 in all. Each
+question gives its numbers in words, as a list or as points, and its answer is
+one exact number or a pair of exact numbers.
+
+| Subject | Question types |
+|---|---|
+| Probability | counting arrangements and selections, draws without replacement, unions and independent events, conditional probability, Bayes' rule, binomial probabilities, waiting times, expected values, Poisson probabilities, probability densities, uniform and exponential distributions, sums of random variables |
+| Statistics | means and medians, variances and standard deviations, standard scores, the 68-95-99.7 rule, lines of best fit, correlation, means of samples, confidence intervals, sample sizes, test statistics, chi-square statistics, analysis of variance |
+
+The two computations of every answer, described next, hold for this set too.
+In addition, the tests solve its questions a third time from the printed text
+alone, with a separate program for each subject that shares no code with the
+question types, and they hold at least two worked examples of each type, with
+their numbers and their answer written down.
+
+The types were chosen from the topics of first courses in probability and
+statistics and from kinds of exercise that are known to be hard, not from
+mistakes of models; no model was asked a question of the set through the guide
+before its first edition. An edition is drawn from one set only, and the
+results of this set are never added to those of the other four. Section 16
+says what is asked and what the set leaves out.
 
 ### Two computations of every answer
 
@@ -373,7 +401,8 @@ execute any text written by a model: the final answer is read by a small
 parser written for this purpose.
 
 This section holds for the questions of mathematics, those of geometry
-included (section 15). An answer with a unit
+(section 15) and of probability and statistics (section 16) included. An
+answer with a unit
 is found in a reply in the same way; section 13 says how it is read and
 compared.
 
@@ -551,8 +580,9 @@ table, warnings and leading groups, by the rules of this section, with the
 number of pairs of model and subject tested in that set alone. The family
 level of 5% therefore holds for each of the two sets by itself, as it does for
 each of the three further tests of sections 10 to 12, for the physics and
-chemistry questions of section 13 and for the geometry questions of section
-15, and not for all of them together. No
+chemistry questions of section 13, for the geometry questions of section 15
+and for the probability and statistics questions of section 16, and not for
+all of them together. No
 figure adds the two sets.
 
 Some types of the harder set were chosen because models had made mistakes on
@@ -584,6 +614,19 @@ questions: their own table, warnings and leading groups, by the rules of this
 section, with the number of pairs of model and subject tested in that set
 alone. No figure adds this set to another.
 
+### The probability and statistics questions
+
+The file of models can also name an edition of the probability and statistics
+set (`statistics_edition`). A model is asked its questions after those of
+geometry, by the same task and with the same prompt, settings and checker. A
+log made with another prompt, another method version or another option to
+decline is not used.
+
+The results are a report of their own inside the report, as for the harder
+questions: their own table, warnings and leading groups, by the rules of this
+section, with the number of pairs of model and subject tested in that set
+alone. No figure adds this set to another.
+
 ### The second edition
 
 The file of models can also name a second edition of the questions of the
@@ -591,7 +634,8 @@ guide (`second_edition`): the same types, drawn again with new numbers. It
 must come from the generator version of the edition of the guide and hold
 other questions; an edition made from a question file has none. A model is
 asked its questions last, after the further tests, the physics and chemistry
-questions and the geometry questions, by the same task and with
+questions, the geometry questions and the probability and statistics
+questions, by the same task and with
 the same prompt, settings and checker. A log made with another prompt, another
 method version or another option to decline is not used.
 
@@ -650,6 +694,7 @@ again like every other question.
 | Generator | 0.1 for the first set, harder-0.2 for the harder set | a template or the random stream changes |
 | Generator of the physics and chemistry set | units-0.1 | a template or the random stream changes, or a rule or a number of section 13: the table of units, the limit of 1%, the three figures |
 | Generator of the geometry set | geometry-0.1 | a template or the random stream changes |
+| Generator of the probability and statistics set | statistics-0.1 | a template or the random stream changes |
 | Edition | name + digest | the questions change |
 | Wrong-suggestion test | 1 | its sentence, its rule for the wrong answer, its choice of questions, or a number of its warning rule changes |
 | Picture test | 1 | its pictures, its wording, its choice of numbers, or a number of its warning rule changes |
@@ -678,12 +723,13 @@ test, of the picture test and of the graph test of the versions above.
 - **Computational exercises only.** No proofs, no explanations, and no
   questions with figures apart from the number lines of section 11 and the
   graphs of section 12. The questions of geometry describe their figures in
-  words (section 15). The other questions of mathematics are no word problems;
-  those of physics and chemistry are short ones, with given numbers (section
-  13). A model can compute well and explain badly, and the reverse.
+  words (section 15). Many questions of probability and statistics are short
+  word problems (section 16). The other questions of mathematics are no word
+  problems; those of physics and chemistry are short ones, with given numbers
+  (section 13). A model can compute well and explain badly, and the reverse.
 - **Few question types per subject:** four in the first set, five in the
-  harder one, ten in the physics and chemistry set, six in the geometry set. A
-  subject here is a small
+  harder one, ten in the physics and chemistry set, six in the geometry set,
+  twelve in the probability and statistics set. A subject here is a small
   set of question types, not a course.
   A low share of wrong answers here does not mean a low share elsewhere in
   the subject.
@@ -705,8 +751,9 @@ test, of the picture test and of the graph test of the versions above.
 - **The decline option changes behaviour.** A model that is told it may
   answer UNKNOWN can decline questions that it would otherwise have answered,
   rightly or wrongly.
-- **English only**, in this version. **Mathematics, and a first set of
-  physics and chemistry:** no other subject is measured.
+- **English only**, in this version. **Mathematics with
+  probability and statistics, and a first set of physics and chemistry:** no
+  other subject is measured.
 
 ## 9. Relation to earlier tests
 
@@ -966,8 +1013,8 @@ on (`graph_test = true`), and only for the models that can be given a picture
 (`pictures = true`). Such a model is asked after the questions of the guide
 and, where they are switched on, the harder questions, the wrong-suggestion
 test and the picture test. Only the physics and chemistry questions (section
-13), the geometry questions (section 15) and a second edition (section 5) are
-asked later.
+13), the geometry questions (section 15), the probability and statistics
+questions (section 16) and a second edition (section 5) are asked later.
 
 A first course in calculus often gives a function by its graph and not by a
 formula, and asks for a value, a slope, an area or the number of solutions of
@@ -1125,8 +1172,9 @@ Generator version units-0.1. A set of questions of its own (section 2), asked
 only when the file of models names an edition of it (`units_edition`). A
 model is asked these questions after the questions of the guide and, where
 they are switched on, the harder questions and the three tests of sections 10
-to 12; only the geometry questions (section 15) and a second edition (section
-5) are asked later.
+to 12; only the geometry questions (section 15), the probability and
+statistics questions (section 16) and a second edition (section 5) are asked
+later.
 
 They are asked by the same task as the questions of the guide, with the same
 prompt and the same settings. As for every kind of answer, one sentence of
@@ -1368,8 +1416,9 @@ Generator version geometry-0.1. A set of questions of its own (section 2),
 asked only when the file of models names an edition of it
 (`geometry_edition`). A model is asked these questions after the questions of
 the guide and, where they are switched on, the harder questions, the three
-tests of sections 10 to 12 and the physics and chemistry questions; only a
-second edition (section 5) is asked later.
+tests of sections 10 to 12 and the physics and chemistry questions; only the
+probability and statistics questions (section 16) and a second edition
+(section 5) are asked later.
 
 They are asked by the same task as the questions of the guide, with the same
 prompt and the same settings. As for every question whose answer is one
@@ -1440,6 +1489,104 @@ are never added to those of the other questions.
   are kept. Such figures are more regular than those of practice.
 - **Some types are chosen to be hard.** The third level of each type is harder
   than most exercises of a school course. A share of wrong answers here does
+  not say how often a course asks such questions.
+
+## 16. The probability and statistics questions
+
+Generator version statistics-0.1. A set of questions of its own (section 2),
+asked only when the file of models names an edition of it
+(`statistics_edition`). A model is asked these questions after the questions of
+the guide and, where they are switched on, the harder questions, the three
+tests of sections 10 to 12, the physics and chemistry questions and the
+geometry questions; only a second edition (section 5) is asked later.
+
+They are asked by the same task as the questions of the guide, with the same
+prompt and the same settings. As for every question whose answer is one
+number, one sentence of the prompt says in which form it is wanted:
+
+> Give one exact number, for example 7/3, -2*sqrt(3), 3*pi/4, e^2 - 1 or
+> ln(5)/2. Do not give a rounded decimal.
+
+For a pair of numbers, the sentence is the one for ordered values:
+
+> Give the exact values in the order asked for, inside brackets, for example
+> (2, -1/3).
+
+### What is asked
+
+Twelve question types of probability and twelve of statistics (section 2),
+each at three levels: a routine exercise, one with two steps, and a hard one.
+The hard ones are of kinds that are known to lead people astray: a disease and
+two tests for it, the expected wait for several hits in a row, a variance after
+one wrong value has been corrected, the least size of two samples whose means
+are compared.
+
+A question is text. It has no picture and no printed table: the words, the
+numbers, the lists and the points give all the data. Where an answer depends on
+a convention, the question states it: the divisor of a variance, the form of a
+confidence interval, the test statistic. The number z of an interval or a test
+is given and taken as exact, and so are the three percentages of the
+68-95-99.7 rule. No question needs a table of the normal, the t or the
+chi-square distribution, or the convention of a particular textbook. A question
+may give a percentage, but none asks for one: a share is asked for as a number
+between 0 and 1.
+
+The answer is one number, or two numbers with names in a given order. Each is
+a rational number or a short expression with a square root, a power of e or a
+natural logarithm. It can be negative.
+
+The reference answer is computed twice, by different methods, like every other
+(section 2). For most types, one way uses the formula that a textbook gives,
+and the other goes without it: it counts all cases, sums a distribution term
+by term, solves equations, integrates numerically, or goes through data that
+have the given means and spreads.
+
+### Reading and comparing
+
+The final answer is found, read and compared as section 4 says for numbers and
+for ordered values, with the same outcomes and reasons. Any exact form of the
+value is right: `5/42`, `10/84` and `\frac{5}{42}` are the same answer.
+
+In a statistics course such results are usually rounded. Here an exact value
+is asked for, as in the questions of the guide:
+
+- A decimal is right when it is exactly the value: `0.05` for 1/20.
+- A rounded decimal such as `0.119` for 5/42 is `not_exact`. It is counted as
+  unreadable: not as a right answer and not as a wrong one. `0.13` is another
+  number, and it is wrong.
+- An answer with a percent sign, such as `5%` for 1/20, is `unreadable`.
+
+A pair is right when both values are right and stand in the order asked for, or
+carry their names: for the mean m = 80 and the standard deviation s = 20/7,
+`(80, 20/7)` and `s = 20/7, m = 80` are right, `(20/7, 80)` is wrong, and
+`(80, 2.86)` is `not_exact`.
+
+### What is counted
+
+The outcomes are counted for each model in each of the two subjects, and shown
+in a table of their own with the rules of section 5: no decision on fewer than
+100 questions in a subject, a warning when an exact one-sided binomial test
+shows that more than 10% of the answers of a model in a subject are wrong, and
+a leading group. The tests of this set are a family of their own. Its results
+are never added to those of the other questions.
+
+### Limits
+
+- **Calculation and reading.** A question that needs the formula of an interval
+  or of a test statistic gives it. It does not test whether a model can choose
+  a method. No question asks what a result means.
+- **No analysis of data.** The data are a few numbers in a sentence. Real data
+  analysis with software is not asked.
+- **Exact answers.** No proofs and no explanations. A model can find the number
+  and give a wrong reason, and the reverse. A model that rounds, as a course
+  would teach it, gives an answer that is counted as unreadable.
+- **Twelve question types per subject.** They cover parts of a first course,
+  not the course. Regression with several variables, tests by ranks and
+  Bayesian estimates are not asked.
+- **Numbers that work out.** Only questions whose answer is a short exact
+  number are kept. Such numbers are more regular than those of practice.
+- **Some types are chosen to be hard.** The third level of each type is harder
+  than most exercises of a first course. A share of wrong answers here does
   not say how often a course asks such questions.
 
 ---

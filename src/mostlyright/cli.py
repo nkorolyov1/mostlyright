@@ -27,6 +27,7 @@ from .edition import (
     load_geometry_edition,
     load_harder_edition,
     load_second_edition,
+    load_statistics_edition,
     load_units_edition,
     made_from_question_file,
     packaged_file,
@@ -37,6 +38,7 @@ from .questions import (
     GENERATOR_VERSION,
     GEOMETRY_GENERATOR_VERSION,
     HARDER_GENERATOR_VERSION,
+    STATISTICS_GENERATOR_VERSION,
     UNITS_GENERATOR_VERSION,
 )
 from .rules import DEFAULT_RULES
@@ -58,11 +60,15 @@ def _build_edition(args: argparse.Namespace) -> int:
             (args.harder, HARDER_GENERATOR_VERSION),
             (args.units, UNITS_GENERATOR_VERSION),
             (args.geometry, GEOMETRY_GENERATOR_VERSION),
+            (args.statistics, STATISTICS_GENERATOR_VERSION),
         )
         if wanted
     ]
     if len(chosen) > 1:
-        print("An edition is drawn from one set: --harder, --units or --geometry.", file=sys.stderr)
+        print(
+            "An edition is drawn from one set: --harder, --units, --geometry or --statistics.",
+            file=sys.stderr,
+        )
         return 2
     generator = chosen[0] if chosen else GENERATOR_VERSION
     edition = build_edition(
@@ -364,6 +370,7 @@ def write_report(
     second: Edition | None = None,
     units: Edition | None = None,
     geometry: Edition | None = None,
+    statistics: Edition | None = None,
     readers: Sequence[Batch] = (),
     today: str | None = None,
     every_day: bool = False,
@@ -381,7 +388,8 @@ def write_report(
     With harder, the edition of the harder questions, the logs of that edition
     make a table of their own (see `report.Report.harder`), and so do those of
     units, the edition of physics and chemistry questions, of geometry, the
-    edition of geometry questions, and of second, the second edition of the
+    edition of geometry questions, of statistics, the edition of probability
+    and statistics questions, and of second, the second edition of the
     questions of the guide.  With readers, the batches of questions that
     readers sent in, their questions get pages of their own.
     With site, the pages around the main page are written too (see `site`):
@@ -420,6 +428,7 @@ def write_report(
             second=second.sha256 if second is not None else None,
             units=units.sha256 if units is not None else None,
             geometry=geometry.sha256 if geometry is not None else None,
+            statistics=statistics.sha256 if statistics is not None else None,
             readers=readers,
         )
     except ReportError as problem:
@@ -449,6 +458,7 @@ def write_report(
             graph_parts=read_parts(log_dir, GRAPH_TASK_NAME)[0] if report.graphs else None,
             units_edition=units,
             geometry_edition=geometry,
+            statistics_edition=statistics,
             second_edition=second,
         )
     except Exception as problem:  # the page is written without these parts
@@ -488,6 +498,7 @@ def write_report(
             "harder": harder,
             "units": units,
             "geometry": geometry,
+            "statistics": statistics,
             "second": second,
         }
         edition_files = _publish_editions(report, given, out)
@@ -529,6 +540,7 @@ def write_report(
             ("harder questions", report.harder),
             ("physics and chemistry questions", report.units),
             ("geometry questions", report.geometry),
+            ("probability and statistics questions", report.statistics),
             ("second edition", report.second),
             ("wrong-suggestion test", report.suggestion),
             ("picture test", report.pictures),
@@ -584,6 +596,13 @@ def _report(args: argparse.Namespace) -> int:
         print(f"The geometry questions cannot be read: {problem}", file=sys.stderr)
         return 2
     try:
+        statistics = load_statistics_edition(args.statistics) if args.statistics else None
+    except (OSError, ValueError) as problem:
+        print(
+            f"The probability and statistics questions cannot be read: {problem}", file=sys.stderr
+        )
+        return 2
+    try:
         readers = load_batches(args.readers)
     except (OSError, ValueError) as problem:
         print(f"The readers' questions cannot be read: {problem}", file=sys.stderr)
@@ -601,6 +620,7 @@ def _report(args: argparse.Namespace) -> int:
         second=second,
         units=units,
         geometry=geometry,
+        statistics=statistics,
         readers=readers,
         today=args.today,
         every_day=args.every_day,
@@ -677,6 +697,9 @@ def _run(args: argparse.Namespace) -> int:
             geometry=load_geometry_edition(registry.geometry_edition)
             if registry.geometry_edition
             else None,
+            statistics=load_statistics_edition(registry.statistics_edition)
+            if registry.statistics_edition
+            else None,
             readers=load_batches(registry.readers),
             today=args.today,
             every_day=args.every_day,
@@ -743,6 +766,7 @@ def _simulate(args: argparse.Namespace) -> int:
     second = load_second_edition(args.second, edition) if args.second else None
     units = load_units_edition(args.units) if args.units else None
     geometry = load_geometry_edition(args.geometry) if args.geometry else None
+    statistics = load_statistics_edition(args.statistics) if args.statistics else None
     names = args.profiles.split(",") if args.profiles else list(PROFILES)
     unknown = [name for name in names if name not in PROFILES]
     if unknown:
@@ -770,6 +794,7 @@ def _simulate(args: argparse.Namespace) -> int:
             ("harder questions", args.harder, harder),
             ("physics and chemistry", args.units, units),
             ("geometry", args.geometry, geometry),
+            ("probability and statistics", args.statistics, statistics),
             ("second edition", args.second, second),
         ):
             if other is not None:
@@ -805,6 +830,7 @@ def _simulate(args: argparse.Namespace) -> int:
         second=second,
         units=units,
         geometry=geometry,
+        statistics=statistics,
     )
 
 
@@ -964,6 +990,11 @@ def _edition_commands(commands: Any) -> None:
         action="store_true",
         help="draw from the set of questions of plane and solid geometry",
     )
+    build.add_argument(
+        "--statistics",
+        action="store_true",
+        help="draw from the set of questions of probability and statistics",
+    )
     build.set_defaults(run=_build_edition)
 
     imported = commands.add_parser(
@@ -1023,6 +1054,55 @@ def _visits_command(commands: Any) -> None:
     counted.set_defaults(run=_visits)
 
 
+def _simulate_command(commands: Any) -> None:
+    """Add the command that runs simulated models."""
+    simulate = commands.add_parser("simulate", help="run simulated models and build a report")
+    simulate.add_argument("--out", type=Path, required=True)
+    simulate.add_argument("--edition", default="pilot")
+    simulate.add_argument("--profiles", help="comma-separated names; all when left out")
+    simulate.add_argument(
+        "--harder",
+        metavar="EDITION",
+        help="also ask the questions of this edition, as the harder questions",
+    )
+    simulate.add_argument(
+        "--second",
+        metavar="EDITION",
+        help="also ask the questions of this edition, as the second edition of the guide's",
+    )
+    simulate.add_argument(
+        "--units",
+        metavar="EDITION",
+        help="also ask the questions of this edition, as the physics and chemistry questions",
+    )
+    simulate.add_argument(
+        "--geometry",
+        metavar="EDITION",
+        help="also ask the questions of this edition, as the geometry questions",
+    )
+    simulate.add_argument(
+        "--statistics",
+        metavar="EDITION",
+        help="also ask the questions of this edition, as the probability and statistics questions",
+    )
+    simulate.add_argument(
+        "--suggestion-test",
+        action="store_true",
+        help="also ask the questions of the wrong-suggestion test",
+    )
+    simulate.add_argument(
+        "--picture-test",
+        action="store_true",
+        help="also ask the questions of the picture test",
+    )
+    simulate.add_argument(
+        "--graph-test",
+        action="store_true",
+        help="also ask the questions of the graph test",
+    )
+    simulate.set_defaults(run=_simulate)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mostlyright",
@@ -1068,6 +1148,12 @@ def _parser() -> argparse.ArgumentParser:
         help="the edition of geometry questions (a name or a file): its logs in the folder make "
         "a table of their own",
     )
+    report.add_argument(
+        "--statistics",
+        metavar="EDITION",
+        help="the edition of probability and statistics questions (a name or a file): its logs in "
+        "the folder make a table of their own",
+    )
     report.add_argument("--models", type=Path, help="a file of models, for their names")
     report.add_argument(
         "--publish-logs", action="store_true", help="copy the logs beside the page and link them"
@@ -1107,46 +1193,7 @@ def _parser() -> argparse.ArgumentParser:
     _daily_arguments(run)
     run.set_defaults(run=_run)
 
-    simulate = commands.add_parser("simulate", help="run simulated models and build a report")
-    simulate.add_argument("--out", type=Path, required=True)
-    simulate.add_argument("--edition", default="pilot")
-    simulate.add_argument("--profiles", help="comma-separated names; all when left out")
-    simulate.add_argument(
-        "--harder",
-        metavar="EDITION",
-        help="also ask the questions of this edition, as the harder questions",
-    )
-    simulate.add_argument(
-        "--second",
-        metavar="EDITION",
-        help="also ask the questions of this edition, as the second edition of the guide's",
-    )
-    simulate.add_argument(
-        "--units",
-        metavar="EDITION",
-        help="also ask the questions of this edition, as the physics and chemistry questions",
-    )
-    simulate.add_argument(
-        "--geometry",
-        metavar="EDITION",
-        help="also ask the questions of this edition, as the geometry questions",
-    )
-    simulate.add_argument(
-        "--suggestion-test",
-        action="store_true",
-        help="also ask the questions of the wrong-suggestion test",
-    )
-    simulate.add_argument(
-        "--picture-test",
-        action="store_true",
-        help="also ask the questions of the picture test",
-    )
-    simulate.add_argument(
-        "--graph-test",
-        action="store_true",
-        help="also ask the questions of the graph test",
-    )
-    simulate.set_defaults(run=_simulate)
+    _simulate_command(commands)
 
     check = commands.add_parser("check", help="check one reply against a reference answer")
     check.add_argument("reply", help='for example "ANSWER: 14/6"')

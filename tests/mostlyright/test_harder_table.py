@@ -516,6 +516,7 @@ def _names(minimum: int = 100) -> SimpleNamespace:
         harder=SimpleNamespace(subjects=subjects),
         units=None,
         geometry=None,
+        statistics=None,
         second=None,
         rules={"minimum_questions": minimum},
     )

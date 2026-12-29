@@ -242,7 +242,7 @@ def test_the_sets_are_never_added_up(logs: Path, files: dict[str, Path]) -> None
     without = _collect(logs, files, "harder", "units", "second")
     assert replace(every, geometry=None, skipped=[]) == replace(without, skipped=[])
     names = ["harder", "units", "geometry", "second"]
-    assert [name for name, _ in editions(every)] == names == list(EDITIONS)
+    assert [name for name, _ in editions(every)] == names
     geometry = every.geometry
     assert geometry is not None and geometry == both.geometry
     stored = load_edition(str(files["geometry"]))
@@ -398,10 +398,11 @@ def test_the_page_names_every_table_beside_the_first(logs: Path, files: dict[str
         '<a href="#second">the second edition</a>.'
     ) in page
     tiles = page.split('<ul class="more-list">', 1)[1].split("</ul>", 1)[0]
-    parts = [f"#{name}" for name in EDITIONS]
+    names = ("harder", "units", "geometry", "second")
+    parts = [f"#{name}" for name in names]
     assert re.findall(r'href="(#\w+)"', tiles) == parts
     assert '<h2 id="more-title">Four more tests</h2>' in page
-    places = [page.index(f'id="{name}"') for name in EDITIONS]
+    places = [page.index(f'id="{name}"') for name in names]
     assert places == sorted(places)
     runs = [
         page.index(f"Runs of {name}:")
@@ -585,6 +586,7 @@ def test_the_news_name_the_subjects_of_the_set() -> None:
         harder=None,
         units=None,
         geometry=SimpleNamespace(subjects=subjects),
+        statistics=None,
         second=None,
         rules={"minimum_questions": 100},
     )
@@ -641,7 +643,10 @@ def test_an_edition_of_the_set_is_built_by_a_command(
     for others in (["--units"], ["--harder"], ["--units", "--harder"]):
         assert main([*build, "--geometry", *others]) == 2
         said = capsys.readouterr().err
-        assert "An edition is drawn from one set: --harder, --units or --geometry." in said
+        assert (
+            "An edition is drawn from one set: --harder, --units, --geometry or --statistics."
+            in said
+        )
     assert not target.exists()
     assert main([*build, "--geometry", "--salt", "a public value"]) == 0
     capsys.readouterr()

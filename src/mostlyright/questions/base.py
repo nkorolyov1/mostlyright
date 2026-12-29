@@ -31,12 +31,13 @@ from ..answers.quantity import (
 from ..prng import Rng
 
 #: The first set of question types, the harder set, the set of questions whose answer
-#: has a unit, and the set of geometry.  An edition is drawn from one set, and the
-#: generator version in its file names the set.
+#: has a unit, the set of geometry, and the set of probability and statistics.  An
+#: edition is drawn from one set, and the generator version in its file names the set.
 GENERATOR_VERSION = "0.1"
 HARDER_GENERATOR_VERSION = "harder-0.2"
 UNITS_GENERATOR_VERSION = "units-0.1"
 GEOMETRY_GENERATOR_VERSION = "geometry-0.1"
+STATISTICS_GENERATOR_VERSION = "statistics-0.1"
 
 #: The first word of the key from which the numbers of every question are drawn.
 #: It was the working name of this project, and it stays as it is: with another
@@ -55,6 +56,8 @@ SUBJECTS: dict[str, str] = {
     "chemistry": "Chemistry",
     "plane_geometry": "Plane geometry",
     "solid_geometry": "Solid geometry",
+    "probability": "Probability",
+    "statistics": "Statistics",
 }
 LEVELS = (1, 2, 3)
 
@@ -159,12 +162,15 @@ HARDER_TEMPLATES: dict[tuple[str, str], Template] = {}
 UNIT_TEMPLATES: dict[tuple[str, str], Template] = {}
 #: The question types of geometry.
 GEOMETRY_TEMPLATES: dict[tuple[str, str], Template] = {}
+#: The question types of probability and statistics.
+STATISTICS_TEMPLATES: dict[tuple[str, str], Template] = {}
 #: The question types of each generator version.
 TEMPLATE_SETS: dict[str, dict[tuple[str, str], Template]] = {
     GENERATOR_VERSION: TEMPLATES,
     HARDER_GENERATOR_VERSION: HARDER_TEMPLATES,
     UNITS_GENERATOR_VERSION: UNIT_TEMPLATES,
     GEOMETRY_GENERATOR_VERSION: GEOMETRY_TEMPLATES,
+    STATISTICS_GENERATOR_VERSION: STATISTICS_TEMPLATES,
 }
 
 
@@ -200,11 +206,17 @@ def geometry_template(subject: str, name: str) -> Callable[[Template], Template]
     return template(subject, name, generator=GEOMETRY_GENERATOR_VERSION)
 
 
+def statistics_template(subject: str, name: str) -> Callable[[Template], Template]:
+    """Register a function as the template ``name`` of ``subject`` in the set of statistics."""
+    return template(subject, name, generator=STATISTICS_GENERATOR_VERSION)
+
+
 def subjects_of(generator: str = GENERATOR_VERSION) -> list[str]:
     """Return the subjects that a set of question types has, in the fixed subject order.
 
     The two sets of mathematics have six subjects; the set with units has physics and
-    chemistry, and the set of geometry has plane geometry and solid geometry.
+    chemistry, the set of geometry has plane geometry and solid geometry, and the set of
+    statistics has probability and statistics.
     """
     if generator not in TEMPLATE_SETS:
         raise ValueError(f"unknown generator version {generator}")
@@ -455,7 +467,9 @@ def wrong_answers(question: Question) -> list[str]:
             rounded_quantity(wanted.value, _other_unit(question)),
         ]
     if question.kind == "tuple":
-        parts = [part.strip() for part in reference.strip("()").split(",")]
+        # One bracket is cut at each end: the last value may end with a bracket of its own,
+        # as in (960, 20*sqrt(5)).
+        parts = [part.strip() for part in reference[1:-1].split(",")]
         changed = [*parts[:-1], f"({parts[-1]}) + 1"]
         swapped = [f"({parts[0]}) - 2", *parts[1:]]
         return ["(" + ", ".join(changed) + ")", "(" + ", ".join(swapped) + ")"]

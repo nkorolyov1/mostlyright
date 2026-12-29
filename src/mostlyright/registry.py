@@ -37,6 +37,8 @@ table of its own on the page.
 ``geometry_edition`` names an edition of questions of plane and solid geometry.  It
 is asked after those of physics and chemistry, and it has a table of its own on
 the page.
+``statistics_edition`` names an edition of questions of probability and statistics.
+It is asked after those of geometry, and it has a table of its own on the page.
 ``second_edition`` names a second edition of the questions of the guide: the
 same types of question, drawn again with new numbers.  It is asked last, and
 it has a table of its own on the page.
@@ -75,6 +77,7 @@ _TOP_KEYS = {
     "second_edition",
     "units_edition",
     "geometry_edition",
+    "statistics_edition",
     "readers",
     "limits",
     "model",
@@ -243,6 +246,8 @@ class Registry:
     units_edition: str | None = None
     #: The edition of geometry questions, asked after those of physics and chemistry.
     geometry_edition: str | None = None
+    #: The edition of probability and statistics questions, asked after those of geometry.
+    statistics_edition: str | None = None
     #: The batches of questions that readers sent in, asked before everything else.
     readers: tuple[str, ...] = ()
 
@@ -528,6 +533,16 @@ def parse_registry(text: str) -> Registry:
             "geometry_edition must name another edition than edition, harder_edition, "
             f"units_edition and second_edition, {geometry!r}"
         )
+    statistics = (
+        _text(raw["statistics_edition"], "statistics_edition")
+        if "statistics_edition" in raw
+        else None
+    )
+    if statistics is not None and statistics in (edition, harder, second, units, geometry):
+        raise RegistryError(
+            "statistics_edition must name another edition than edition, harder_edition, "
+            f"units_edition, geometry_edition and second_edition, {statistics!r}"
+        )
     return Registry(
         edition=edition,
         decline_option=bool(raw.get("decline_option", True)),
@@ -540,6 +555,7 @@ def parse_registry(text: str) -> Registry:
         second_edition=second,
         units_edition=units,
         geometry_edition=geometry,
+        statistics_edition=statistics,
         readers=_readers(
             raw,
             {
@@ -548,6 +564,7 @@ def parse_registry(text: str) -> Registry:
                 "second_edition": second,
                 "units_edition": units,
                 "geometry_edition": geometry,
+                "statistics_edition": statistics,
             },
         ),
     )

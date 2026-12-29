@@ -635,6 +635,7 @@ def _names(minimum: int = 100) -> SimpleNamespace:
         harder=None,
         units=SimpleNamespace(subjects=subjects),
         geometry=None,
+        statistics=None,
         second=None,
         rules={"minimum_questions": minimum},
     )
@@ -709,7 +710,7 @@ def test_an_edition_of_the_set_is_built_by_a_command(
     build = ["build-edition", "units-x", "--per-template", "1", "--out", str(target)]
     assert main([*build, "--units", "--harder"]) == 2
     assert (
-        "An edition is drawn from one set: --harder, --units or --geometry."
+        "An edition is drawn from one set: --harder, --units, --geometry or --statistics."
         in capsys.readouterr().err
     )
     assert not target.exists()

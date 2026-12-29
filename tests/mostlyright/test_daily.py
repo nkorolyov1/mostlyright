@@ -19,6 +19,7 @@ from mostlyright.daily import (
     GEOMETRY_SUBJECT_TEMPLATES,
     HARDER_SUBJECT_TEMPLATES,
     MEMORY,
+    STATISTICS_SUBJECT_TEMPLATES,
     SUBJECT_TEMPLATES,
     TOPICS,
     UNIT_SUBJECT_TEMPLATES,
@@ -34,6 +35,7 @@ from mostlyright.page import event_words, question_sheet, render_feed, render_pa
 from mostlyright.questions import (
     GEOMETRY_TEMPLATES,
     HARDER_TEMPLATES,
+    STATISTICS_TEMPLATES,
     TEMPLATES,
     UNIT_TEMPLATES,
 )
@@ -67,6 +69,7 @@ def test_every_template_has_a_topic_and_belongs_to_its_subject() -> None:
         (HARDER_TEMPLATES, HARDER_SUBJECT_TEMPLATES),
         (UNIT_TEMPLATES, UNIT_SUBJECT_TEMPLATES),
         (GEOMETRY_TEMPLATES, GEOMETRY_SUBJECT_TEMPLATES),
+        (STATISTICS_TEMPLATES, STATISTICS_SUBJECT_TEMPLATES),
     ):
         by_subject: dict[str, set[str]] = {}
         for subject, name in templates:
@@ -74,7 +77,7 @@ def test_every_template_has_a_topic_and_belongs_to_its_subject() -> None:
         assert {subject: set(names) for subject, names in listed.items()} == by_subject
         for names in listed.values():
             assert list(names) == sorted(names, key=order.index)
-    others = [*HARDER_TEMPLATES, *UNIT_TEMPLATES, *GEOMETRY_TEMPLATES]
+    others = [*HARDER_TEMPLATES, *UNIT_TEMPLATES, *GEOMETRY_TEMPLATES, *STATISTICS_TEMPLATES]
     assert set(TOPICS) == {name for _, name in [*TEMPLATES, *others]}
     # A topic is named once: two types of question never share their words.
     assert len(set(TOPICS.values())) == len(TOPICS)
@@ -184,6 +187,7 @@ def test_the_subjects_a_model_finishes_on_one_day_make_one_change() -> None:
         harder=None,
         units=None,
         geometry=None,
+        statistics=None,
         second=None,
         rules={"minimum_questions": 100},
     )

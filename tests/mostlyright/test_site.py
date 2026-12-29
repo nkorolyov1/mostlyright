@@ -20,6 +20,7 @@ from mostlyright import fonts, icon, mostlyright
 from mostlyright.cli import main
 from mostlyright.daily import (
     GEOMETRY_SUBJECT_TEMPLATES,
+    STATISTICS_SUBJECT_TEMPLATES,
     SUBJECT_TEMPLATES,
     UNIT_SUBJECT_TEMPLATES,
     Daily,
@@ -1006,7 +1007,11 @@ def test_a_source_of_a_table_needs_a_name_and_an_https_address(
 
 def test_a_subject_page_names_the_us_courses_of_its_topics(site_logs: Path) -> None:
     report = collect(site_logs)
-    others = {*UNIT_SUBJECT_TEMPLATES, *GEOMETRY_SUBJECT_TEMPLATES}
+    others = {
+        *UNIT_SUBJECT_TEMPLATES,
+        *GEOMETRY_SUBJECT_TEMPLATES,
+        *STATISTICS_SUBJECT_TEMPLATES,
+    }
     assert set(US_COURSES) == set(SUBJECT_TEMPLATES) | others
     for key, sentence in US_COURSES.items():
         # The topics of geometry belong to a course at school first.

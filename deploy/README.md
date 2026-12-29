@@ -517,6 +517,31 @@ A program of the guide from before these questions does not know the line
 `geometry_edition` and refuses a file of models that has it. Install the
 program first, then the file.
 
+## The probability and statistics questions
+
+The guide can ask questions of probability and statistics, whose answer is one
+exact number or a pair of exact numbers, and show the results in a table of
+their own. Name their edition in the file of models, before the first table.
+The file of models of this bundle leaves it off. Make an edition ("Probability
+and statistics" in the README of the project), copy the file to
+`/etc/mostlyright` and give its path:
+
+```toml
+statistics_edition = "/etc/mostlyright/statistics-2027.jsonl"
+```
+
+A model gets these questions in the sessions after its run, the harder
+questions, the tests below, the physics and chemistry questions and the
+geometry questions are finished, and before a second edition: 360 more
+questions with 15 of each type, inside the same daily limits and spending
+limits. The table is on the page once the first answers are in, and each of
+the two subjects then has a page of its own with questions for practice. To
+take them off the pages, remove the line; the logs stay.
+
+A program of the guide from before these questions does not know the line
+`statistics_edition` and refuses a file of models that has it. Install the
+program first, then the file.
+
 ## The second edition
 
 The guide can ask the questions of its edition again with new numbers, and
@@ -533,9 +558,10 @@ second_edition = "second-2026-12"
 ```
 
 A model gets these questions last, in the sessions after its run, the harder
-questions, the tests below, the physics and chemistry questions and the
-geometry questions are finished: 1,200 more questions, inside the same daily
-limits and spending limits. The table is on the page once the first
+questions, the tests below, the physics and chemistry questions, the geometry
+questions and the probability and statistics questions are finished: 1,200
+more questions, inside the same daily limits and spending limits. The table is
+on the page once the first
 answers are in. To take it off the page, remove the line; the logs stay.
 
 A program of the guide from before the second edition does not know the line
@@ -585,11 +611,12 @@ those with `pictures = true` in their block, and needs nothing else: the
 picture test can stay off.
 
 It adds 240 requests for a model, after everything else but the physics and
-chemistry questions, the geometry questions and a second edition: 120
-questions about functions given by their graph, each with the picture of the
-graph and in words. The page shows the results in a section of its own, with
-a page of all the graphs for practice. Results that were made on another
-computer are shown whether the test is on here or not.
+chemistry questions, the geometry questions, the probability and statistics
+questions and a second edition: 120 questions about functions given by their
+graph, each with the picture of the graph and in words. The page shows the
+results in a section of its own, with a page of all the graphs for practice.
+Results that were made on another computer are shown whether the test is on
+here or not.
 
 A program of the guide from before the graph test does not know the line
 `graph_test` and refuses a file of models that has it. Install the program

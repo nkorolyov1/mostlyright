@@ -87,6 +87,9 @@ _LARGE = {
     "prod": ("\u220f", "under"),
     "lim": ("lim", "under"),
 }
+#: Accents: the character that is put over a letter, as the bar of a mean and the hat of an
+#: estimate.
+_ACCENTS = {"bar": "\u203e", "hat": "\u02c6"}
 _SPACES = {",": "0.1667em", ":": "0.2222em", ";": "0.2778em", " ": "0.25em", "quad": "1em"}
 _CHARACTERS = {
     "+": "+",
@@ -326,6 +329,9 @@ class _Reader:
                 self.expect("]")
                 return f"<mroot>{self.argument()}{_row(index)}</mroot>", "plain"
             return f"<msqrt>{self.argument()}</msqrt>", "plain"
+        if name in _ACCENTS:
+            sign = f'<mo stretchy="false">{_ACCENTS[name]}</mo>'
+            return f'<mover accent="true">{self.argument()}{sign}</mover>', "plain"
         if name == "left":
             return self.fenced(), "plain"
         if name == "begin":

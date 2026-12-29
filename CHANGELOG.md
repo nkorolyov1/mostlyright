@@ -19,13 +19,17 @@ The first release.
 - Questions of plane and solid geometry, six question types in each, asked in
   words without a picture, whose answer is one exact number: the edition
   `geometry-2026-12` (360 questions).
+- Questions of probability and statistics, twelve question types in each,
+  whose answer is one exact number or a pair of exact numbers. No edition of
+  them is drawn yet.
 - A checker that reads the final answer of a reply and compares it with the
   reference answer by computation, with four outcomes: right, wrong, declined
   and invalid. For an answer with a unit it knows a table of units: any unit
   of the right kind of quantity will do, and the value is right within 1%.
 - Tasks for Inspect: the questions of the guide, the harder questions, the
-  physics and chemistry questions, the geometry questions, a second edition,
-  the wrong-suggestion test, the picture test and the graph test.
+  physics and chemistry questions, the geometry questions, the probability
+  and statistics questions, a second edition, the wrong-suggestion test, the
+  picture test and the graph test.
 - A runner that asks several models inside the limits of their providers, in
   parts, and joins the parts.
 - A report with two rules fixed in advance (a warning and a leading group),

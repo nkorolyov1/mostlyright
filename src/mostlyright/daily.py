@@ -137,6 +137,31 @@ TOPICS = {
     "shortest_paths_on_surfaces": "shortest paths on a surface",
     "spheres_cylinders_cones": "round solids",
     "vectors_in_space": "points, lines and planes in space",
+    # The questions of probability and statistics.
+    "bayes_rule": "Bayes\u2019 rule",
+    "binomial_probabilities": "binomial probabilities",
+    "conditional_probability": "conditional probability",
+    "counting_arrangements": "counting arrangements and selections",
+    "draws_without_replacement": "draws without replacement",
+    "events_and_unions": "unions and independent events",
+    "expected_values": "expected values",
+    "poisson_probabilities": "Poisson probabilities",
+    "probability_densities": "probability densities",
+    "sums_of_variables": "sums of random variables",
+    "uniform_and_exponential": "uniform and exponential distributions",
+    "waiting_times": "waiting times",
+    "analysis_of_variance": "analysis of variance",
+    "chi_square_statistics": "chi-square statistics",
+    "confidence_intervals": "confidence intervals",
+    "correlation": "correlation",
+    "empirical_rule": "the 68-95-99.7 rule",
+    "lines_of_best_fit": "lines of best fit",
+    "mean_and_median": "means and medians",
+    "sample_means": "means of samples",
+    "sample_sizes": "sample sizes",
+    "standard_scores": "standard scores",
+    "test_statistics": "test statistics",
+    "variance_and_deviation": "variances and standard deviations",
 }
 
 #: The templates of each subject, in the order of `TOPICS`.  The page of a subject
@@ -267,6 +292,39 @@ GEOMETRY_SUBJECT_TEMPLATES: dict[str, tuple[str, ...]] = {
         "shortest_paths_on_surfaces",
         "spheres_cylinders_cones",
         "vectors_in_space",
+    ),
+}
+
+
+#: The same for the question types of probability and statistics.
+STATISTICS_SUBJECT_TEMPLATES: dict[str, tuple[str, ...]] = {
+    "probability": (
+        "bayes_rule",
+        "binomial_probabilities",
+        "conditional_probability",
+        "counting_arrangements",
+        "draws_without_replacement",
+        "events_and_unions",
+        "expected_values",
+        "poisson_probabilities",
+        "probability_densities",
+        "sums_of_variables",
+        "uniform_and_exponential",
+        "waiting_times",
+    ),
+    "statistics": (
+        "analysis_of_variance",
+        "chi_square_statistics",
+        "confidence_intervals",
+        "correlation",
+        "empirical_rule",
+        "lines_of_best_fit",
+        "mean_and_median",
+        "sample_means",
+        "sample_sizes",
+        "standard_scores",
+        "test_statistics",
+        "variance_and_deviation",
     ),
 }
 
@@ -984,6 +1042,7 @@ def build_daily(
     graph_parts: list[Part] | None = None,
     units_edition: Edition | None = None,
     geometry_edition: Edition | None = None,
+    statistics_edition: Edition | None = None,
     second_edition: Edition | None = None,
 ) -> Daily:
     """Return the question of the day and the changes of the results, from the logs of a report.
@@ -992,10 +1051,10 @@ def build_daily(
     logs of the picture test, its questions and the picture of the day do too; with those
     of the graph test, its questions and the graph of the day; with those of the harder
     questions, one of them and the changes of their results; with those of the physics and
-    chemistry questions and of the geometry questions, the changes of their results and, with
-    their edition, the answered ones to practise; and with those of the second edition, the
-    changes of its results.  For every edition given, all its questions come too, for the
-    pages that list them.
+    chemistry questions, of the geometry questions and of the probability and statistics
+    questions, the changes of their results and, with their edition, the answered ones to
+    practise; and with those of the second edition, the changes of its results.  For every
+    edition given, all its questions come too, for the pages that list them.
     """
     allowed = _allowed(report)
     counted = [part for part in parts if allowed(part.model)]
@@ -1010,6 +1069,7 @@ def build_daily(
         "harder": harder_edition,
         "units": units_edition,
         "geometry": geometry_edition,
+        "statistics": statistics_edition,
         "second": second_edition,
     }
     for name, other in editions(report):
@@ -1018,7 +1078,7 @@ def build_daily(
         every[name] = edition_questions(other, theirs, given[name])
         if name == "harder":
             harder = harder_question(other, theirs, today, harder_edition)
-        elif name in ("units", "geometry"):
+        elif name in ("units", "geometry", "statistics"):
             # Their subjects are no subjects of the guide, so the two do not mix.
             practice += answered_questions(every[name])
         there = [subject["key"] for subject in other.subjects]

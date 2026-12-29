@@ -46,6 +46,7 @@ from mostlyright.question_file import read_question_file
 from mostlyright.questions import (
     GEOMETRY_GENERATOR_VERSION,
     HARDER_GENERATOR_VERSION,
+    STATISTICS_GENERATOR_VERSION,
     UNITS_GENERATOR_VERSION,
 )
 from mostlyright.report import (
@@ -73,6 +74,7 @@ PARTS = {
     "harder": ("harder", "Harder questions"),
     "units": ("units", "Physics and chemistry"),
     "geometry": ("geometry", "Geometry"),
+    "statistics": ("statistics", "Probability and statistics"),
     "second": ("second", "Second edition"),
 }
 
@@ -86,6 +88,9 @@ def given() -> dict[str, Edition]:
         "units": build_edition("units-small", per_template=1, generator=UNITS_GENERATOR_VERSION),
         "geometry": build_edition(
             "geometry-small", per_template=1, salt="tests", generator=GEOMETRY_GENERATOR_VERSION
+        ),
+        "statistics": build_edition(
+            "statistics-small", per_template=1, salt="tests", generator=STATISTICS_GENERATOR_VERSION
         ),
         "second": build_edition("demo-second", per_template=2, salt="another draw"),
     }
@@ -261,7 +266,14 @@ def test_every_question_of_each_edition_at_hand_comes_with_its_answers(
 ) -> None:
     daily = state.daily
     assert daily is not None
-    assert list(daily.all_questions) == ["", "harder", "units", "geometry", "second"]
+    assert list(daily.all_questions) == [
+        "",
+        "harder",
+        "units",
+        "geometry",
+        "statistics",
+        "second",
+    ]
     for name, edition in given.items():
         found = daily.all_questions[name]
         assert [(item.id, item.level, item.prompt) for item in found] == [
@@ -270,7 +282,9 @@ def test_every_question_of_each_edition_at_hand_comes_with_its_answers(
         assert all(len(item.replies) == 1 for item in found)
     # The questions to practise are those of the guide and of the sets with subjects of their own.
     assert daily.practice == tuple(
-        item for name in ("", "units", "geometry") for item in daily.all_questions[name]
+        item
+        for name in ("", "units", "geometry", "statistics")
+        for item in daily.all_questions[name]
     )
     # An edition that is not the one of the report is not used; nor is one that is not given.
     other = build_edition("demo-second", per_template=2, salt="a third draw")
@@ -319,7 +333,7 @@ def test_every_link_of_the_site_leads_to_something_that_is_written(site: Path) -
     pages = _crawl(site)
     lists = [path for path in pages if path.startswith("questions/all/")]
     # The overview, and one page for each subject of each set.
-    assert len(lists) == 1 + 6 + 6 + 2 + 2 + 6
+    assert len(lists) == 1 + 6 + 6 + 2 + 2 + 2 + 6
     # Every one of them is in the list for search engines, and no file of an edition is.
     listed = (site / "sitemap.xml").read_text(encoding="utf-8")
     for path in lists:
@@ -337,7 +351,7 @@ def test_the_links_hold_in_every_state(state: _State, tmp_path: Path) -> None:
         "no daily": _State(report, None),
         "nothing at hand": _State(report, replace(daily, all_questions={}, practice=())),
         "guide only": _State(
-            replace(report, harder=None, second=None, units=None, geometry=None),
+            replace(report, harder=None, second=None, units=None, geometry=None, statistics=None),
             replace(daily, all_questions={"": every[""]}),
         ),
         "others only": _State(
@@ -529,6 +543,8 @@ def test_the_sets_with_subjects_of_their_own_have_list_pages(state: _State) -> N
     for folder, name, count in (
         ("units-small/physics", "Physics", 10),
         ("geometry-small/solid_geometry", "Solid geometry", 6),
+        ("statistics-small/probability", "Probability", 12),
+        ("statistics-small/statistics", "Statistics", 12),
     ):
         page = pages[f"questions/all/{folder}/index.html"]
         assert f"<h1>All questions in {name}</h1>" in page

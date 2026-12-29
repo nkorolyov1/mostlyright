@@ -40,6 +40,7 @@ from mostlyright.page import (
 from mostlyright.questions import (
     GEOMETRY_GENERATOR_VERSION,
     HARDER_GENERATOR_VERSION,
+    STATISTICS_GENERATOR_VERSION,
     UNITS_GENERATOR_VERSION,
 )
 from mostlyright.report import (
@@ -71,6 +72,7 @@ GROUPS = (
     "Harder questions",
     "Physics and chemistry",
     "Geometry",
+    "Probability and statistics",
     "Second edition",
     "Wrong-suggestion test",
     "Picture test",
@@ -140,7 +142,7 @@ def _tree(page: str) -> _Node:
 
 @pytest.fixture(scope="module")
 def files(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
-    """Small editions: harder questions, a second edition, physics and chemistry, geometry."""
+    """Small editions: harder questions, a second edition, and each set with its own subjects."""
     folder = tmp_path_factory.mktemp("editions")
     found = {
         "harder": build_edition("harder-small", per_template=1, generator=HARDER_GENERATOR_VERSION),
@@ -148,6 +150,12 @@ def files(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
         "units": build_edition("units-small", per_template=1, generator=UNITS_GENERATOR_VERSION),
         "geometry": build_edition(
             "geometry-small", per_template=1, salt="tests", generator=GEOMETRY_GENERATOR_VERSION
+        ),
+        "statistics": build_edition(
+            "statistics-small",
+            per_template=1,
+            salt="tests",
+            generator=STATISTICS_GENERATOR_VERSION,
         ),
     }
     paths = {name: folder / f"{name}.jsonl" for name in found}
@@ -193,6 +201,7 @@ def states(logs: Path, files: dict[str, Path]) -> dict[str, _State]:
         picture_parts=read_parts(logs, PICTURE_TASK_NAME)[0],
         graph_parts=read_parts(logs, GRAPH_TASK_NAME)[0],
         geometry_edition=load_edition(str(files["geometry"])),
+        statistics_edition=load_edition(str(files["statistics"])),
     )
     assert daily.question is not None
     assert daily.practice and daily.pictures and daily.graphs
@@ -202,6 +211,7 @@ def states(logs: Path, files: dict[str, Path]) -> dict[str, _State]:
         second=None,
         units=None,
         geometry=None,
+        statistics=None,
         suggestion=None,
         pictures=None,
         graphs=None,
@@ -286,8 +296,8 @@ def test_every_kind_of_page_is_written(built: dict[tuple[str, str], tuple[str, _
         "questions-topic",
         "use",
     }
-    # The answered questions of geometry have practice pages, too.
-    for subject in ("plane_geometry", "solid_geometry"):
+    # The answered questions of geometry, probability and statistics have practice pages, too.
+    for subject in ("plane_geometry", "solid_geometry", "probability", "statistics"):
         assert ("every test", f"subjects/{subject}/practice/index.html") in built
 
 
@@ -372,11 +382,15 @@ def test_the_parts_of_a_subject_follow_what_its_report_holds(
     assert parts("every test", "physics") == [counts, others]
     assert parts("every test", "chemistry") == [counts, others]
     assert parts("no question of the day", "chemistry") == [counts, others]
-    # Nor is it one of geometry.
-    for subject in ("plane_geometry", "solid_geometry"):
+    # Nor is it one of geometry, or of probability and statistics.
+    for subject in ("plane_geometry", "solid_geometry", "probability", "statistics"):
         assert parts("every test", subject) == [counts, others]
         assert parts("no question of the day", subject) == [counts, others]
-    apart = {"physics", "chemistry", "plane_geometry", "solid_geometry"}
+    apart = {
+        *("physics", "chemistry"),
+        *("plane_geometry", "solid_geometry"),
+        *("probability", "statistics"),
+    }
     seen = set()
     for (state, path), (page, _) in built.items():
         folder = path.removeprefix("subjects/").removesuffix("/index.html")
@@ -413,12 +427,16 @@ def test_an_edition_with_one_subject_lists_no_other_subjects(states: dict[str, _
     # So are those of geometry.
     more = replace(alone, geometry=states["every test"].report.geometry)
     assert shown(more)[0] == ["#counts", "#others"]
+    # And those of probability and statistics.
+    more = replace(alone, statistics=states["every test"].report.statistics)
+    assert shown(more)[0] == ["#counts", "#others"]
 
 
 def test_the_other_subjects_follow_the_sets_of_the_report(states: dict[str, _State]) -> None:
     every = states["every test"].report
     guide = [subject["key"] for subject in every.subjects]
     units, geometry = ["physics", "chemistry"], ["plane_geometry", "solid_geometry"]
+    statistics = ["probability", "statistics"]
 
     def pages(report: Report) -> dict[str, _Node]:
         """Return the pages of the subjects, by the key of the subject."""
@@ -430,10 +448,12 @@ def test_the_other_subjects_follow_the_sets_of_the_report(states: dict[str, _Sta
         return [link.attrs["href"].split("/")[-2] for link in part.all("a")]
 
     for without, sets in (
-        ({}, [units, geometry]),
-        ({"units": None}, [geometry]),
-        ({"geometry": None}, [units]),
-        ({"units": None, "geometry": None}, []),
+        ({}, [units, geometry, statistics]),
+        ({"units": None}, [geometry, statistics]),
+        ({"geometry": None}, [units, statistics]),
+        ({"statistics": None}, [units, geometry]),
+        ({"units": None, "geometry": None}, [statistics]),
+        ({"units": None, "geometry": None, "statistics": None}, []),
     ):
         shown = pages(replace(every, **without))
         assert set(shown) == {*guide, *(key for keys in sets for key in keys)}
@@ -498,8 +518,8 @@ def test_the_tables_of_runs_name_their_columns(
 ) -> None:
     _, tree = built["every test", "data/index.html"]
     tables = tree.all("table", "runs")
-    # The guide, four other editions, and three tests, of which one has no settings.
-    assert [("no-settings" in table.classes) for table in tables] == [False] * 5 + [
+    # The guide, five other editions, and three tests, of which one has no settings.
+    assert [("no-settings" in table.classes) for table in tables] == [False] * 6 + [
         True,
         False,
         False,
@@ -511,7 +531,7 @@ def test_the_tables_of_runs_name_their_columns(
             if cell.attrs["data-label"] == "Replies scored":
                 assert int(cell.text) > 0
     names = [words.text for words in tree.all("p", "runs-name")]
-    assert len(names) == 7 and all(name.startswith("Runs of the ") for name in names)
+    assert len(names) == 8 and all(name.startswith("Runs of the ") for name in names)
     _, skipped = built["skipped logs", "data/index.html"]
     [words] = skipped.all("p", "runs-name")
     assert words.text == "Logs in the folder that were not used:"
@@ -654,6 +674,7 @@ def _method_states(report: Report) -> dict[str, dict[str, object]]:
         "second": report.second,
         "units": report.units,
         "geometry": report.geometry,
+        "statistics": report.statistics,
         "suggestion": report.suggestion,
         "pictures": report.pictures,
         "graphs": report.graphs,
@@ -712,6 +733,11 @@ def test_each_rule_of_the_method_stands_once_and_in_its_order(states: dict[str, 
             for part, group, start_of in (
                 ("units", "Physics and chemistry", "The physics and chemistry questions are"),
                 ("geometry", "Geometry", "The geometry questions are"),
+                (
+                    "statistics",
+                    "Probability and statistics",
+                    "The probability and statistics questions are",
+                ),
             ):
                 assert (group in headings) == (part in told), name
                 if part in told:
@@ -741,6 +767,7 @@ def test_the_rules_stand_under_the_name_of_their_group(
         "Harder questions": ("The harder questions are",),
         "Physics and chemistry": ("The physics and chemistry questions are",),
         "Geometry": ("The geometry questions are",),
+        "Probability and statistics": ("The probability and statistics questions are",),
         "Second edition": ("The second edition holds",),
         "Wrong-suggestion test": ("The wrong-suggestion test", "A model took", "A warning of this"),
         "Picture test": ("The picture test", "The program draws", "A warning of this test"),
@@ -756,6 +783,8 @@ def test_the_rules_stand_under_the_name_of_their_group(
     [brief] = [part for part in tree.all("section", "part") if part.attrs.get("id") == "brief"]
     assert "Geometry" not in [heading.text for heading in brief.all("h3")]
     assert "eometry" not in brief.text
+    assert "Probability and statistics" not in [heading.text for heading in brief.all("h3")]
+    assert "robability and statistics" not in brief.text
 
 
 def test_a_day_with_several_changes_is_marked_after_its_first(

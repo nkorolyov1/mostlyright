@@ -9,6 +9,7 @@ from mostlyright.questions import (
     GEOMETRY_GENERATOR_VERSION,
     HARDER_GENERATOR_VERSION,
     LEVELS,
+    STATISTICS_GENERATOR_VERSION,
     SUBJECTS,
     TEMPLATES,
     UNITS_GENERATOR_VERSION,
@@ -33,9 +34,12 @@ def test_every_subject_has_four_templates() -> None:
 
 def test_the_subjects_of_the_guide_come_first_and_those_of_the_other_sets_after_them() -> None:
     geometry = ["plane_geometry", "solid_geometry"]
-    assert list(SUBJECTS) == [*subjects_of(), "physics", "chemistry", *geometry]
+    statistics = ["probability", "statistics"]
+    assert list(SUBJECTS) == [*subjects_of(), "physics", "chemistry", *geometry, *statistics]
     assert subjects_of(GEOMETRY_GENERATOR_VERSION) == geometry
     assert [SUBJECTS[key] for key in geometry] == ["Plane geometry", "Solid geometry"]
+    assert subjects_of(STATISTICS_GENERATOR_VERSION) == statistics
+    assert [SUBJECTS[key] for key in statistics] == ["Probability", "Statistics"]
     assert subjects_of(HARDER_GENERATOR_VERSION) == subjects_of()
     assert subjects_of(UNITS_GENERATOR_VERSION) == ["physics", "chemistry"]
     assert (SUBJECTS["physics"], SUBJECTS["chemistry"]) == ("Physics", "Chemistry")
