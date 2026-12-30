@@ -286,6 +286,7 @@ def test_every_kind_of_page_is_written(built: dict[tuple[str, str], tuple[str, _
     kinds = {_kind(path) for state, path in built if state == "every test"}
     assert kinds == LONG | {
         "about",
+        "check",
         "cite",
         "graphs",
         "pictures",
@@ -547,8 +548,9 @@ def test_the_buttons_copy_what_is_on_the_page(
         for button in buttons:
             assert ids[button.attrs["data-copy"]].text, (state, path)
             assert "hidden" in button.attrs
+        # The page "Check an answer" reads formulas with the script of the answer boxes.
         assert page.count(f"<script>{CHECK_SCRIPT}</script>") == (
-            bool(buttons) or 'class="try"' in page
+            bool(buttons) or 'class="try"' in page or _kind(path) == "check"
         ), (state, path)
         if _kind(path) == "cite":
             words, entries = tree.all("p", "cite-words"), tree.all("pre")

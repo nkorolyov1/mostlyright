@@ -42,6 +42,12 @@
   var WORDS = Object.keys(FUNCTIONS).concat(Object.keys(ALIASES), INFINITY, ["pi"])
     .sort(function (a, b) { return b.length - a.length; });
   var INTEGRATION_CONSTANTS = ["C", "c", "K", "k"];
+  /* More names of functions.  Only the page "Check an answer" reads them (verify.js),
+     which computes them itself: an answer box reads the names above and no others. */
+  var WIDE = ["sech", "csch", "coth", "asec", "acsc", "log10", "log2"];
+  var WIDE_ALIASES = { arcsec: "asec", arccsc: "acsc" };
+  var WIDE_WORDS = WORDS.concat(WIDE, Object.keys(WIDE_ALIASES))
+    .sort(function (a, b) { return b.length - a.length; });
   var RANK = { equal: 0, approx: 1, undefined: 2, different: 3 };
 
   function Unread() {}
@@ -162,10 +168,11 @@
   }
 
   /* With `scientific`, 2e-1 is 0.2; without, it is 2e - 1.  The checker of the guide
-     reads it both ways. */
-  function tokenize(text, scientific) {
+     reads it both ways.  With `wide`, the further names of functions are read too. */
+  function tokenize(text, scientific, wide) {
     var out = [];
     var at = 0;
+    var words = wide ? WIDE_WORDS : WORDS;
     while (at < text.length) {
       var rest = text.slice(at);
       var space = /^\s+/.exec(rest);
@@ -179,10 +186,11 @@
       }
       if (/^[A-Za-z]/.test(rest)) {
         var word = null;
-        for (var w = 0; w < WORDS.length; w += 1) {
-          if (rest.slice(0, WORDS[w].length).toLowerCase() === WORDS[w]) { word = WORDS[w]; break; }
+        for (var w = 0; w < words.length; w += 1) {
+          if (rest.slice(0, words[w].length).toLowerCase() === words[w]) { word = words[w]; break; }
         }
-        out.push({ kind: "name", value: word ? ALIASES[word] || word : rest.charAt(0) });
+        out.push({ kind: "name",
+          value: word ? ALIASES[word] || WIDE_ALIASES[word] || word : rest.charAt(0) });
         at += word ? word.length : 1;
         continue;
       }
@@ -299,7 +307,8 @@
     if (token.kind === "name") {
       if (token.value === "pi") { return { op: "num", value: Math.PI }; }
       if (INFINITY.indexOf(token.value) >= 0) { return { op: "num", value: Infinity }; }
-      if (Object.prototype.hasOwnProperty.call(FUNCTIONS, token.value)) {
+      if (Object.prototype.hasOwnProperty.call(FUNCTIONS, token.value) ||
+          WIDE.indexOf(token.value) >= 0) {
         return this.applied(token.value);
       }
       if (this.names.indexOf(token.value) >= 0) { return { op: "var", name: token.value }; }
@@ -375,12 +384,12 @@
   }
 
   /* Every reading of a text: two ways to read juxtaposition, and two for log. */
-  function readings(text, names, constants) {
+  function readings(text, names, constants, wide) {
     var found = [];
     var seen = {};
     var ways = [];
     (/\d[eE][-+]?\d/.test(text) ? [false, true] : [false]).forEach(function (scientific) {
-      var tokens = tokenize(text, scientific);
+      var tokens = tokenize(text, scientific, wide);
       ways.push({ tokens: tokens, tight: false }, { tokens: tokens, tight: true });
     });
     ways.forEach(function (way) {
@@ -401,6 +410,7 @@
           decimal: decimal,
           pure: pureDecimal(node),
           node: node,
+          log10: log10,
           at: function (env) { return value(node, env || {}, log10); }
         });
       });
@@ -1439,8 +1449,14 @@
     }
   }
 
+  /* What the page "Check an answer" takes from this script: its script (verify.js) reads
+     formulas and units with these, and computes with its own code. */
+  var PARTS = { Unread: Unread, normal: normal, tokenize: tokenize, readings: readings,
+    splitTop: splitTop, readQuantity: readQuantity, sameDimension: sameDimension,
+    quantity: QUANTITY };
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { check: check, quantity: QUANTITY };
+    module.exports = { check: check, quantity: QUANTITY, parts: PARTS };
   }
   if (typeof document === "undefined") { return; }
 
@@ -1553,4 +1569,5 @@
   Array.prototype.forEach.call(document.querySelectorAll("form.try[data-check]"), attach);
   Array.prototype.forEach.call(document.querySelectorAll("[data-practice]"), practise);
   Array.prototype.forEach.call(document.querySelectorAll("button[data-copy]"), copying);
+  if (typeof MOSTLYRIGHT_VERIFY === "function") { MOSTLYRIGHT_VERIFY(PARTS); }
 })();

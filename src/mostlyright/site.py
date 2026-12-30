@@ -42,7 +42,7 @@ from .daily import (
 )
 from .edition import made_from_question_file
 from .fonts import credit as typeface_credit
-from .inner_style import BATCH_STYLE, READERS_STYLE, WITHDRAWN_STYLE
+from .inner_style import BATCH_STYLE, READERS_STYLE, VERIFY_STYLE, WITHDRAWN_STYLE
 from .mathml import text_with_math
 from .naming import NAME, TITLE
 from .page import (
@@ -52,6 +52,7 @@ from .page import (
     OTHERS,
     PICTURES_ADDRESS,
     PRACTISED_APART,
+    VERIFY_ADDRESS,
     Citation,
     Site,
     addressed,
@@ -110,6 +111,7 @@ from .page import (
     topic,
     units_check,
     upper_first,
+    verify_line,
     version_day,
     with_plan,
 )
@@ -1868,6 +1870,278 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
     return _Page("How to use it", "use/", "../", "use", inner, main)
 
 
+#: The kinds of exercise of the page "Check an answer": the value of the choice, its name in
+#: the choice, its question, and its boxes as (name, label, example, how to write it, width).
+#: A narrow box starts with its example in it.
+_VERIFY_LETTERS = "As in a, b. Leave it empty if there are none."
+_VERIFY_KINDS = (
+    (
+        "derivative",
+        "Derivative",
+        "Is this the derivative of that function?",
+        (
+            ("function", "The function", "x^2*sin(x)", "", "wide"),
+            ("answer", "The answer to check", "2x*sin(x) + x^2*cos(x)", "", "wide"),
+            ("variable", "Variable", "x", "", "narrow"),
+            ("letters", "Other letters that stand for numbers", "", _VERIFY_LETTERS, ""),
+        ),
+    ),
+    (
+        "antiderivative",
+        "Antiderivative",
+        "Is this an antiderivative of that function?",
+        (
+            ("function", "The function", "1/(x^2 + 1)", "", "wide"),
+            ("answer", "The answer to check", "arctan(x) + C", "", "wide"),
+            ("variable", "Variable", "x", "", "narrow"),
+            ("letters", "Other letters that stand for numbers", "", _VERIFY_LETTERS, ""),
+        ),
+    ),
+    (
+        "equation",
+        "Equation",
+        "Does this value solve that equation?",
+        (
+            ("equation", "The equation", "x^2 - 5x + 6 = 0", "", "wide"),
+            (
+                "answer",
+                "The value to check",
+                "2, 3",
+                "Several values are checked one by one, with commas between them.",
+                "wide",
+            ),
+            ("variable", "Unknown", "x", "", "narrow"),
+            ("letters", "Other letters that stand for numbers", "", _VERIFY_LETTERS, ""),
+        ),
+    ),
+    (
+        "equal",
+        "Two expressions",
+        "Are these two expressions equal?",
+        (
+            ("first", "The first expression", "sin(2x)", "", "wide"),
+            ("second", "The second expression", "2 sin(x) cos(x)", "", "wide"),
+            ("letters", "Letters in them", "x", "", "narrow"),
+        ),
+    ),
+    (
+        "number",
+        "Two numbers",
+        "Is this the same number, also with a unit?",
+        (
+            ("first", "The first number", "72 km/h", "", "wide"),
+            ("second", "The second number", "20 m/s", "", "wide"),
+        ),
+    ),
+)
+
+#: The functions that the page "Check an answer" reads, as the page lists them.
+VERIFY_FUNCTIONS = (
+    "sqrt", "cbrt", "exp", "ln", "log10", "log2", "abs",
+    "sin", "cos", "tan", "sec", "csc", "cot",
+    "arcsin", "arccos", "arctan", "arcsec", "arccsc",
+    "sinh", "cosh", "tanh", "sech", "csch", "coth",
+    "arcsinh", "arccosh", "arctanh",
+)  # fmt: skip
+#: The units that it names as examples; it reads more.
+VERIFY_UNITS = ("m", "g", "s", "min", "h", "N", "J", "W", "Pa", "bar", "atm", "L", "mol", "A", "V",
+                "K", "°C")  # fmt: skip
+
+
+def _verify_form() -> str:
+    """Return the form of the page "Check an answer".
+
+    It stays hidden until its script runs, so a browser without scripts shows no
+    form that does nothing.  The script reads the kind that is chosen and the boxes
+    of that kind, and writes what it found as plain text.  No box has a name, and
+    the choice of the kind stands outside the form: a browser has nothing to send
+    even if the form were submitted.
+    """
+    choice, blocks = [], []
+    for position, (kind, name, question, boxes) in enumerate(_VERIFY_KINDS):
+        checked = " checked" if position == 0 else ""
+        choice.append(
+            f'<label><input type="radio" name="kind" value="{kind}"{checked}>{name}</label>'
+        )
+        fields = []
+        for box, label, example, how, width in boxes:
+            ident = f"verify-{kind}-{box}"
+            starts = f' value="{escape(example, quote=True)}"' if width == "narrow" else ""
+            said = f"As in <code>{escape(example)}</code>." if example and width != "narrow" else ""
+            if how:
+                said = f"{said} {how}".strip()
+            hint = f'<p class="verify-as" id="{ident}-as">{said}</p>' if said else ""
+            described = f' aria-describedby="{ident}-as"' if said else ""
+            css = f" verify-{width}" if width else ""
+            fields.append(
+                f'<div class="verify-field{css}"><label for="{ident}">{label}</label>'
+                f'<input id="{ident}" data-box="{box}" type="text" autocomplete="off" '
+                f'autocapitalize="off" spellcheck="false"{starts} '
+                f'data-example="{escape(example, quote=True)}"{described}>{hint}</div>'
+            )
+        blocks.append(
+            f'<div class="verify-fields" data-kind="{kind}">'
+            f'<p class="verify-ask">{question}</p>{"".join(fields)}</div>'
+        )
+    return (
+        '<div class="verify" data-verify hidden>'
+        '<fieldset class="verify-kinds"><legend>What is the exercise about?</legend>'
+        f'<div class="verify-choice">{"".join(choice)}</div></fieldset>'
+        f'<form class="verify-form">{"".join(blocks)}'
+        '<div class="verify-actions"><button type="submit">Check</button>'
+        '<button type="button" data-example>Fill in an example</button></div></form>'
+        '<div class="verify-result" role="status"></div>'
+        '<p class="verify-private">Nothing you type is sent anywhere.</p></div>'
+    )
+
+
+def _check() -> _Page:
+    """Return the page that checks an answer of the reader's by computation, in the browser."""
+    inner = (
+        "<h1>Check an answer</h1>"
+        '<p class="lead">Type an exercise and the answer that an AI model gave you, or your '
+        "own. This page checks the answer by computation, in your browser, and says so when "
+        "it cannot.</p>"
+    )
+    functions = ", ".join(f"<code>{name}</code>" for name in VERIFY_FUNCTIONS)
+    units = ", ".join(f"<code>{escape(unit)}</code>" for unit in VERIFY_UNITS)
+    parts = [
+        _Part(
+            "What it checks",
+            "kinds",
+            intro="<p>Five kinds of exercise whose answer can be checked by computing.</p>",
+            body=(
+                '<ul class="verify-notes">'
+                "<li><strong>A derivative.</strong> You give a function and an answer. The page "
+                "checks whether the answer is the derivative of the function.</li>"
+                "<li><strong>An antiderivative.</strong> The page checks whether the derivative "
+                "of the answer is the function. The answer may have a constant of integration, "
+                "written <code>C</code>, or not.</li>"
+                "<li><strong>A solution of an equation.</strong> You give the equation and one "
+                "value or several. The page puts each value into the equation. It does not "
+                "look for other solutions.</li>"
+                "<li><strong>Two expressions.</strong> The page checks whether they have the "
+                "same value wherever it can compute both: a result before and after "
+                "simplifying, for instance.</li>"
+                "<li><strong>Two numbers.</strong> With a unit or without: "
+                "<code>72 km/h</code> and <code>20 m/s</code> are the same speed, and "
+                "<code>sqrt(8)</code> is the same number as <code>2 sqrt(2)</code>.</li></ul>"
+            ),
+        ),
+        _Part(
+            "The three results",
+            "results",
+            intro="<p>The page never says that an answer is right. It says what it found.</p>",
+            body=(
+                '<ul class="verify-notes">'
+                "<li><strong>No difference found.</strong> The two agreed at every point "
+                "where the page could compute both: at least eight points, three of them not "
+                "round numbers. That is strong evidence and no proof. The page looks at up to "
+                "82 points between \N{MINUS SIGN}30 and 100, and two formulas that differ only "
+                "elsewhere look the same to it.</li>"
+                "<li><strong>A difference.</strong> The page found a point where the two are "
+                "clearly apart, and says which two: the answer is not the derivative of the "
+                "function, for instance. It shows the point and both values, so that you can "
+                "check it with a calculator.</li>"
+                "<li><strong>This cannot be checked here.</strong> The page could not compute "
+                "both at enough points, or it could not read what you typed. It says what it "
+                "could not do. When what you typed can be read in two ways and the result "
+                "depends on which, it says that. It does not guess.</li></ul>"
+            ),
+        ),
+        _Part(
+            "How it checks",
+            "how",
+            intro="<p>By computing numbers. No AI model takes part.</p>",
+            body=(
+                "<p>The page does not rearrange a formula. For a derivative, it takes values "
+                "of the variable: round ones such as 2, 3 and 0.5, and others such as 0.37. "
+                "At each one it computes the derivative of your function by the rules of "
+                "differentiation, and the value of the answer, and compares the two. For an "
+                "antiderivative it differentiates the answer instead. Other letters get "
+                "values of their own.</p>"
+                "<p>Every value is computed together with a bound on its rounding error. A "
+                "difference counts only when two values are clearly further apart than "
+                "rounding can explain, and a point counts as agreeing only when both values "
+                "are known closely. Where a formula has no value, as <code>ln(x)</code> at "
+                "\N{MINUS SIGN}1, the point is left out. When only one of the two has a "
+                "value at a point, the result says so.</p>"
+                "<p>Your formulas are read by the program that reads the answers in the "
+                "practice questions of the guide. Under each result, the page shows how it "
+                "read them.</p>"
+            ),
+        ),
+        _Part(
+            "How to write it",
+            "write",
+            intro="<p>As you would type it into a calculator. LaTeX is read too.</p>",
+            body=(
+                '<ul class="verify-notes">'
+                "<li>Multiplication is <code>*</code>, or nothing: <code>2x</code>, "
+                "<code>3 sin(x)</code>, <code>(x+1)(x-1)</code>. A power is <code>^</code>: "
+                "<code>x^2</code>, <code>e^(2x)</code>. Put brackets around a denominator: "
+                "<code>1/(2x)</code>.</li>"
+                "<li>Some texts can be read in two ways, as <code>1/2x</code> can. The page "
+                "shows how it read yours. When another reading would change the result, it "
+                "gives no verdict and says that the result depends on the reading.</li>"
+                f"<li>It reads these functions: {functions}. Angles are in radians. "
+                "<code>|x|</code> is read as <code>abs(x)</code>.</li>"
+                "<li><code>log</code> alone can mean <code>ln</code> or <code>log10</code>. "
+                "The page tries both, and when they give different results it says so "
+                "instead of choosing.</li>"
+                "<li><code>pi</code> and <code>e</code> are the numbers. Every other letter is "
+                "a single letter that you name in its box: <code>xy</code> means "
+                "<code>x</code> times <code>y</code>.</li>"
+                "<li>Write a decimal with a point, as in <code>1.5</code>. A rounded number is "
+                "another number: <code>0.333</code> is not <code>1/3</code>.</li>"
+                f"<li>A number can have a unit, such as {units}, also with a prefix: "
+                "<code>1.2 kPa</code>, <code>25 °C</code>.</li>"
+                "<li>In LaTeX: <code>\\frac{1}{2}</code>, <code>\\sqrt{x}</code>, "
+                "<code>\\sin x</code>.</li></ul>"
+            ),
+        ),
+        _Part(
+            "What it does not do",
+            "limits",
+            intro="<p>It is a calculator for one question: are these two the same?</p>",
+            body=(
+                '<ul class="verify-notes">'
+                "<li>It does not read an exercise in words, and it solves nothing. You type "
+                "the exercise as a formula, and the answer to check.</li>"
+                "<li>It checks the final answer, not the steps, and not its form: it cannot "
+                "tell whether an answer is simplified or factored as your course asks.</li>"
+                "<li>It reads the functions listed above and nothing else: no integral signs, "
+                "sums, limits, matrices or complex numbers.</li>"
+                "<li>It computes with about 15 significant figures, and it counts two values "
+                "as agreeing when it knows that they are the same to 12. Two formulas that are "
+                "closer than that at every point look the same to it, and it does not compare "
+                "two numbers of more than 13 figures.</li>"
+                "<li>Nothing you type is sent anywhere. The check runs in your browser.</li>"
+                "</ul>"
+                '<p>For a question that this page cannot check, see <a href="../use/#own">Your '
+                "own question</a>.</p>"
+            ),
+        ),
+    ]
+    main = (
+        '<section class="verify-sheet" aria-labelledby="verify-title">'
+        '<h2 class="vh" id="verify-title">The check</h2>'
+        f"{_verify_form()}"
+        '<noscript><p class="verify-off">The check runs in your browser and needs scripts, '
+        "which are switched off here.</p></noscript></section>"
+        f"{_parts(parts)}"
+    )
+    return _Page(
+        "Check an answer",
+        VERIFY_ADDRESS,
+        "../",
+        "check",
+        inner,
+        main,
+        head=f"<style>{VERIFY_STYLE}</style>",
+    )
+
+
 def _own_question(report: Report, *, readers: bool) -> _Part:
     """Return how a reader can use the results for a question of their own.
 
@@ -1888,15 +2162,17 @@ def _own_question(report: Report, *, readers: bool) -> _Part:
         "with your course notes or your teacher. If they agree, that is a good sign, not a "
         "proof: two models can make the same mistake.</li>"
     )
-    cannot, send = (
-        "The guide cannot check a question of your own: it measures the models on its own "
-        "questions, whose right answers are known.",
+    # The page "Check an answer" tests an answer of the reader's, so the part no longer
+    # says that the guide cannot check a question of the reader's own.
+    limit, send = (
+        "The guide does not ask the models a question of your own: it measures them on its "
+        "own questions, whose right answers are known.",
         "",
     )
     if readers:
-        cannot = (
-            "The guide cannot check a question of your own on the spot: it measures the models "
-            "on questions whose right answers are known."
+        limit = (
+            "The guide does not ask the models a question of your own on the spot: it measures "
+            "them on questions whose right answers are known."
         )
         send = (
             "<p>If you know the right answer to your question, you can send it in. If it "
@@ -1907,8 +2183,8 @@ def _own_question(report: Report, *, readers: bool) -> _Part:
     return _Part(
         "Your own question",
         "own",
-        intro=f"<p>{cannot} What it measured can still help you.</p>",
-        body=f'<ol class="steps">{steps}</ol>{send}',
+        intro=f"<p>{limit} What it measured can still help you.</p>",
+        body=(f'<ol class="steps">{steps}</ol><p>{verify_line(f"../{VERIFY_ADDRESS}")}</p>{send}'),
         on_heading=True,
     )
 
@@ -2674,6 +2950,7 @@ def render_site(
     pages = {
         "questions/index.html": _archive(report, daily, site=site),
         "use/index.html": _use(report, daily, site=site, code_link=code_link),
+        f"{VERIFY_ADDRESS}index.html": _check(),
         "method/index.html": _method_page(
             report, report_link=site.report_link, contact=site.contact
         ),

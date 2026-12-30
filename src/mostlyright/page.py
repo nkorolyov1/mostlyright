@@ -915,6 +915,7 @@ def band(inner: str, *, menu: str = "", home: str | None = None) -> str:
 PAGES = (
     ("", "Results"),
     ("questions/", "Questions"),
+    ("check/", "Check an answer"),
     ("use/", "How to use it"),
     ("method/", "Method"),
     ("data/", "Data"),
@@ -4254,6 +4255,22 @@ def browse_line(report: Report, daily: Daily | None, address: str) -> str:
     )
 
 
+#: The folder of the page "Check an answer", relative to the main page.
+VERIFY_ADDRESS = "check/"
+
+
+def verify_line(address: str) -> str:
+    """Return the sentence that leads to the page "Check an answer".
+
+    `address` is the address of that page, from the page that says the sentence.
+    """
+    return (
+        f'<a href="{escape(address, quote=True)}">Check an answer</a> tests an answer that you '
+        "have, from a model or your own, by computation: a derivative, an antiderivative, a "
+        "solution of an equation, a formula in another form, or a number."
+    )
+
+
 def edition_address(edition: str) -> str | None:
     """Return the file of an edition, relative to the main page, or None.
 
@@ -4742,6 +4759,9 @@ def version_day(report: Report, daily: Daily | None) -> str:
 
 #: The script of the answer boxes, of practice and of the copy buttons.
 CHECK_SCRIPT = resources.files(__package__).joinpath("check.js").read_text(encoding="utf-8")
+#: The script of the page "Check an answer".  It comes before the script of the answer
+#: boxes, which hands it the reader of formulas when it has run.
+VERIFY_SCRIPT = resources.files(__package__).joinpath("verify.js").read_text(encoding="utf-8")
 
 
 #: The script of the button that opens and closes all the answers of a page.
@@ -4787,8 +4807,13 @@ def document(
         layout: for a page around the main page, the classes of its layout; it then has
             the style of those pages too.
     """
-    checks = any(mark in body for mark in ('class="try"', "data-practice", "data-copy="))
+    verifies = '<div class="verify" data-verify ' in body
+    checks = verifies or any(
+        mark in body for mark in ('class="try"', "data-practice", "data-copy=")
+    )
     more = f"<script>{CHECK_SCRIPT}</script>" if checks else ""
+    if verifies:
+        more = f"<script>{VERIFY_SCRIPT}</script>{more}"
     if '<button type="button" data-answers ' in body:
         more += f"<script>{ANSWERS_SCRIPT}</script>"
     words = escape(" ".join((description or DESCRIPTION).split()), quote=True)

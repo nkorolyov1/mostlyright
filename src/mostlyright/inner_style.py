@@ -585,3 +585,71 @@ WITHDRAWN_STYLE = """
 BATCH_STYLE = """
 .guide .batch code{overflow-wrap:anywhere}
 """
+
+
+#: The style of the page "Check an answer": a sheet with the exercise, and under it what
+#: the check found.
+VERIFY_STYLE = """
+.verify-sheet{background:var(--surface);border:2px solid var(--rule);border-radius:1.125rem;
+  padding:1.75rem 2rem 2rem;max-width:52rem;margin:2.5rem 0 3rem}
+.verify-kinds{border:0;margin:0 0 1.75rem;padding:0;min-width:0}
+.verify-kinds legend{font:600 .9375rem/1.4 var(--sans);padding:0;margin:0 0 .625rem}
+.verify-choice{display:flex;flex-wrap:wrap;gap:.5rem}
+.verify-choice label{position:relative;display:inline-flex;align-items:center;
+  min-height:2.75rem;padding:.375rem 1rem;border:2px solid var(--rule);border-radius:999px;
+  font:600 .9375rem/1.2 var(--sans);cursor:pointer;background:var(--surface)}
+.verify-choice input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.verify-choice label:hover{background:var(--accent-wash)}
+.verify-choice label:has(input:checked){background:var(--accent);color:var(--accent-ink)}
+.verify-choice label:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:3px}
+.guide .verify-ask{font:800 1.625rem/1.2 var(--display);margin:0 0 1.25rem;max-width:none}
+.verify-fields{display:grid;grid-template-columns:minmax(0,9rem) minmax(0,1fr);
+  gap:1.125rem 1.25rem}
+.verify-field{min-width:0}
+.verify-wide,.verify-fields .verify-ask{grid-column:1 / -1}
+.verify-field label{display:block;font:600 .9375rem/1.4 var(--sans);margin:0 0 .375rem}
+.verify-field input{box-sizing:border-box;width:100%;min-height:3rem;margin:0;color:var(--ink);
+  background:var(--surface);
+  font:1.0625rem/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  border:2px solid var(--rule);border-radius:.625rem;padding:.5rem .875rem}
+.guide .verify-as{font:.8125rem/1.45 var(--sans);color:var(--ink-2);margin:.375rem 0 0;
+  max-width:none}
+.guide .verify-sheet code,.guide .verify-notes code{
+  font:.9375em/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.verify-actions{display:flex;flex-wrap:wrap;gap:.625rem;margin:1.5rem 0 0}
+.guide .verify-actions button[type=submit]{background:var(--ink);border-color:var(--ink);
+  color:var(--surface);padding:.5rem 1.75rem}
+.guide .verify-actions button[type=submit]:hover{background:var(--ink-2);
+  border-color:var(--ink-2)}
+.verify-result{margin:1.5rem 0 0;padding:1.125rem 1.25rem 1.25rem;border-radius:.875rem;
+  border:2px solid var(--rule)}
+.verify-result:empty{display:none}
+.guide .verify-result p{font:1rem/1.5 var(--sans);margin:.5rem 0 0;max-width:none;
+  overflow-wrap:anywhere}
+.guide .verify-result .verify-head{font:800 1.375rem/1.25 var(--display);margin:0}
+.verify-right{background:var(--good-wash)}
+.verify-right .verify-head{color:var(--good)}
+.verify-wrong{background:var(--critical-wash)}
+.verify-wrong .verify-head{color:var(--critical-ink)}
+.verify-unsure{background:var(--accent-wash)}
+.verify-plain{background:var(--wash)}
+.verify-read{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.375rem 1rem;
+  margin:1rem 0 0;padding:.875rem 0 0;border-top:1px solid var(--axis)}
+.verify-read dt{font:.8125rem/1.7 var(--sans);color:var(--ink-2)}
+.verify-read dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.guide .verify-private,.guide .verify-off{font:.8125rem/1.45 var(--sans);color:var(--ink-2);
+  margin:1.25rem 0 0;max-width:none}
+.guide .verify-off{font-size:1rem;color:var(--ink);margin:0}
+.guide .verify-notes{list-style:none;margin:0;padding:0}
+.guide .verify-notes>li{padding:.75rem 0;border-top:1px solid var(--hairline);max-width:40rem}
+.guide .verify-notes>li:first-child{border-top:0;padding-top:0}
+@media (max-width:40rem){
+  .verify-sheet{padding:1.25rem 1.125rem 1.5rem;margin:1.5rem 0 2rem}
+  .guide .verify-ask{font-size:1.375rem}
+  .verify-fields{grid-template-columns:minmax(0,1fr)}
+  .verify-narrow input{max-width:9rem}
+  .verify-read{grid-template-columns:minmax(0,1fr);gap:0}
+  .verify-read dd{margin:0 0 .5rem}
+  .verify-actions button{flex:1 1 auto}
+}
+"""

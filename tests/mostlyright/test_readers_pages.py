@@ -19,7 +19,7 @@ from mostlyright import site as site_module
 from mostlyright.cli import main
 from mostlyright.daily import Daily, build_daily
 from mostlyright.edition import load_edition
-from mostlyright.page import Site, banner, render_page
+from mostlyright.page import Site, banner, render_page, verify_line
 from mostlyright.readers import load_batches
 from mostlyright.report import ReadersAnswer, Report, collect, read_parts, utc_day
 from mostlyright.site import (
@@ -182,7 +182,8 @@ def test_without_the_option_nothing_names_the_page(states: dict[str, _State]) ->
             for note in (NOTE, WITHDRAWAL_NOTE) if path == METHOD else ():
                 told = told.replace(note, "")
             assert "readers/" not in told and "Readers’ questions" not in told, (name, path)
-        assert "The guide cannot check a question of your own: it measures" in pages[USE], name
+        own = "The guide does not ask the models a question of your own: it measures them"
+        assert own in pages[USE] and "cannot check a question" not in pages[USE], name
         assert "Your own exercises" not in pages[USE], name
         # The pages that change differ by what the option adds, and no other page does.  The one
         # with all the questions is there only with the edition.
@@ -258,11 +259,14 @@ def test_how_to_use_it_says_how_to_send_a_question(
         page = state.pages(WITH, code_link)[USE]
         own = _part(page, "Your own question")
         assert (
-            "<p>The guide cannot check a question of your own on the spot: it measures the models "
-            "on questions whose right answers are known. What it measured can still help you.</p>"
+            "<p>The guide does not ask the models a question of your own on the spot: it "
+            "measures them on questions whose right answers are known. What it measured can "
+            "still help you.</p>"
         ) in own, name
+        # An answer that the reader has can be tested on the spot, on a page of its own.
         assert (
-            "</ol><p>If you know the right answer to your question, you can send it in. If it can "
+            f"</ol><p>{verify_line('../check/')}</p>"
+            "<p>If you know the right answer to your question, you can send it in. If it can "
             "be checked by computation, every model of the guide is asked it, and a page shows "
             f"what each of them answered: {READERS}.</p></div>"
         ) in own, name

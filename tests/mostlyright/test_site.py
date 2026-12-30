@@ -889,11 +889,25 @@ def test_the_page_about_says_why_what_comes_next_and_what_the_pages_keep(
             " action=",
         ):
             assert absent not in text, (page, absent)
-        # The only forms are the boxes for an answer.  Their field has no name, so a
-        # browser has nothing to send even if the form were submitted.
-        assert text.count("<form") == text.count('<form class="try" data-check="'), page
-        for field in re.findall(r"<input[^>]*>", text):
-            assert " name=" not in field, (page, field)
+        # The only forms are the boxes for an answer and the form of the page "Check an
+        # answer".  No field of a form has a name, so a browser has nothing to send even
+        # if a form were submitted.
+        forms = re.findall(r"<form.*?</form>", text, flags=re.DOTALL)
+        assert len(forms) == text.count("<form"), page
+        for form in forms:
+            assert form.startswith(('<form class="try" data-check="', '<form class="verify-form">'))
+            assert " name=" not in form, (page, form[:200])
+        # The only fields with a name choose the kind of exercise on that page; they
+        # stand outside its form, so they belong to no form at all.
+        outside = text
+        for form in forms:
+            outside = outside.replace(form, "")
+        for field in re.findall(r"<input[^>]*>", outside):
+            assert " name=" not in field or field.startswith('<input type="radio" name="kind" '), (
+                page,
+                field,
+            )
+            assert " form=" not in field, (page, field)
 
 
 def test_the_page_about_says_what_the_web_server_notes_only_when_visits_are_counted(
