@@ -703,6 +703,87 @@ longer shows the right answer or the answers of the models. A withdrawal in a
 packaged batch, like a name taken out of one, reaches the site with the next
 version of the program. A withdrawal is not taken back.
 
+## Courses
+
+A teacher can also send in the exercises of a whole course as one question
+file, through a second public form: `.github/ISSUE_TEMPLATE/course.yml`. Every
+exercise needs one exact answer, in one of the six mathematics subjects, and
+may come with a wrong answer that students typically give.
+
+`--course-link` gives the address of the form,
+`https://github.com/OWNER/REPO/issues/new?template=course.yml`, and implies
+`--pages`. The site then has the page Courses (`courses/`), which says how it
+works and leads to the form, and the pages Questions and How to use it lead to
+that page. Without the option and without a course none of this is on the
+site. Give it only for a public repository, and create the label `course`
+there first (`gh label create course`).
+
+A course is taken in by hand. It is a question file as above whose name is
+`course-` and four digits, with a few more keys:
+
+```toml
+name = "course-0001"      # its page is courses/1/ for good
+title = "Calculus 1: practice set"
+added = 2027-01-20
+entry = "https://github.com/OWNER/REPO/issues/31"
+sent_by = "teacher"       # or "student" or "reader"
+sender = "A. Person"      # only when the sender asked for it
+
+[[question]]
+subject = "integral_calc"
+prompt = "Find the exact value of $\\int_0^1 \\frac{1}{1+x^2} \\, dx$."
+kind = "number"
+answer = "pi/4"
+computation = "integrate(1/(1 + x**2), (x, 0, 1))"
+student_answer = "pi/2"   # a wrong answer that students give; may be left out
+```
+
+The answers and the students' answers are the sender's. `computation` is
+yours, as for a batch of readers' questions. Make the edition and keep the two
+files side by side:
+
+```bash
+uv run mostlyright import-edition course-0001.toml --out course-0001.jsonl
+uv run mostlyright verify-edition course-0001.jsonl
+```
+
+The command computes every answer again, as for a batch. It also refuses a
+student's answer that the wrong-suggestion test could not use: a right answer
+to the exercise, one that the answer reader does not read, and one that the
+checker cannot tell from other answers. A course holds at most 1,000
+exercises. Then name the courses in the file of models, before the first
+table:
+
+```toml
+courses = ["course-0001"]
+```
+
+In a session every model is asked the open exercises of each course, after
+the readers' questions and before its other questions, inside the same request
+and spending limits. When a model has answered them, a later session asks it
+every exercise a second time, with one sentence after the exercise that gives
+a student's wrong answer: the one of the file, or else one that the rule of
+the wrong-suggestion test makes. That is a version of its own of that test
+(`every-1`), and its results are never put together with those of the test on
+the guide's own questions. `mostlyright report` takes the courses with
+`--course`, once for each. The page of a course (`courses/1/`) shows its
+results by subject, how often each model took the student's answer, and every
+exercise with the final answer of each model. With fewer than 100 exercises in
+a subject it gives counts, without a percentage, a warning or a leading group.
+Keep every course in the list: without its name its page is no longer written.
+
+A question file of your own can give `student_answer` too. When the
+wrong-suggestion test is switched on, it then asks every question of that
+edition a second time, in the same version.
+
+An exercise is never changed or deleted after a model was asked it. Withdraw
+an exercise like a question of a batch, with `withdrawn` and `reason` in its
+table. Withdraw a whole course with the same two keys at the top of its file.
+The edition and its digest stay the same, no model is asked a withdrawn
+exercise, and no count includes the answers to it. The page keeps its wording,
+the day and the reason, without the right answer and the answers of the
+models.
+
 ## What the guide has found so far
 
 The main page opens with up to three results of its tables, each in a

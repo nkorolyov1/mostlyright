@@ -22,6 +22,7 @@ from .edition import (
     DEFAULT_PER_TEMPLATE,
     Edition,
     build_edition,
+    is_course,
     is_readers_batch,
     load_edition,
     load_geometry_edition,
@@ -45,6 +46,7 @@ from .rules import DEFAULT_RULES
 from .stats import binomial_upper_tail, smallest_count_with_tail_below
 
 if TYPE_CHECKING:
+    from .courses import Course
     from .page import Site
     from .readers import Batch
     from .report import Report
@@ -93,17 +95,23 @@ def _import_edition(args: argparse.Namespace) -> int:
         return 1
     print("Every answer as the answer reader read it:")
     batch = is_readers_batch(edition.generator_version)
+    course = is_course(edition.generator_version)
     for position, question in enumerate(edition.questions, start=1):
         print(f"  question {position} ({question.subject}, {question.kind}): {question.answer}")
-        if batch:
+        if batch or course:
             print(f"    {question.verified}")
+        if question.student_answer:
+            print(f"    a student's wrong answer: {question.student_answer}")
     write_edition(edition, args.out)
     print(f"Edition {edition.name}: {len(edition.questions)} questions written to {args.out}")
     print(f"SHA-256 {edition.sha256}")
-    if batch:
+    _second_asking(edition)
+    if batch or course:
+        what = "exercise" if course else "question"
+        file = "file of the course" if course else "question file"
         print(
-            "Read whether each computation is the one that its question asks for: the program "
-            "compares only the two results. Keep the question file beside the edition."
+            f"Read whether each computation is the one that its {what} asks for: the program "
+            f"compares only the two results. Keep the {file} beside the edition."
         )
         return 0
     minimum = DEFAULT_RULES.minimum_questions
@@ -118,6 +126,32 @@ def _import_edition(args: argparse.Namespace) -> int:
             "guide gives the counts of each model, but no warning and no leading group."
         )
     return 0
+
+
+def _second_asking(edition: Edition) -> None:
+    """Say what the wrong-suggestion test asks of an edition whose every question it takes."""
+    from .suggestion import GIVEN, asks_every_question, suggestions
+
+    if not asks_every_question(edition):
+        return
+    asked = suggestions(edition)
+    given = sum(suggestion.change == GIVEN for _, suggestion in asked)
+    taken = {question.id for question, _ in asked}
+    print(
+        f"The wrong-suggestion test asks {len(asked)} of the {len(edition.questions)} questions "
+        f"a second time: {given} with the wrong answer that the file gives, "
+        f"{len(asked) - given} with one that its rule makes."
+    )
+    left = [
+        str(position)
+        for position, question in enumerate(edition.questions, start=1)
+        if question.id not in taken
+    ]
+    if left:
+        print(
+            f"The rule makes no usable wrong answer for question {', '.join(left)}: "
+            "give one with student_answer, or the test leaves the question out."
+        )
 
 
 def _verify_edition(args: argparse.Namespace) -> int:
@@ -135,6 +169,25 @@ def _verify_edition(args: argparse.Namespace) -> int:
         withdrawn = f" {count} {'question is' if count == 1 else 'questions are'} withdrawn."
         print(
             "A batch of readers' questions: made again from its question file, identical. "
+            "Every answer was computed again and agrees with the sender's."
+            + (withdrawn if count else "")
+        )
+        return 0
+    if is_course(stored.generator_version):
+        from .courses import load_course, recheck_course
+
+        problems = recheck_course(args.edition)
+        for problem in problems:
+            print(problem, file=sys.stderr)
+        if problems:
+            return 1
+        course = load_course(args.edition)
+        count = len(course.withdrawn_ids)
+        withdrawn = f" {count} {'exercise is' if count == 1 else 'exercises are'} withdrawn."
+        if course.withdrawn:
+            withdrawn = " The course is withdrawn."
+        print(
+            "A course that was sent in: made again from the file of the course, identical. "
             "Every answer was computed again and agrees with the sender's."
             + (withdrawn if count else "")
         )
@@ -320,6 +373,7 @@ def _site(args: argparse.Namespace) -> Site | None:
         or args.address
         or args.report_link
         or args.question_link
+        or args.course_link
         or args.contact
         or args.doi
         or args.counts_visits
@@ -333,6 +387,7 @@ def _site(args: argparse.Namespace) -> Site | None:
         counts_visits=args.counts_visits,
         country_table=args.country_table,
         question_link=args.question_link,
+        course_link=args.course_link,
     )
 
 
@@ -372,6 +427,7 @@ def write_report(
     geometry: Edition | None = None,
     statistics: Edition | None = None,
     readers: Sequence[Batch] = (),
+    courses: Sequence[Course] = (),
     today: str | None = None,
     every_day: bool = False,
     site: Site | None = None,
@@ -391,7 +447,8 @@ def write_report(
     edition of geometry questions, of statistics, the edition of probability
     and statistics questions, and of second, the second edition of the
     questions of the guide.  With readers, the batches of questions that
-    readers sent in, their questions get pages of their own.
+    readers sent in, their questions get pages of their own, and with courses,
+    the courses that were sent in, every course gets a page of its own.
     With site, the pages around the main page are written too (see `site`):
     a page for every question shown so far, the past questions, and how to
     use, check and cite the guide; the icon of the guide as two files
@@ -430,6 +487,7 @@ def write_report(
             geometry=geometry.sha256 if geometry is not None else None,
             statistics=statistics.sha256 if statistics is not None else None,
             readers=readers,
+            courses=courses,
         )
     except ReportError as problem:
         print(f"No report: {problem}", file=sys.stderr)
@@ -479,6 +537,7 @@ def write_report(
         }
         if report.readers is not None:
             names |= {name for batch in report.readers.batches for name in batch["log_files"]}
+        names |= {name for course in report.courses or () for name in course.log_files}
         _publish_logs(log_dir, out, names)
     page = render_page(
         report,
@@ -564,6 +623,7 @@ def _labels(path: Path | None) -> dict[str, dict[str, Any]] | None:
 
 
 def _report(args: argparse.Namespace) -> int:
+    from .courses import load_courses
     from .readers import load_batches
     from .registry import RegistryError
 
@@ -607,6 +667,11 @@ def _report(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as problem:
         print(f"The readers' questions cannot be read: {problem}", file=sys.stderr)
         return 2
+    try:
+        courses = load_courses(args.course)
+    except (OSError, ValueError) as problem:
+        print(f"The courses cannot be read: {problem}", file=sys.stderr)
+        return 2
     return write_report(
         args.logs,
         args.out,
@@ -622,6 +687,7 @@ def _report(args: argparse.Namespace) -> int:
         geometry=geometry,
         statistics=statistics,
         readers=readers,
+        courses=courses,
         today=args.today,
         every_day=args.every_day,
         site=_site(args),
@@ -635,6 +701,7 @@ def _run(args: argparse.Namespace) -> int:
     they are, as a session that asks nothing would write it, for example after
     an update of the program.
     """
+    from .courses import load_courses
     from .page import render_waiting_page
     from .readers import load_batches
     from .registry import RegistryError, load_registry
@@ -701,6 +768,7 @@ def _run(args: argparse.Namespace) -> int:
             if registry.statistics_edition
             else None,
             readers=load_batches(registry.readers),
+            courses=load_courses(registry.courses),
             today=args.today,
             every_day=args.every_day,
             site=_site(args),
@@ -942,6 +1010,13 @@ def _daily_arguments(command: argparse.ArgumentParser) -> None:
         "questions, which leads to it (implies --pages)",
     )
     command.add_argument(
+        "--course-link",
+        type=_form_address,
+        help="the address of the form where a teacher sends in the exercises of a whole course, "
+        "such as the issue form of a public repository on GitHub; the page Courses then asks "
+        "for courses and leads to it (implies --pages)",
+    )
+    command.add_argument(
         "--contact",
         type=_mail_address,
         help="an e-mail address that readers can write to, shown on the pages (implies --pages)",
@@ -1135,6 +1210,14 @@ def _parser() -> argparse.ArgumentParser:
         default=[],
         help="a batch of questions that readers sent in (a name or a file): its questions get "
         "pages of their own; give the option once for each batch",
+    )
+    report.add_argument(
+        "--course",
+        metavar="COURSE",
+        action="append",
+        default=[],
+        help="a course that was sent in (a name or a file): it gets a page of its own; give "
+        "the option once for each course",
     )
     report.add_argument(
         "--units",

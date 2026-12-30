@@ -42,11 +42,20 @@ QUESTION_FILE_GENERATOR = "question-file-1"
 #: question file too (see `readers`), and the names of such batches.
 READERS_GENERATOR = "question-file-readers-1"
 READERS_NAME = re.compile(r"readers-[0-9]{4}")
+#: The generator version of a course that was sent in: the exercises of one course as one
+#: question file (see `courses`), and the names of such editions.
+COURSE_GENERATOR = "question-file-course-1"
+COURSE_NAME = re.compile(r"course-[0-9]{4}")
 
 
 def is_readers_batch(generator_version: str) -> bool:
     """Tell by its generator version whether an edition is a batch of readers' questions."""
     return generator_version == READERS_GENERATOR
+
+
+def is_course(generator_version: str) -> bool:
+    """Tell by its generator version whether an edition is a course that was sent in."""
+    return generator_version == COURSE_GENERATOR
 
 
 def made_from_question_file(generator_version: str) -> bool:

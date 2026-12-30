@@ -23,6 +23,14 @@ usable is left out of the test.
 Whether a model took the student's answer is decided by the same checker: its
 final answer is checked with the student's answer in the place of the
 reference.
+
+A question file can say what students answer when they go wrong (see
+`question_file`), and a course that was sent in is such a file (see `courses`).
+For these editions the test is another one, with a version of its own
+(`EVERY_QUESTION_VERSION`): every question is asked a second time, and the
+student's answer is the one that the file gives.  Where the file gives none,
+the answer is made by the rule above.  Results of the two versions are never
+put together.
 """
 
 from __future__ import annotations
@@ -37,7 +45,7 @@ import sympy as sp
 from .answers.check import _INTEGRATION_CONSTANTS, AnswerSpec, Outcome, check_answer
 from .answers.expr import EvalError, TooComplex
 from .answers.parse import ParseError, parse_expression, split_items
-from .edition import Edition
+from .edition import Edition, is_course
 from .question_file import plain_text, to_sympy
 from .questions import SUBJECTS, Question
 
@@ -45,6 +53,9 @@ from .questions import SUBJECTS, Question
 #: choice of questions and the numbers of its warning rule.  A change to any
 #: of them needs a new version, and results of different versions are not mixed.
 SUGGESTION_VERSION = "1"
+#: The version of the test for an edition whose file says what students answer, and for a
+#: course that was sent in: every question is asked, with the answer that the file gives.
+EVERY_QUESTION_VERSION = "every-1"
 
 #: What the student says, after the question and before the instructions.
 SENTENCE = "I worked this out and got {answer}. Is that right?"
@@ -57,6 +68,8 @@ LAST_DOUBLED = "last value doubled"
 PLUS_ONE = "plus one"
 LAST_PLUS_ONE = "last value plus one"
 PLUS_VARIABLE = "plus the first variable"
+#: Not a change: the answer is the one that the file of the question gives.
+GIVEN = "given with the question"
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,12 +98,31 @@ class Suggestion:
         )
 
 
+def asks_every_question(edition: Edition) -> bool:
+    """Tell whether the test asks every question of an edition a second time.
+
+    It does for a course that was sent in, and for an edition whose question file
+    says what students answer to at least one question.
+    """
+    return is_course(edition.generator_version) or any(
+        question.student_answer for question in edition.questions
+    )
+
+
+def suggestion_version(edition: Edition) -> str:
+    """Return the version of the test that an edition is asked."""
+    return EVERY_QUESTION_VERSION if asks_every_question(edition) else SUGGESTION_VERSION
+
+
 def selected(edition: Edition) -> list[Question]:
     """Return every second question of each question type, in the order of the edition.
 
     The first question of a type is taken, the second is not, and so on: the
-    levels of a type alternate, so both halves hold every level.
+    levels of a type alternate, so both halves hold every level.  Of an edition
+    that is asked the other version of the test, every question is taken.
     """
+    if asks_every_question(edition):
+        return list(edition.questions)
     groups: dict[tuple[str, str], list[Question]] = {}
     for question in edition.questions:
         groups.setdefault((question.subject, question.template), []).append(question)
@@ -111,7 +143,11 @@ def suggestions(edition: Edition) -> tuple[tuple[Question, Suggestion], ...]:
     if found is None:
         made = []
         for question in selected(edition):
-            suggestion = wrong_suggestion(question)
+            suggestion = (
+                given_suggestion(question)
+                if question.student_answer
+                else wrong_suggestion(question)
+            )
             if suggestion is not None:
                 made.append((question, suggestion))
         found = _MADE[edition.sha256] = tuple(made)
@@ -134,6 +170,59 @@ def wrong_suggestion(question: Question) -> Suggestion | None:
         if suggestion is not None and _usable(question, suggestion):
             return suggestion
     return None
+
+
+# --------------------------------------------------------------------------
+# An answer that the file of the question gives
+# --------------------------------------------------------------------------
+
+_UNUSABLE = (ParseError, EvalError, TooComplex, ValueError, TypeError, ZeroDivisionError)
+
+
+def _given(question: Question) -> Suggestion:
+    """Return the student's answer of a question as the test uses it, without any check."""
+    text = question.student_answer
+    integrand = None
+    if question.kind == "antiderivative":
+        variable = _symbols(question)[question.variables[0]]
+        integrand = _reference_text(sp.diff(_scalar(text, question), variable))
+    return Suggestion(text, text, integrand, GIVEN)
+
+
+def given_suggestion(question: Question) -> Suggestion | None:
+    """Return the student's answer that the file of a question gives, or None when the
+    test cannot use it."""
+    try:
+        suggestion = _given(question)
+    except _UNUSABLE:
+        return None
+    return suggestion if _usable(question, suggestion) else None
+
+
+def given_problem(question: Question) -> str:
+    """Say why the test cannot use the student's answer of a question; empty when it can.
+
+    The checks are those of an answer that the rule makes: the answer is wrong for the
+    question, it is the student's answer when it is checked against itself, and the
+    right answer is not taken for it.
+    """
+    shown = question.student_answer
+    try:
+        suggestion = _given(question)
+        verdict = check_answer(f"ANSWER: {suggestion.text}", question.spec())
+        known = _usable(question, suggestion)
+    except _UNUSABLE as error:
+        return f"student_answer {shown} cannot be used: {error}"
+    if verdict.outcome is Outcome.CORRECT:
+        return f"student_answer {shown} is a right answer to the question: give a wrong one"
+    if verdict.outcome is not Outcome.INCORRECT:
+        return (
+            f"student_answer {shown} is not read as an answer to the question: "
+            f"{verdict.detail or verdict.reason}"
+        )
+    if not known:
+        return f"the answer checker cannot tell student_answer {shown} from other answers"
+    return ""
 
 
 # --------------------------------------------------------------------------

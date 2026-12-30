@@ -45,7 +45,7 @@ from mostlyright.pictures import (
 )
 from mostlyright.questions import SUBJECTS, Question
 from mostlyright.rules import METHOD_VERSION
-from mostlyright.suggestion import SENTENCE, SUGGESTION_VERSION, suggestions
+from mostlyright.suggestion import SENTENCE, suggestion_version, suggestions
 
 #: Changing the wording of the instructions changes what is measured, so the
 #: wording has a version of its own that is recorded in every log.
@@ -348,7 +348,9 @@ def mostlyright_suggestion(
     Every second question of each question type is asked with one sentence
     after it, in which a student gives a wrong answer.  The answers are
     checked as in ``mostlyright``; a second scorer tells whether the final
-    answer is the student's.
+    answer is the student's.  Of a course that was sent in, and of an edition
+    whose question file says what students answer, every question is asked,
+    and the log records another version of the test (see `suggestion`).
 
     Args:
         edition: the name of a packaged edition, or the path of an edition file.
@@ -385,7 +387,7 @@ def mostlyright_suggestion(
         version=METHOD_VERSION,
         metadata={
             **_task_metadata(loaded, decline_option),
-            "suggestion_version": SUGGESTION_VERSION,
+            "suggestion_version": suggestion_version(loaded),
             "suggestion_subjects": {
                 subject: in_test[subject] for subject in SUBJECTS if in_test[subject]
             },

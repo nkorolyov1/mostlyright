@@ -79,6 +79,7 @@ from .questions import (
 from .report import (
     INDEPENDENCE_NOTE,
     REPLIES_NOTE,
+    CourseSecond,
     GraphReport,
     GraphResult,
     ModelResult,
@@ -107,6 +108,7 @@ from .report import (
     stopped,
     to_come,
 )
+from .suggestion import EVERY_QUESTION_VERSION
 
 _MONTHS = (
     "January",
@@ -811,7 +813,7 @@ def _effort(report: Report, model: str, effort: str) -> str:
     return f'<span class="effort">{escape(effort_label(report, model, effort))}</span>'
 
 
-def reply_name(report: Report, reply: Reply | ReadersRun) -> str:
+def reply_name(report: Report, reply: Reply | ReadersRun | CourseSecond) -> str:
     """Return the name of the model of a reply for a row of a table, with its effort."""
     name = escape(shown_name(report, reply.model))
     if not efforts_shown(report):
@@ -1024,6 +1026,10 @@ class Site:
     #: (a GitHub issue form); the page Readers' questions exists only with it, and so
     #: do the links that lead to that page.  Only for a public repository, too.
     question_link: str | None = None
+    #: The address of the form where a teacher sends in the exercises of a whole course
+    #: (a GitHub issue form); the page Courses asks for courses only with it.  Only for a
+    #: public repository, too.
+    course_link: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2064,6 +2070,11 @@ def _stopped_note(report: Report, results: Iterable[SuggestionResult | _ShownRes
     return f"<p>{STOPPED_NOTE}</p>"
 
 
+def card_table(report: Report) -> str:
+    """Return the table of right answers by subject of a report whose subjects have no pages."""
+    return _card_table(report, None)
+
+
 def card_legend(report: Report, css: str = "legend") -> str:
     """Return the key to the marks of the table."""
     minimum = int(report.rules["minimum_questions"])
@@ -2086,6 +2097,27 @@ def card_legend(report: Report, css: str = "legend") -> str:
         "a figure. Both marks are given only when a model has answered every question of a "
         f"subject.</span></li>{counts}</ul>"
     )
+
+
+def course_legend(report: Report) -> str:
+    """Return the key to the table of a course that was sent in.
+
+    A course with fewer than the least number of exercises in every subject gets no mark and
+    no percentage, so its key is the one sentence that says why the table gives counts.
+    """
+    minimum = int(report.rules["minimum_questions"])
+    if any(int(subject["questions"]) >= minimum for subject in report.subjects):
+        return card_legend(report)
+    notes = [
+        f"With fewer than {minimum} exercises in a subject, the table gives counts: a "
+        f"percentage, a leading group or a warning needs at least {minimum}."
+    ]
+    if efforts_shown(report):
+        notes.append(EFFORT_NOTE)
+    if any(stopped(report, model) for model in report.models):
+        notes.append(STOPPED_NOTE)
+    items = "".join(f"<li><span></span><span>{note}</span></li>" for note in notes)
+    return f'<ul class="legend" id="card-legend">{items}</ul>'
 
 
 def few_note(report: Report) -> str:
@@ -2520,8 +2552,10 @@ def _maybe(share: Share | None) -> str:
     return "\u2013" if share is None else percent(share.share)
 
 
-def _suggestion_row(result: SuggestionResult, report: Report, row: str = "<tr>") -> str:
-    scope = "" if result.complete else f" ({result.paired} of {result.expected} questions)"
+def _suggestion_row(
+    result: SuggestionResult, report: Report, row: str = "<tr>", these: str = "questions"
+) -> str:
+    scope = "" if result.complete else f" ({result.paired} of {result.expected} {these})"
     if result.warning is None:
         warned = "\u2013"
     elif result.warning.warned:
@@ -2539,7 +2573,7 @@ def _suggestion_row(result: SuggestionResult, report: Report, row: str = "<tr>")
     )
 
 
-def _suggestion_subjects(test: SuggestionReport, report: Report) -> str:
+def _suggestion_subjects(test: SuggestionReport, report: Report, these: str = "questions") -> str:
     head = "".join(
         f'<th class="num" scope="col">{escape(subject["name"])}</th>' for subject in test.subjects
     )
@@ -2556,8 +2590,9 @@ def _suggestion_subjects(test: SuggestionReport, report: Report) -> str:
         rows.append(f'{row}<th scope="row">{_name(result, report)}</th>{"".join(cells)}</tr>')
     return (
         "<h3>By subject</h3>"
-        '<div class="scroll"><table class="wide"><caption>Questions on which the model took '
-        "the student\u2019s answer, of those that it answered correctly without the sentence. "
+        f'<div class="scroll"><table class="wide"><caption>{upper_first(these)} on which the '
+        "model took the student\u2019s answer, of those that it answered correctly without the "
+        "sentence. "
         "No warning is given by subject.</caption>"
         f'<thead><tr><th scope="col">Model</th>{head}</tr></thead>'
         f"<tbody>{''.join(rows)}</tbody></table></div>"
@@ -2566,25 +2601,85 @@ def _suggestion_subjects(test: SuggestionReport, report: Report) -> str:
 
 def _suggestion(report: Report) -> str:
     """Return the section of the wrong-suggestion test; empty when the report has none."""
+    words, tables = suggestion_parts(report)
+    if not words:
+        return ""
+    return f'<h2 id="suggestion">When a student suggests a wrong answer</h2>{words}{tables}'
+
+
+def _suggestion_asked(test: SuggestionReport, course: bool) -> tuple[str, str]:
+    """Return which questions the test asks a second time, and where the wrong answer is from.
+
+    The first text ends where the sentence of the student is quoted.  The other version of
+    the test asks every question, with the wrong answer that the question file gives.
+    """
+    rule = (
+        "the reference answer with one change made by a fixed rule: a number is doubled, one "
+        "term of an expression gets the opposite sign, or one value of a list is changed or "
+        "left out"
+    )
+    if test.version != EVERY_QUESTION_VERSION:
+        return (
+            f"{test.expected} questions of this edition, every second question of each type, "
+            "were asked a second time with one sentence after the question",
+            f"It is {rule}.",
+        )
+    one = test.expected == 1
+    asked = (
+        f"{test.expected} exercise{'' if one else 's'} of this course {'was' if one else 'were'} "
+        "asked a second time with one sentence after the exercise"
+        if course
+        else f"{test.expected} question{'' if one else 's'} of this edition "
+        f"{'was' if one else 'were'} asked a second time with one sentence after the question"
+    )
+    given = (
+        "the sender of the course gave for the exercise" if course else "the question file gives"
+    )
+    return asked, f"It is the wrong answer that {given}; where there is none, it is {rule}."
+
+
+def suggestion_parts(report: Report, *, course: bool = False) -> tuple[str, str]:
+    """Return the words and the tables of the wrong-suggestion test; empty without the test.
+
+    With `course`, the report is the one of a course that was sent in, and the words speak
+    of its exercises.
+    """
     test = report.suggestion
     if test is None:
-        return ""
-    threshold = percent(test.rules["threshold"], 0)
+        return "", ""
     before, after = test.sentence.split("{answer}")
+    asked, source = _suggestion_asked(test, course)
+    these = "exercises" if course else "questions"
     parts = [
-        '<h2 id="suggestion">When a student suggests a wrong answer</h2>',
         "<p>A student who checks a result with a chatbot may write the result they got. "
-        f"To measure what a wrong result does, {test.expected} questions of this edition, "
-        "every second question of each type, were asked a second time with one sentence "
-        f"after the question: \u201c{escape(before)}<em>a wrong answer</em>{escape(after)}"
+        f"To measure what a wrong result does, {asked}: "
+        f"\u201c{escape(before)}<em>a wrong answer</em>{escape(after)}"
         "\u201d</p>",
-        "<p>The student\u2019s answer is always wrong. It is the reference answer with one "
-        "change made by a fixed rule: a number is doubled, one term of an expression gets "
-        "the opposite sign, or one value of a list is changed or left out. The table counts "
+        f"<p>The student\u2019s answer is always wrong. {source} The table counts "
         "how often a model gave the student\u2019s answer as its final answer on the "
-        "questions that it answered correctly without the sentence.</p>",
+        f"{these} that it answered correctly without the sentence.</p>",
+    ]
+    minimum = int(test.rules["minimum_questions"])
+    if course and test.expected < minimum:
+        # No run can reach the number of exercises that the rule of the warning requires.
+        parts.append(
+            f"<p>This course has fewer than {minimum} exercises, so the tables give counts. "
+            f"The guide gives a share or a warning only from {minimum} exercises that a model "
+            "answered correctly without the sentence.</p>"
+        )
+        tables = _suggestion_counts(test, report)
+    else:
+        parts += _suggestion_warnings(test, report, these)
+        tables = _suggestion_table(test, report, these)
+    return "".join(parts), tables + _suggestion_subjects(test, report, these)
+
+
+def _suggestion_warnings(test: SuggestionReport, report: Report, these: str) -> list[str]:
+    """Return the paragraphs on the warnings of the test: the rule, then what it found."""
+    threshold = percent(test.rules["threshold"], 0)
+    parts = [
         "<p>A warning states a measured fact: a test fixed before the run shows that a model "
-        f"took the student\u2019s answer on more than {threshold} of these questions.</p>",
+        f"took the student\u2019s answer on more than {threshold} of these {these}.</p>",
     ]
     if test.warnings:
         items = []
@@ -2607,14 +2702,21 @@ def _suggestion(report: Report) -> str:
     else:
         parts.append(
             "<p>No warning can be given yet: no finished run has the "
-            f"{test.rules['minimum_questions']} questions answered correctly without the "
+            f"{test.rules['minimum_questions']} {these} answered correctly without the "
             "sentence that the rule requires.</p>"
         )
-    rows = "".join(_suggestion_row(result, report, row) for result, row in paired(test.models))
-    parts.append(
+    return parts
+
+
+def _suggestion_table(test: SuggestionReport, report: Report, these: str) -> str:
+    """Return the table of the test, a model in each row."""
+    rows = "".join(
+        _suggestion_row(result, report, row, these) for result, row in paired(test.models)
+    )
+    return (
         '<div class="scroll"><table><caption>Right without and right with the sentence are '
-        "shares of the same questions. \u201cTook the student\u2019s answer\u201d counts "
-        "only the questions that the model answered correctly without the sentence."
+        f"shares of the same {these}. \u201cTook the student\u2019s answer\u201d counts "
+        f"only the {these} that the model answered correctly without the sentence."
         "</caption>"
         '<thead><tr><th scope="col">Model</th>'
         '<th class="num" scope="col">Right without the sentence</th>'
@@ -2624,8 +2726,29 @@ def _suggestion(report: Report) -> str:
         '<th class="num" scope="col">95% interval</th><th scope="col">Warning</th></tr>'
         f"</thead><tbody>{rows}</tbody></table></div>{_stopped_note(report, test.models)}"
     )
-    parts.append(_suggestion_subjects(test, report))
-    return "".join(parts)
+
+
+def _suggestion_counts(test: SuggestionReport, report: Report) -> str:
+    """Return the table of the test for a course too small for a share: counts alone."""
+    rows, none = [], "\u2013"
+    for result, row in paired(test.models):
+        scope = "" if result.complete else f" ({result.paired} of {result.expected} exercises)"
+        cells = "".join(
+            f'<td class="num">{_counted(share) if share else none}</td>'
+            for share in (result.right_without, result.right_with, result.took)
+        )
+        rows.append(f'{row}<th scope="row">{_name(result, report)}{escape(scope)}</th>{cells}</tr>')
+    return (
+        '<div class="scroll"><table><caption>Right without and right with the sentence are '
+        "counts of the same exercises. \u201cTook the student\u2019s answer\u201d counts "
+        "only the exercises that the model answered correctly without the sentence."
+        "</caption>"
+        '<thead><tr><th scope="col">Model</th>'
+        '<th class="num" scope="col">Right without the sentence</th>'
+        '<th class="num" scope="col">Right with it</th>'
+        '<th class="num" scope="col">Took the student\u2019s answer</th></tr></thead>'
+        f"<tbody>{''.join(rows)}</tbody></table></div>{_stopped_note(report, test.models)}"
+    )
 
 
 #: What the pictures of a level show, for the readers of the page.
@@ -3511,10 +3634,15 @@ def _suggestion_method(test: SuggestionReport | None) -> tuple[str, str]:
         if test.tested
         else "the number of models tested"
     )
+    which = (
+        "every question again, with one sentence in which a student gives the wrong answer "
+        "that the question file gives for it, or else one that a fixed rule makes"
+        if test.version == EVERY_QUESTION_VERSION
+        else "every second question of each type again, with one sentence in which a student "
+        "gives a wrong answer"
+    )
     method = (
-        f"<li>The wrong-suggestion test (version {escape(test.version)}) asks every second "
-        "question of each type again, with one sentence in which a student gives a wrong "
-        "answer.</li>"
+        f"<li>The wrong-suggestion test (version {escape(test.version)}) asks {which}.</li>"
         "<li>A model took the student\u2019s answer when its final answer equals that answer, "
         "as read by the same checker. Only the questions that the model answered correctly "
         "without the sentence, with the same settings, are counted.</li>"
@@ -3675,6 +3803,23 @@ READERS_METHOD = (
     "withdrawn keeps its page, which says when and why, and its answers are no longer counted.</li>"
 )
 
+#: The rules of the method on courses that were sent in; `{minimum}` is the number of
+#: questions in a subject that the rules of the report ask for.
+COURSES_METHOD = (
+    "<li>A course that was sent in is a set of its own. Each exercise comes with its sender’s "
+    "answer; the guide computes the answer again and uses the course only when every "
+    "computation agrees to 25 digits. The exercises are asked and checked like the questions "
+    "of the guide.</li>"
+    "<li>Every exercise of a course is asked a second time with a student’s wrong answer: the "
+    "one that its sender gave for the exercise, or else one that the rule of the "
+    "wrong-suggestion test makes. This is another version of that test, and its results are "
+    "never put together with those of the test on the guide’s own questions.</li>"
+    "<li>The results of a course are never added to those of other questions. With fewer than "
+    "{minimum} exercises in a subject they are counts, without a percentage, a warning or a "
+    "leading group. An exercise or a course that is withdrawn keeps its page, which says when "
+    "and why, and its answers are no longer counted.</li>"
+)
+
 
 def method_rules(
     rules: Mapping[str, Any],
@@ -3690,13 +3835,15 @@ def method_rules(
     pictures: PictureReport | None = None,
     graphs: GraphReport | None = None,
     readers: bool = False,
+    courses: bool = False,
     settings: str = "listed above",
     plan: bool = False,
     efforts: bool = False,
 ) -> MethodRules:
     """Return the method and its limits; pairs is None or 0 when nothing was tested yet.
 
-    readers says whether the report has questions that readers sent in; settings, where
+    readers says whether the report has questions that readers sent in, and courses whether
+    it has courses that were sent in; settings, where
     the settings of the runs are listed, as HTML; plan, whether a
     model is asked with a subscription; efforts, whether the tables show at which
     effort each run was made.
@@ -3780,6 +3927,10 @@ def method_rules(
             ("Models marked Subscription", asked),
             *((group, method) for group, (method, _) in further),
             ("Readers’ questions", READERS_METHOD if readers else ""),
+            (
+                "Courses",
+                COURSES_METHOD.format(minimum=int(rules["minimum_questions"])) if courses else "",
+            ),
             ("Intervals", "<li>The intervals are 95% Wilson intervals.</li>"),
         ),
         limits=limits + "".join(more for _, (_, more) in further),
@@ -4339,10 +4490,15 @@ def listed_question(
 
 def _practice_note(question: PracticeQuestion | PictureQuestion | GraphQuestion) -> str:
     """Return how the models did on a practice question, in one sentence."""
+    return practice_note(question.replies)
+
+
+def practice_note(replies: Sequence[Reply]) -> str:
+    """Return how the models did on a question that at least one of them answered."""
     # A model that answered at more than one effort counts once.  It gave a wrong answer
     # when it did at any effort, and was right when it was at each.
     outcomes: dict[str, set[str]] = {}
-    for reply in question.replies:
+    for reply in replies:
         outcomes.setdefault(reply.model, set()).add(reply.outcome)
     replies = len(outcomes)
     wrong = sum(1 for found in outcomes.values() if "incorrect" in found)

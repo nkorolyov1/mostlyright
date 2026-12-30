@@ -53,9 +53,18 @@ from .rules import (
     decide_warning,
 )
 from .stats import wilson_interval
-from .suggestion import SENTENCE, SUGGESTION_VERSION
+from .suggestion import (
+    EVERY_QUESTION_VERSION,
+    GIVEN,
+    SENTENCE,
+    SUGGESTION_VERSION,
+    Suggestion,
+    suggestion_version,
+    suggestions,
+)
 
 if TYPE_CHECKING:
+    from .courses import Course, Exercise
     from .readers import Batch
 
 REPORT_FORMAT = 2
@@ -411,6 +420,8 @@ class Report:
     second: Report | None = None
     #: The questions that readers sent in, when their batches are named.
     readers: ReadersReport | None = None
+    #: The courses that were sent in, when they are named, in the order of their numbers.
+    courses: list[CourseReport] | None = None
     #: In the report on a second edition: how many of its questions the edition of the
     #: guide asks as well.  None when the two editions were not compared.
     repeats: int | None = None
@@ -629,6 +640,74 @@ class ReadersReport:
     batches: list[dict[str, Any]]
     questions: list[ReadersQuestion]
     runs: list[ReadersRun]
+
+
+@dataclass(slots=True)
+class CourseSecond:
+    """The final answer of one run to an exercise that was asked with a student's answer."""
+
+    model: str
+    effort: str
+    outcome: str
+    given: str
+    #: Whether the final answer is the student's.
+    took: bool
+
+
+@dataclass(slots=True)
+class CourseExercise:
+    """An exercise of a course that was sent in, with the answers of the models to it."""
+
+    #: Its place in the course, from 1.
+    number: int
+    question: Question
+    #: How SymPy computed the answer again; empty for an antiderivative, whose derivative
+    #: is compared with the integrand.
+    computation: str
+    #: The student's wrong answer with which the exercise is asked a second time, as the
+    #: sentence gives it, and whether the sender of the course gave it.  Empty when the
+    #: test has no answer for the exercise.
+    student: str = ""
+    from_sender: bool = False
+    #: One for each run that has a scored answer to it, in the order of the runs; none for a
+    #: withdrawn exercise.
+    answers: list[ReadersAnswer] = field(default_factory=list)
+    #: The same for the second time of asking.
+    second: list[CourseSecond] = field(default_factory=list)
+    #: The day on which the exercise was withdrawn, and why; empty for an exercise in force.
+    withdrawn: str = ""
+    reason: str = ""
+    #: For a withdrawn exercise: how many runs have a scored answer to it, which no count
+    #: includes, and whether any log has one, also a log that the report does not use.
+    left_out: int = 0
+    ever_answered: bool = False
+
+
+@dataclass(slots=True)
+class CourseReport:
+    """A course that was sent in: what is known of it, its exercises and its results."""
+
+    #: The number in its name, which names its page.
+    number: int
+    edition: str
+    edition_sha256: str
+    title: str
+    added: str
+    #: The sender's public entry, who sent it ("teacher", "student" or "reader"), and the
+    #: name of the sender, which is empty when none is to be shown.
+    entry: str
+    sent_by: str
+    sender: str
+    exercises: list[CourseExercise]
+    #: The day on which the whole course was withdrawn, and why; empty for a course in force.
+    withdrawn: str = ""
+    reason: str = ""
+    #: The results on the exercises in force: a report on them alone, with the
+    #: wrong-suggestion test when a run has answers to it.  None while no run has a
+    #: counted answer.
+    results: Report | None = None
+    #: The logs that gave the answers.
+    log_files: list[str] = field(default_factory=list)
 
 
 def _is_task(name: str, task: str = TASK_NAME) -> bool:
@@ -1013,7 +1092,7 @@ def _warnings(models: list[ModelResult]) -> list[dict[str, Any]]:
 
 
 def _suggestion_parts(
-    parts: list[Part], condition: Condition, runs: Mapping[str, Run]
+    parts: list[Part], condition: Condition, runs: Mapping[str, Run], wanted: str
 ) -> tuple[list[Part], list[dict[str, str]]]:
     """Keep the logs of the wrong-suggestion test that pair with the runs of the guide."""
     usable: list[Part] = []
@@ -1026,7 +1105,7 @@ def _suggestion_parts(
     for part in parts:
         if part.condition != condition:
             why = "another edition or condition"
-        elif part.test_version != SUGGESTION_VERSION:
+        elif part.test_version != wanted:
             version = part.test_version or "unknown"
             why = f"another version of the wrong-suggestion test ({version})"
         elif part.model not in settings:
@@ -1040,9 +1119,16 @@ def _suggestion_parts(
     return usable, skipped
 
 
-def _suggestion_result(run: Run, plain: Run, rules: Rules) -> SuggestionResult:
-    """Pair the answers of a run of the test with those of the model's run in the guide."""
-    expected = run.used[0].test_subjects
+def _suggestion_result(
+    run: Run, plain: Run, rules: Rules, expected: Mapping[str, int] | None = None
+) -> SuggestionResult:
+    """Pair the answers of a run of the test with those of the model's run in the guide.
+
+    The test has as many questions in each subject as its logs say, unless the numbers are
+    given: those of a course are the ones of its exercises in force.
+    """
+    if expected is None:
+        expected = run.used[0].test_subjects
     paired = {key: plain.answers[key] for key in run.answers if key in plain.answers}
     known = {key: run.answers[key] for key, before in paired.items() if before.outcome == "correct"}
     outcomes: Counter[str] = Counter()
@@ -1108,20 +1194,49 @@ def _suggestion_report(
     rules: Rules,
     suggestion_rules: SuggestionRules,
 ) -> tuple[SuggestionReport | None, list[dict[str, str]]]:
-    """Build the results of the wrong-suggestion test, and say which of its logs were not used."""
-    usable, skipped = _suggestion_parts(parts, condition, runs)
+    """Build the results of the wrong-suggestion test, and say which of its logs were not used.
+
+    An edition whose question file says what students answer is asked the other version of
+    the test, and every log of its test says so: the version is read from the logs.
+    """
+    versions = {part.test_version for part in parts if part.condition == condition}
+    version = EVERY_QUESTION_VERSION if versions == {EVERY_QUESTION_VERSION} else SUGGESTION_VERSION
+    joined, skipped = _suggestion_runs(parts, condition, runs, version)
+    return _suggestion_of(joined, runs, rules, suggestion_rules, version), skipped
+
+
+def _suggestion_runs(
+    parts: list[Part], condition: Condition, runs: Mapping[str, Run], version: str
+) -> tuple[list[Run], list[dict[str, str]]]:
+    """Join the logs of one version of the test into runs; say which logs were not used."""
+    usable, skipped = _suggestion_parts(parts, condition, runs, version)
     joined, more = join_runs(usable, condition)
-    skipped += more
+    return joined, skipped + more
+
+
+def _suggestion_of(
+    joined: list[Run],
+    runs: Mapping[str, Run],
+    rules: Rules,
+    suggestion_rules: SuggestionRules,
+    version: str,
+    expected: Mapping[str, int] | None = None,
+) -> SuggestionReport | None:
+    """Build the results of the wrong-suggestion test from its runs (see `_suggestion_result`)."""
     if not joined:
-        return None, skipped
+        return None
     # A run of the test pairs with the run of the guide that has its settings, and so
     # its effort; a run of the test at an effort that the guide does not show has none.
     results = grouped(
-        [_suggestion_result(run, runs[run.row], rules) for run in joined if run.row in runs],
+        [
+            _suggestion_result(run, runs[run.row], rules, expected)
+            for run in joined
+            if run.row in runs
+        ],
         lambda result: result.took.share if result.took else 2.0,
     )
     if not results:
-        return None, skipped
+        return None
     testable = [
         result
         for result in results
@@ -1150,9 +1265,10 @@ def _suggestion_report(
         for result in results
         if result.warning and result.warning.warned and result.took
     ]
-    expected = joined[0].used[0].test_subjects
+    if expected is None:
+        expected = joined[0].used[0].test_subjects
     return SuggestionReport(
-        version=SUGGESTION_VERSION,
+        version=version,
         sentence=SENTENCE,
         rules=suggestion_rules_record(suggestion_rules),
         expected=sum(expected.values()),
@@ -1164,7 +1280,7 @@ def _suggestion_report(
         models=results,
         warnings=sorted(warnings, key=lambda item: (-item["share"], item["model"])),
         tested=len(testable),
-    ), skipped
+    )
 
 
 def _two_ways(run: Run, rules: Rules) -> tuple[dict[str, Answer], dict[str, Any]]:
@@ -1370,8 +1486,16 @@ def _edition_report(
     not used.  There is no report when no log holds a scored answer.
     """
     chosen, skipped = join_runs(parts, condition)
+    report, by_model = _runs_report(chosen, condition, rules)
+    return report, by_model, skipped
+
+
+def _runs_report(
+    chosen: list[Run], condition: Condition, rules: Rules
+) -> tuple[Report | None, dict[str, Run]]:
+    """Report the runs of one edition (see `_edition_report`)."""
     if not chosen:
-        return None, {}, skipped
+        return None, {}
     models = grouped(
         [_model_result(run, rules) for run in chosen],
         lambda model: -model.overall.correct.share,
@@ -1398,7 +1522,7 @@ def _edition_report(
         tested_pairs=tested,
         skipped=[],
     )
-    return report, by_model, skipped
+    return report, by_model
 
 
 def _readers_report(
@@ -1509,6 +1633,208 @@ def _readers_report(
     return report, skipped
 
 
+def _homes(
+    parts: list[Part],
+    named: Mapping[str, str | None],
+    readers: Sequence[Batch],
+    courses: Sequence[Course],
+) -> tuple[list[Part], dict[str, list[Part]], list[Part], list[Part]]:
+    """Sort the logs of the task of the guide by the questions that they answer.
+
+    Returned are the logs of the questions of the guide, those of every other edition that
+    is named, by the name of its part of the report, those of the batches of readers'
+    questions, and those of the courses that were sent in.
+    """
+    apart: dict[str, list[Part]] = {name: [] for name in EDITIONS}
+    of_the_guide, of_readers, of_courses = [], [], []
+    sent_in = {batch.edition.sha256 for batch in readers}
+    for part in parts:
+        if part.condition.edition_sha256 in sent_in:
+            of_readers.append(part)
+        elif any(_of_course(part, course) for course in courses):
+            of_courses.append(part)
+        else:
+            home = next(
+                (
+                    name
+                    for name in EDITIONS
+                    if (found := named[name]) and _of_edition(part.condition, found)
+                ),
+                None,
+            )
+            (apart[home] if home is not None else of_the_guide).append(part)
+    return of_the_guide, apart, of_readers, of_courses
+
+
+def _of_course(part: Part, course: Course) -> bool:
+    """Tell whether a log is one of a course."""
+    return part.condition.edition_sha256 == course.edition.sha256
+
+
+def _real(
+    mine: list[Part], second: list[Part], simulated: bool
+) -> tuple[list[Part], list[Part], list[dict[str, str]]]:
+    """Leave the logs of simulated models out of those of a course, and of its test.
+
+    They stay when `simulated` says that the guide holds simulated models alone and no real
+    model answered the course.  The logs that were left out are returned with the reason.
+    """
+    both = (*mine, *second)
+    if simulated and all(part.model.startswith(SIMULATED_PREFIX) for part in both):
+        return mine, second, []
+    skipped = [
+        {"log": part.log_file, "why": "a simulated model among real ones"}
+        for part in both
+        if part.model.startswith(SIMULATED_PREFIX)
+    ]
+    return (
+        [part for part in mine if not part.model.startswith(SIMULATED_PREFIX)],
+        [part for part in second if not part.model.startswith(SIMULATED_PREFIX)],
+        skipped,
+    )
+
+
+def _in_force(
+    runs: list[Run], withdrawn: frozenset[str], subjects: dict[str, int] | None = None
+) -> list[Run]:
+    """Take the withdrawn questions out of runs; a run with no other answer is left out.
+
+    With `subjects`, the number of questions in force in each subject, the runs are counted
+    against these numbers.
+    """
+    kept = []
+    for run in runs:
+        for key in withdrawn & run.answers.keys():
+            del run.answers[key]
+            run.found.pop(key).counted -= 1
+        run.failed -= withdrawn
+        if subjects is not None:
+            run.edition_subjects = subjects
+        if run.answers:
+            kept.append(run)
+    return kept
+
+
+def _course_report(
+    logs: tuple[list[Part], list[Part]],
+    course: Course,
+    condition: Condition,
+    rules: tuple[Rules, SuggestionRules],
+    *,
+    simulated: bool,
+) -> tuple[CourseReport, list[dict[str, str]]]:
+    """Report a course that was sent in, asked under the condition of the guide.
+
+    `logs` holds the logs of the courses and those of the wrong-suggestion test.  The logs
+    of the course are joined into runs on their own, and so are those of its test.  With
+    `simulated`, the guide holds simulated models alone, and those of the course count too
+    when no real model answered; otherwise they are left out, as for the questions that
+    readers sent in.  An answer to a withdrawn exercise is in no count.
+    """
+    edition, withdrawn = course.edition, course.withdrawn_ids
+    wanted = replace(
+        condition,
+        edition=edition.name,
+        edition_sha256=edition.sha256,
+        generator_version=edition.generator_version,
+    )
+    mine, second, skipped = _real(
+        *([part for part in found if _of_course(part, course)] for found in logs), simulated
+    )
+    ever_answered = {key for part in mine for key in withdrawn & part.scored.keys()}
+    chosen, unused = join_runs(mine, wanted)
+    skipped += unused
+    left_out = Counter(key for run in chosen for key in withdrawn & run.answers.keys())
+    in_force = Counter(question.subject for question in course.in_force)
+    results, runs = _runs_report(_in_force(chosen, withdrawn, dict(in_force)), wanted, rules[0])
+    asked = {question.id: suggestion for question, suggestion in suggestions(edition)}
+    tested: dict[str, Run] = {}
+    if results is not None:
+        joined, unpaired = _suggestion_runs(second, wanted, runs, suggestion_version(edition))
+        skipped += unpaired
+        joined = _in_force(joined, withdrawn)
+        counts = Counter(question.subject for question in course.in_force if question.id in asked)
+        results.suggestion = _suggestion_of(
+            joined, runs, *rules, suggestion_version(edition), dict(counts)
+        )
+        tested = {run.row: run for run in joined if run.row in runs}
+    else:
+        skipped += [
+            {"log": part.log_file, "why": "a wrong-suggestion test of a model that has no run"}
+            for part in second
+        ]
+    exercises = [
+        _course_exercise(
+            (number, question, facts),
+            asked.get(question.id),
+            [runs[model.row] for model in results.models] if results else [],
+            tested,
+            left_out=left_out[question.id],
+            ever_answered=question.id in ever_answered,
+        )
+        for number, (question, facts) in enumerate(
+            zip(edition.questions, course.exercises, strict=True), start=1
+        )
+    ]
+    used = {part.log_file for run in (*runs.values(), *tested.values()) for part in run.used}
+    return CourseReport(
+        number=course.number,
+        edition=edition.name,
+        edition_sha256=edition.sha256,
+        title=course.title,
+        added=course.added,
+        entry=course.entry,
+        sent_by=course.sent_by,
+        sender=course.sender,
+        exercises=exercises,
+        withdrawn=course.withdrawn,
+        reason=course.reason,
+        results=results,
+        log_files=sorted(used),
+    ), skipped
+
+
+def _course_exercise(
+    exercise: tuple[int, Question, Exercise],
+    suggestion: Suggestion | None,
+    runs: Sequence[Run],
+    tested: Mapping[str, Run],
+    *,
+    left_out: int,
+    ever_answered: bool,
+) -> CourseExercise:
+    """Return an exercise of a course with the answers of the runs, in their order.
+
+    `exercise` holds its number, the question and what the course says of it; `runs` those
+    of the course, and `tested` those of its wrong-suggestion test, by the texts that name
+    them.  A withdrawn exercise has no answers.
+    """
+    number, question, facts = exercise
+    asked = [run for run in runs if not facts.withdrawn]
+    return CourseExercise(
+        number=number,
+        question=question,
+        computation=facts.computation,
+        student=suggestion.text if suggestion is not None else "",
+        from_sender=suggestion is not None and suggestion.change == GIVEN,
+        answers=[
+            ReadersAnswer(run.model, run.effort, answer.outcome, answer.given)
+            for run in asked
+            if (answer := run.answers.get(question.id)) is not None
+        ],
+        second=[
+            CourseSecond(run.model, run.effort, answer.outcome, answer.given, bool(answer.took))
+            for run in asked
+            if run.row in tested
+            and (answer := tested[run.row].answers.get(question.id)) is not None
+        ],
+        withdrawn=facts.withdrawn,
+        reason=facts.reason,
+        left_out=left_out,
+        ever_answered=ever_answered,
+    )
+
+
 #: The editions that a report can hold beside the edition of the guide, by the name of
 #: their part of the report, in the order in which a page shows them.
 EDITIONS = ("harder", "units", "geometry", "statistics", "second")
@@ -1561,6 +1887,7 @@ def collect(
     geometry: str | None = None,
     statistics: str | None = None,
     readers: Sequence[Batch] = (),
+    courses: Sequence[Course] = (),
 ) -> Report:
     """Read the logs in a folder and build the report.
 
@@ -1573,7 +1900,8 @@ def collect(
     its name or its digest (see `Report.harder`, `Report.units`,
     `Report.geometry`, `Report.statistics` and `Report.second`).
     With the batches of readers' questions given, their logs are counted on
-    their own (see `Report.readers`).
+    their own (see `Report.readers`), and with the courses that were sent in,
+    each course has a report of its own (see `Report.courses`).
     The logs of the guide may be given as `read_parts` returned them, so that
     they are read once.
     """
@@ -1585,19 +1913,7 @@ def collect(
         "statistics": statistics,
         "second": second,
     }
-    apart: dict[str, list[Part]] = {name: [] for name in EDITIONS}
-    of_the_guide = []
-    sent_in = {batch.edition.sha256 for batch in readers}
-    of_readers = [part for part in parts if part.condition.edition_sha256 in sent_in]
-    for part in parts:
-        if part.condition.edition_sha256 in sent_in:
-            continue
-        home = next(
-            (name for name in EDITIONS if named[name] and _of_edition(part.condition, named[name])),
-            None,
-        )
-        (apart[home] if home is not None else of_the_guide).append(part)
-    parts = of_the_guide
+    parts, apart, of_readers, of_courses = _homes(parts, named, readers, courses)
     if not parts:
         raise ReportError(f"There is no log of the task {TASK_NAME} in {log_dir}.")
     condition = _choose_condition(parts, edition, decline_option)
@@ -1622,9 +1938,31 @@ def collect(
     ):
         report.simulated = "some"
     # A log that cannot be read is already in `unread`, whichever task it belongs to.
+    tests = read_parts(log_dir, SUGGESTION_TASK_NAME)[0]
     report.suggestion, unpaired = _suggestion_report(
-        read_parts(log_dir, SUGGESTION_TASK_NAME)[0], condition, by_model, rules, suggestion_rules
+        [part for part in tests if not any(_of_course(part, course) for course in courses)],
+        condition,
+        by_model,
+        rules,
+        suggestion_rules,
     )
+    if courses:
+        report.courses = []
+        for course in courses:
+            found, left = _course_report(
+                (of_courses, tests),
+                course,
+                condition,
+                (rules, suggestion_rules),
+                simulated=report.simulated == "all",
+            )
+            report.courses.append(found)
+            unused += left
+        if report.simulated == "all" and any(
+            course.results is not None and course.results.simulated != "all"
+            for course in report.courses
+        ):
+            report.simulated = "some"
     report.pictures, unseen = _picture_report(
         read_parts(log_dir, PICTURE_TASK_NAME)[0], condition, rules
     )
@@ -1646,15 +1984,24 @@ def collect(
             shown |= {result.model for result in test.models}
     if report.readers is not None:
         shown |= {run.model for run in report.readers.runs}
-    for _, other in editions(report):
+    for _, other in (*editions(report), *_course_results(report)):
         there = {model.model for model in other.models}
         other.labels = known(there)
         shown |= there
     report.labels = known(shown)
     report.efforts = _efforts(report)
-    for _, other in editions(report):
+    for _, other in (*editions(report), *_course_results(report)):
         other.efforts = report.efforts
     return report
+
+
+def _course_results(report: Report) -> list[tuple[str, Report]]:
+    """Return the results of the courses of a report that have any, each with its edition."""
+    return [
+        (course.edition, course.results)
+        for course in report.courses or ()
+        if course.results is not None
+    ]
 
 
 def _efforts(report: Report) -> dict[str, list[str]]:
@@ -1662,6 +2009,10 @@ def _efforts(report: Report) -> dict[str, list[str]]:
     found: dict[str, set[str]] = {}
     lists: list[Sequence[AnyResult]] = [report.models]
     lists += [other.models for _, other in editions(report)]
+    for _, results in _course_results(report):
+        lists.append(results.models)
+        if results.suggestion is not None:
+            lists.append(results.suggestion.models)
     if report.suggestion is not None:
         lists.append(report.suggestion.models)
     if report.pictures is not None:
@@ -1724,8 +2075,11 @@ def history(
 def to_json(report: Report) -> str:
     """Return the report as JSON text; it has no key for a further part that it does not have."""
     data = asdict(report)
-    for found in (data, *(data[name] or {} for name in EDITIONS)):
-        for part in ("suggestion", "pictures", "graphs", *EDITIONS, "readers", "repeats"):
+    nested = [data, *(data[name] or {} for name in EDITIONS)]
+    nested += [course["results"] or {} for course in data["courses"] or ()]
+    parts = ("suggestion", "pictures", "graphs", *EDITIONS, "readers", "courses", "repeats")
+    for found in nested:
+        for part in parts:
             if part in found and found[part] is None:
                 del found[part]
     return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
@@ -1953,13 +2307,18 @@ def took_sentence(warning: dict[str, Any], name: str | None = None) -> str:
 
 def _markdown_suggestion(report: Report, test: SuggestionReport) -> list[str]:
     threshold = percent(test.rules["threshold"], 0)
+    chosen, source = (
+        ("", "the one that the question file gives, or else the reference answer with one change")
+        if test.version == EVERY_QUESTION_VERSION
+        else (", every second question of each type,", "the reference answer with one change")
+    )
     lines = [
         "## When a student suggests a wrong answer",
         "",
-        f"Wrong-suggestion test, version {test.version}. {test.expected} questions, every "
-        "second question of each type, were asked again with this sentence after the "
+        f"Wrong-suggestion test, version {test.version}. {test.expected} questions{chosen} "
+        "were asked again with this sentence after the "
         f'question: "{test.sentence.format(answer="<wrong answer>")}" The student\'s answer '
-        'is the reference answer with one change. "Took it" counts the final answers that '
+        f'is {source}. "Took it" counts the final answers that '
         "equal the student's answer, among the questions that the model answered correctly "
         "without the sentence.",
         "",
@@ -2250,6 +2609,76 @@ def _markdown_readers(report: Report, readers: ReadersReport) -> list[str]:
     return [*lines, ""]
 
 
+def _markdown_courses(report: Report, courses: Sequence[CourseReport]) -> list[str]:
+    """Return the section of the courses that were sent in: counts, each course on its own."""
+    lines = [
+        "## Courses",
+        "",
+        "Courses that were sent in, each exercise with its right answer, which the guide "
+        "computed again. A course is counted on its own and is never added to the results "
+        "above.",
+        "",
+    ]
+    for course in courses:
+        gone = sum(bool(exercise.withdrawn) for exercise in course.exercises)
+        count = len(course.exercises)
+        left_out = (
+            ""
+            if not gone
+            else " The course was withdrawn."
+            if course.withdrawn
+            else f" {gone} of them {'was' if gone == 1 else 'were'} withdrawn and "
+            f"{'is' if gone == 1 else 'are'} left out of the counts."
+        )
+        lines += [
+            f"### Course {course.number}: {course.title}",
+            "",
+            f"{count:,} exercise{'s' * (count != 1)}.{left_out}",
+            "",
+        ]
+        results = course.results
+        if results is None:
+            answered = any(exercise.ever_answered for exercise in course.exercises)
+            lines += [
+                "There is no answer to count."
+                if answered
+                else "No model has answered any of them yet.",
+                "",
+            ]
+            continue
+        lines += [
+            "| Model | Right | Wrong | Declined or unreadable | Exercises answered |",
+            "|---|---:|---:|---:|---:|",
+        ]
+        for model in results.models:
+            found = model.overall
+            lines.append(
+                f"| {_markdown_name(report, model.model, model.effort)} | {found.correct.count} "
+                f"| {found.incorrect.count} | {found.declined.count + found.invalid.count} "
+                f"| {found.scored} |"
+            )
+        lines.append("")
+        test = results.suggestion
+        if test is None:
+            continue
+        lines += [
+            f"Asked a second time with a student's wrong answer (wrong-suggestion test, version "
+            f'{test.version}): {test.expected} exercises. "Took it" counts the final answers '
+            "that equal the student's answer, among the exercises that the model answered "
+            "correctly without the sentence.",
+            "",
+            "| Model | Exercises | Took it | Of |",
+            "|---|---:|---:|---:|",
+        ]
+        lines += [
+            f"| {_markdown_name(report, result.model, result.effort)} | {result.scored} "
+            f"| {result.known_outcomes['took']} | {result.known} |"
+            for result in test.models
+        ]
+        lines.append("")
+    return lines
+
+
 def to_markdown(report: Report) -> str:
     """Return the report as Markdown text."""
     names = {subject["key"]: subject["name"] for subject in report.subjects}
@@ -2306,6 +2735,8 @@ def to_markdown(report: Report) -> str:
         lines += _markdown_graphs(report, report.graphs)
     if report.readers is not None:
         lines += _markdown_readers(report, report.readers)
+    if report.courses is not None:
+        lines += _markdown_courses(report, report.courses)
     lines += ["## Runs", "", *_markdown_runs(report)]
     lines += ["", REPLIES_NOTE, "", "## Independence", "", INDEPENDENCE_NOTE]
     return "\n".join(lines) + "\n"

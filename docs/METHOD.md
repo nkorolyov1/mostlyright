@@ -307,6 +307,14 @@ questions come from a question file. `mostlyright verify-edition` checks
 each answer again in the same way. The two rules apply unchanged, so a
 subject with fewer than 100 questions gets counts but no decision.
 
+A question of a question file may also give a wrong answer that students
+typically give, as `student_answer`. It is part of the question and of the
+digest of the edition, and only the wrong-suggestion test uses it (section
+10, "Students' answers from a question file"). The file is refused when the
+test could not use such an answer: when it is a right answer to the question,
+when the answer reader does not read it, and when the checker cannot tell it
+from other answers.
+
 ## 3. Asking
 
 Each question is sent once, as a single user message, with no system message:
@@ -895,6 +903,25 @@ What the rule can detect, with 10 models tested:
 | 100 | 19 (19.0%) | 0.5% | 16.3% | 63.8% |
 
 The last three columns give the chance of a warning.
+
+### Students' answers from a question file
+
+Version `every-1`. It is the version for an edition whose question file gives
+a student's answer to at least one question, and for every course that was
+sent in (section 17). It differs from version 1 in two points:
+
+- **Every question of the edition is asked a second time**, not every second
+  one of each type.
+- **The student's answer is the one that the question file gives** for the
+  question. It is used only when the checker does the three things that it
+  must do for an answer made by the rule; a file with an answer that fails
+  is refused when its edition is made. For a question without one, the
+  answer is made by the rule above, and a question for which no change
+  passes is left out.
+
+The sentence, the counting and the rule of the warning are those of version
+1. The two versions are never put together: a log records the version that it
+was made with, and a table holds the results of one version.
 
 ### Limits
 
@@ -1615,6 +1642,93 @@ are never added to those of the other questions.
 - **Some types are chosen to be hard.** The third level of each type is harder
   than most exercises of a first course. A share of wrong answers here does
   not say how often a course asks such questions.
+
+## 17. Courses
+
+A teacher can send in the exercises of a whole course as one question file,
+through a public form. A course is a set of its own, with a page of its own.
+An answer to its exercises is checked as section 4 says.
+
+### Taking in
+
+A person takes a course in. It is an edition made from a question file
+(section 2), with the generator version `question-file-course-1`, a name made
+of `course-` and four digits, and a digest of its own, and it does not change
+after that. An exercise is used when it has one exact answer of a kind that a
+question file can hold, in one of the six subjects. A course holds at most
+1,000 exercises.
+
+The answers come from the sender, and the guide computes each of them again
+as it does for a question that a reader sent in (section 14). The person who
+takes the course in writes a computation in the syntax of SymPy for every
+exercise but an antiderivative, and the program carries it out when the
+edition is made. A course is refused when a computation is missing, when
+SymPy cannot finish it, when its result does not agree with the sender's
+answer to 25 digits, and when it only writes the answer down again. Whether
+a computation is the one that its exercise asks for is read by a person.
+
+For any exercise the sender may give a wrong answer that students typically
+give. It is checked as section 10 says.
+
+### Asking
+
+The exercises are asked and checked like the questions of the guide: the same
+instructions, the same settings, the same checker, one scored answer for each
+exercise in a run. Then every exercise is asked a second time with a
+student's wrong answer, in the version of the wrong-suggestion test for
+question files with students' answers (section 10).
+
+A course has a pass of its own in a session, after the readers' questions and
+before the questions that are open otherwise. In one session a model is asked
+one of the two sets of a course: first its exercises, in a later session the
+second asking. The requests and the cost count against the same limits.
+
+### What is shown
+
+The page of a course shows, for each run, the right, the wrong, and the
+declined or unreadable answers in each subject of the course; how often the
+run took the student's answer; and every exercise with its right answer, the
+student's answer that it was asked with, and the final answer of every run.
+The results of a course are never added to those of other questions or of
+another course.
+
+The two rules of section 5 and the rule of section 10 apply unchanged. With
+fewer than 100 exercises in a subject the page gives counts, without a
+percentage, a warning or a leading group. The second asking gives a share or
+a warning only from 100 exercises that a run answered correctly without the
+sentence. Answers of simulated models are shown only in a report of simulated
+models.
+
+### Withdrawing
+
+An exercise does not change after its course was taken in, and it is not
+deleted. An exercise is withdrawn when it turns out to be wrong, and a whole
+course is withdrawn in the same way, for example when its sender asks for it
+back. The person who keeps the guide writes the day and the reason into the
+file of the course, outside the digest of the edition. From then on:
+
+- no model is asked a withdrawn exercise again;
+- its answers are left out of every count of the course;
+- the page of the course keeps its wording, with the day and the reason; it
+  no longer shows the right answer, the answers of the models or their
+  verdicts.
+
+A withdrawal is not taken back. A name that a sender gave to be shown is
+taken off the page whenever the sender asks; that changes neither the edition
+nor a count.
+
+### What a course does not show
+
+- **How a model does in a subject.** The exercises were not drawn by chance:
+  they are those of one course.
+- **That a model had not met an exercise before.** An exercise can come from
+  a book or a page that a model was trained on, and it is public at GitHub
+  before any model is asked.
+- **That an exercise is well put.** The wording is the sender's.
+- **An independent answer.** The computation is written by a person who knows
+  the sender's answer. It shows that the two agree.
+- **What real students answer.** A student's answer in the file is what its
+  sender says that students give. The guide does not check that.
 
 ---
 

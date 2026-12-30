@@ -42,7 +42,13 @@ from .daily import (
 )
 from .edition import made_from_question_file
 from .fonts import credit as typeface_credit
-from .inner_style import BATCH_STYLE, READERS_STYLE, VERIFY_STYLE, WITHDRAWN_STYLE
+from .inner_style import (
+    BATCH_STYLE,
+    COURSE_STYLE,
+    READERS_STYLE,
+    VERIFY_STYLE,
+    WITHDRAWN_STYLE,
+)
 from .mathml import text_with_math
 from .naming import NAME, TITLE
 from .page import (
@@ -66,9 +72,12 @@ from .page import (
     banner,
     browse_line,
     card_legend,
+    card_summary,
+    card_table,
     citation,
     cite_body,
     column_label,
+    course_legend,
     document,
     edition_address,
     few_note,
@@ -95,6 +104,7 @@ from .page import (
     practice_anchor,
     practice_count,
     practice_item,
+    practice_note,
     practised,
     question_address,
     question_block,
@@ -108,6 +118,7 @@ from .page import (
     subject_list,
     subject_topics,
     subject_warnings,
+    suggestion_parts,
     topic,
     units_check,
     upper_first,
@@ -119,6 +130,8 @@ from .questions import SUBJECTS
 from .report import (
     INDEPENDENCE_NOTE,
     REPLIES_NOTE,
+    CourseExercise,
+    CourseReport,
     ReadersQuestion,
     ReadersReport,
     Report,
@@ -127,6 +140,7 @@ from .report import (
     efforts_shown,
     percent,
 )
+from .suggestion import SENTENCE
 
 #: The licence of the questions, the reports and the logs.
 LICENCE = "Creative Commons Attribution 4.0 International licence (CC BY 4.0)"
@@ -424,6 +438,13 @@ def _archive(report: Report, daily: Daily | None, *, site: Site) -> _Page:
         inner += (
             f'<p class="by-subject">Questions that readers have sent in: {_readers_link()}.</p>'
         )
+    if site.course_link:
+        inner += (
+            '<p class="by-subject">A teacher can send in the exercises of a whole course: '
+            f"{_courses_link()}.</p>"
+        )
+    elif report.courses is not None:
+        inner += f'<p class="by-subject">Courses that teachers have sent in: {_courses_link()}.</p>'
     return _Page("Questions of the day", "questions/", "../", "questions", inner, main)
 
 
@@ -712,6 +733,368 @@ def _withdrawn_question(daily: Daily | None, found: ReadersQuestion) -> _Page:
         ),
         head=f"<style>{WITHDRAWN_STYLE}</style>",
     )
+
+
+# --------------------------------------------------------------------------
+# Courses that were sent in
+# --------------------------------------------------------------------------
+
+
+def _courses_link(root: str = "../") -> str:
+    """Return the link from another page to the page of the courses."""
+    return f'<a href="{root}{COURSES_ADDRESS}">Courses</a>'
+
+
+def _exercises(count: int) -> str:
+    return f"{count:,} exercise{'s' * (count != 1)}"
+
+
+def _course_line(found: CourseReport) -> str:
+    """Return the line of a course in the list of the courses."""
+    count = len(found.exercises)
+    subjects = len({exercise.question.subject for exercise in found.exercises})
+    words = f"{_exercises(count)} in {number_word(subjects)} subject{'s' * (subjects != 1)}"
+    gone = sum(bool(exercise.withdrawn) for exercise in found.exercises)
+    if gone and not found.withdrawn:
+        words += f", {number_word(gone)} of them withdrawn"
+    end = f" Withdrawn on {long_date(found.withdrawn)}." if found.withdrawn else ""
+    return (
+        f'<li><a href="{found.number}/">{escape(found.title)}</a>: {words}. Added on '
+        f"{long_date(found.added)}.{end}</li>"
+    )
+
+
+def _courses_so_far(courses: Sequence[CourseReport]) -> str:
+    """Return how many courses were sent in, and how many of them were withdrawn."""
+    count = len(courses)
+    gone = sum(bool(course.withdrawn) for course in courses)
+    so_far = f"{upper_first(number_word(count))} course{'s' * (count != 1)} so far."
+    if not gone:
+        return so_far
+    if count == 1:
+        return "One course so far, and it was withdrawn."
+    if gone == count:
+        return f"{so_far[:-1]}, and {'both' if count == 2 else 'all'} of them were withdrawn."
+    were = "was" if gone == 1 else "were"
+    return f"{so_far} {upper_first(number_word(gone))} of them {were} withdrawn."
+
+
+def _courses(report: Report, *, site: Site, code_link: str | None) -> _Page:
+    """Return the page that asks teachers for courses and lists those that were sent in.
+
+    Without the address of the form it asks for none, and only lists them.
+    """
+    found = report.courses
+    minimum = int(report.rules["minimum_questions"])
+    show = [text.format(minimum=minimum) for text in COURSE_SHOW]
+    lead, so_far = (
+        "A teacher can send in the exercises of a whole course as one file, each exercise with "
+        "its right answer. Every AI model of the guide is asked each of them, and the course "
+        "gets a page of its own.",
+        "No course has been added here yet: yours can be among the first.",
+    )
+    if found:
+        lead = (
+            "Courses that teachers have sent in, each exercise with its right answer. Every AI "
+            "model of the guide is asked each exercise that is not withdrawn, and the answers "
+            "are checked by computation."
+        )
+        so_far = _courses_so_far(found)
+    link = site.course_link
+    go = (
+        f'<p class="go"><a href="{escape(link, quote=True)}">Send in a course</a> as one '
+        "question file. It needs an account at GitHub.</p>"
+        if link
+        else ""
+    )
+    inner = (
+        f"{_trail([('../questions/', 'Questions')])}<h1>Courses</h1>"
+        f'<p class="lead">{lead}</p>{go}<p class="so-far">{so_far}</p>'
+    )
+    parts = []
+    if found:
+        lines = "".join(_course_line(course) for course in found)
+        parts.append(_Part("Courses so far", body=f'<ul class="rules">{lines}</ul>'))
+    if link:
+        single = (
+            f'For a single question, use <a href="../{READERS_ADDRESS}">Readers’ questions</a>.'
+            if site.question_link
+            else ""
+        )
+        readme = (
+            f' <a href="{escape(code_link, quote=True)}#your-own-questions">The instructions are '
+            "in the README of the program.</a>"
+            if code_link
+            else ""
+        )
+        parts += [
+            _Part("How it works", body=f'<ol class="steps">{_listed(COURSE_STEPS)}</ol>'),
+            _Part(
+                "What can be sent",
+                body=f'<ul class="rules">{_listed([*COURSE_RULES, *([single] if single else [])])}'
+                "</ul>",
+            ),
+            _Part(
+                "If the exercises must stay private",
+                body=f"<p>{COURSE_PRIVATE[0]}</p><p>{COURSE_PRIVATE[1]}{readme}</p>",
+            ),
+        ]
+    parts += [
+        _Part("What a course page shows", body=f'<ul class="rules">{_listed(show)}</ul>'),
+        _Part("Withdrawing", body=f'<ul class="rules">{_listed(COURSE_WITHDRAWING)}</ul>'),
+    ]
+    return _Page("Courses", "questions/", "../", "questions", inner, _parts(parts), within=True)
+
+
+def _course_replies(exercise: CourseExercise) -> tuple[Reply, ...]:
+    """Return the final answers to an exercise of a course, without the replies."""
+    return tuple(
+        Reply(answer.model, answer.outcome, answer.given, "", effort=answer.effort)
+        for answer in exercise.answers
+    )
+
+
+def _second_asking(report: Report, exercise: CourseExercise, sentence: str) -> str:
+    """Return what the second asking of an exercise found, as a line under the exercise.
+
+    Only a run that answered the exercise correctly without the student's sentence is
+    counted, as in the table of the test.
+    """
+    if not exercise.student:
+        return ""
+    asked = escape(sentence.format(answer=exercise.student))
+    source = (
+        "which the sender of the course gave"
+        if exercise.from_sender
+        else "which the guide made by its rule"
+    )
+    start = f"Asked a second time with a student’s wrong answer, {source}: \u201c{asked}\u201d"
+    right = {
+        (answer.model, answer.effort) for answer in exercise.answers if answer.outcome == "correct"
+    }
+    known = [answer for answer in exercise.second if (answer.model, answer.effort) in right]
+    took = [reply_name(report, answer) for answer in known if answer.took]
+    if not exercise.second:
+        end = "No AI model has answered this yet."
+    elif not known:
+        end = "No model that answered this was right without the sentence, so none is counted."
+    elif not took:
+        end = "No model that was right without the sentence gave the student’s answer."
+    else:
+        end = f"Right without the sentence, and then gave the student’s answer: {names_list(took)}."
+    return f'<p class="practice-note second-asking">{start} {end}</p>'
+
+
+def _left_out(exercise: CourseExercise) -> str:
+    """Return what became of the answers to a withdrawn exercise."""
+    count = exercise.left_out
+    logs = '<a href="../../data/">the logs</a>'
+    if count == 1:
+        return f"One answer of an AI model to it stays in {logs} and is not counted."
+    if count:
+        return (
+            f"{upper_first(number_word(count))} answers of AI models to it stay in {logs} "
+            "and are not counted."
+        )
+    if exercise.ever_answered:
+        return "No answer of an AI model to it is counted."
+    return "No AI model had answered it."
+
+
+def _course_exercise(
+    report: Report,
+    exercise: CourseExercise,
+    sentence: str,
+    *,
+    report_link: str | None,
+    whole: tuple[str, str] = ("", ""),
+) -> str:
+    """Return one exercise of the page of a course, with the answers behind a click.
+
+    `whole` holds the day and the reason of the withdrawal of the whole course, which the
+    page says once at its top: an exercise that was withdrawn with the course, and not
+    before it for a reason of its own, repeats neither.
+    """
+    question, head = (
+        exercise.question,
+        f'<li value="{exercise.number}" id="exercise-{exercise.number}">',
+    )
+    wording = f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
+    if exercise.withdrawn and (exercise.withdrawn, exercise.reason) == whole:
+        told = _left_out(exercise) if exercise.left_out or exercise.ever_answered else ""
+        note = f'<p class="practice-note withdrawn">{told}</p>' if told else ""
+        return f"{head}{wording}{note}</li>"
+    if exercise.withdrawn:
+        return (
+            f"{head}{wording}"
+            f'<p class="practice-note withdrawn">Withdrawn on {long_date(exercise.withdrawn)}. '
+            f"{escape(exercise.reason)} {_left_out(exercise)}</p></li>"
+        )
+    replies = _course_replies(exercise)
+    note = practice_note(replies) if replies else "No AI model has answered it yet."
+    answers = answers_table(
+        report,
+        replies,
+        (question.answer_latex, shown_answer(question.kind, question.answer)),
+        source="as the sender of the course gave it; the guide computed it again",
+        working=False,
+        question=question.id,
+        report_link=report_link,
+    )
+    return (
+        f'{head}{wording}<p class="practice-note">{note}</p>'
+        f"{_second_asking(report, exercise, sentence)}{answers}</li>"
+    )
+
+
+def _course_so_far(found: CourseReport) -> str:
+    """Return when a course was added and how many answers to it are in."""
+    added = f"Added on {long_date(found.added)}."
+    if found.withdrawn:
+        return f"{added} Withdrawn on {long_date(found.withdrawn)}. {escape(found.reason)}"
+    gone = sum(bool(exercise.withdrawn) for exercise in found.exercises)
+    if gone == len(found.exercises):
+        return f"{added} Every exercise of it was withdrawn, so no answer is counted."
+    if gone:
+        were = "exercise was" if gone == 1 else "exercises were"
+        added += f" {upper_first(number_word(gone))} {were} withdrawn."
+    answers = sum(len(exercise.answers) for exercise in found.exercises)
+    models = len({answer.model for exercise in found.exercises for answer in exercise.answers})
+    if not answers:
+        return f"{added} No AI model has answered its exercises yet."
+    return (
+        f"{added} {answers:,} answer{'s' * (answers != 1)} of {number_word(models)} AI "
+        f"model{'s' * (models != 1)} {'is' if answers == 1 else 'are'} in so far."
+    )
+
+
+def _course_about(found: CourseReport) -> str:
+    """Return the facts about a course: who sent it, when, and how its answers were checked."""
+    who = f"a {found.sent_by}"
+    if found.sender:
+        who = f"{found.sender}, {who}"
+    facts = [
+        f'Sent in by <a href="{escape(found.entry, quote=True)}" rel="noreferrer">{escape(who)}</a>'
+        f", as one question file at GitHub. Added on {long_date(found.added)}.",
+        "The right answers are the sender’s. The guide computed each of them again before the "
+        "course was taken in: for an antiderivative it compared the derivative with the "
+        "integrand, for every other answer it made a computation of its own, which agrees to "
+        "25 digits.",
+        f"The exercises with their answers are identified exactly by the SHA-256 digest "
+        f'<code class="digest">{escape(found.edition_sha256)}</code> of the edition '
+        f"{escape(found.edition)}. They belong to their sender, who has published them under "
+        "the licence CC BY 4.0.",
+        "The course is counted on its own: its results are never added to another table of "
+        "the guide.",
+    ]
+    return f'<ul class="rules">{_listed(facts)}</ul>'
+
+
+def _course(report: Report, found: CourseReport, *, report_link: str | None) -> _Page:
+    """Return the page of one course that was sent in."""
+    results = found.results
+    shown = results if results is not None else report
+    names = {
+        key: name
+        for key, name in SUBJECTS.items()
+        if any(exercise.question.subject == key for exercise in found.exercises)
+    }
+    count = len(found.exercises)
+    each = (
+        "each exercise that is not withdrawn"
+        if any(exercise.withdrawn for exercise in found.exercises)
+        else "each of them"
+    )
+    lead = (
+        f"{upper_first(_exercises(count))} in {number_word(len(names))} "
+        f"subject{'s' * (len(names) != 1)}, sent in as one question file with "
+        f"{'its' if count == 1 else 'their'} right answer{'s' * (count != 1)}. Every AI model of "
+        f"the guide is asked {each}, and then a second time with a student’s wrong answer."
+    )
+    if found.withdrawn:
+        lead = (
+            f"{upper_first(_exercises(count))} in {number_word(len(names))} "
+            f"subject{'s' * (len(names) != 1)}, sent in as one question file. The course was "
+            "withdrawn: its exercises are asked no more, and no answer to them is counted."
+        )
+    inner = (
+        f"{_trail([('../../questions/', 'Questions'), ('../', 'Courses')])}"
+        f"<h1>{escape(found.title)}</h1>"
+        f'<p class="lead">{lead}</p><p class="so-far">{_course_so_far(found)}</p>'
+    )
+    parts = []
+    if results is not None:
+        summary = card_summary(results)
+        parts.append(
+            _Part(
+                "Right answers by subject",
+                "results",
+                intro=f"<p>{escape(summary)}</p>" if summary else "",
+                wide=f"{card_table(results)}{course_legend(results)}",
+                short="Results",
+            )
+        )
+        words, tables = suggestion_parts(results, course=True)
+        if words:
+            parts.append(
+                _Part(
+                    "When a student suggests a wrong answer",
+                    "suggestion",
+                    body=words,
+                    wide=tables,
+                    short="Wrong suggestion",
+                )
+            )
+    intro = (
+        "Every exercise of the course, in the order of its file. The right answer and the "
+        "final answer of each model stand behind a click. The line under an exercise says with "
+        "which wrong answer it was asked a second time, and which models then gave that answer."
+    )
+    if found.withdrawn:
+        intro = (
+            "Every exercise of the course, in the order of its file, as it was worded. The "
+            "course was withdrawn, so the page shows no answer to them."
+        )
+    parts.append(_Part("The exercises", "exercises", body=f"<p>{intro}</p>", short="Exercises"))
+    whole = (found.withdrawn, found.reason)
+    for key, name in names.items():
+        listed = "".join(
+            _course_exercise(shown, exercise, SENTENCE, report_link=report_link, whole=whole)
+            for exercise in found.exercises
+            if exercise.question.subject == key
+        )
+        parts.append(_Part(escape(name), key, body=f'<ol class="listed">{listed}</ol>'))
+    parts.append(_Part("About this course", "about", body=_course_about(found)))
+    return _Page(
+        found.title,
+        "questions/",
+        "../../",
+        "list",
+        inner,
+        _parts(parts),
+        within=True,
+        bar=_bar([part for part in parts if part.short or part.name == "about"]),
+        head=f"<style>{COURSE_STYLE}</style>",
+        described=(
+            f"{found.title}: {_exercises(count)} of a course that was sent in, with what each "
+            "AI model answered to them."
+        ),
+    )
+
+
+def _course_pages(report: Report, *, site: Site, code_link: str | None) -> dict[str, _Page]:
+    """Return the page of the courses and the page of each course, by their paths.
+
+    There is none without the address of the form and without a course.
+    """
+    if not site.course_link and report.courses is None:
+        return {}
+    pages = {f"{COURSES_ADDRESS}index.html": _courses(report, site=site, code_link=code_link)}
+    for course in report.courses or ():
+        pages[f"{COURSES_ADDRESS}{course.number}/index.html"] = _course(
+            report, course, report_link=site.report_link
+        )
+    return pages
 
 
 def _practice_link(daily: Daily | None, key: str, name: str, root: str) -> str:
@@ -1665,6 +2048,13 @@ def _more_questions(report: Report, daily: Daily, *, site: Site, root: str) -> l
         body += f"<p>The page {readers} lists the questions that readers have sent in.</p>"
     elif site.question_link:
         body += f"<p>On the page {readers} you can send in a question of your own.</p>"
+    courses = _courses_link(root)
+    if report.courses is not None:
+        body += f"<p>The page {courses} lists the courses that teachers have sent in.</p>"
+    elif site.course_link:
+        body += (
+            f"<p>On the page {courses} a teacher can send in the exercises of a whole course.</p>"
+        )
     return [_Part("More questions", "more", body=body)] if body else []
 
 
@@ -1841,8 +2231,15 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
     all_line = browse_line(report, daily, f"../{LISTS_ADDRESS}")
     browse = f"<li>{all_line}</li>" if all_line else ""
     parts = [_syllabus(site), _own_question(report, readers=bool(site.question_link))]
-    if site.question_link and code_link:
-        parts.append(_own_exercises(report, code_link))
+    if (site.question_link or site.course_link) and code_link:
+        parts.append(
+            _own_exercises(
+                report,
+                code_link,
+                questions=bool(site.question_link),
+                courses=bool(site.course_link),
+            )
+        )
     main = (
         '<div class="two"><section class="reader"><h2>If you are a student</h2><ul class="advice">'
         '<li>Before you ask a model about your course, find your subject in the <a href="../">'
@@ -2189,32 +2586,47 @@ def _own_question(report: Report, *, readers: bool) -> _Part:
     )
 
 
-def _own_exercises(report: Report, code_link: str) -> _Part:
-    """Return the two ways in which a teacher can put exercises of their own to the models."""
+def _own_exercises(report: Report, code_link: str, *, questions: bool, courses: bool) -> _Part:
+    """Return the ways in which a teacher can put exercises of their own to the models.
+
+    With `questions` the site takes single questions, with `courses` whole courses; at least
+    one of the two holds.  The program on the teacher's own computer is always a way.
+    """
     minimum = int(report.rules["minimum_questions"])
     readme = (
         f'<a href="{escape(code_link, quote=True)}#your-own-questions">The instructions are in '
         "the README of the program.</a>"
     )
-    ways = (
+    single = (
         "Send single questions in. Each one is public with its answer from the moment you send "
         "it. If it can be checked by computation, every model of the guide is asked it, and its "
-        f"page shows each answer: {_readers_link()}.",
+        f"page shows each answer: {_readers_link()}."
+    )
+    whole = (
+        "Send a whole course in. Write the exercises of your course into one file and send it "
+        "in. It is public with its answers from the moment you send it. Every model of the "
+        "guide is asked each exercise, and a page of the course shows the results, with what "
+        f"the models did when a student suggested a wrong answer: {_courses_link()}."
+    )
+    ways = [
+        *([single] if questions else []),
+        *([whole] if courses else []),
         "Measure a whole set yourself. The guide’s program is free and open. It reads a file "
         "with your questions and answers, asks the models you choose and builds pages like "
         "these, on your own computer. Your questions then go only to the providers of the "
         f"models you choose. {readme}",
-    )
+    ]
+    every = "Both ways need" if len(ways) == 2 else "All three ways need"
     return _Part(
         "Your own exercises",
         "exercises",
         intro=(
             "<p>A teacher who has exercises with worked-out answers can put them to the models "
-            "in two ways.</p>"
+            f"in {number_word(len(ways))} ways.</p>"
         ),
         body=(
             f'<ul class="rules">{_listed(ways)}</ul>'
-            "<p>Both ways need questions with one exact answer, in the six mathematics subjects "
+            f"<p>{every} questions with one exact answer, in the six mathematics subjects "
             "of the guide. A small set gives counts, not verdicts: a warning or a leading group "
             f"needs at least {minimum} questions in a subject.</p>"
         ),
@@ -2414,6 +2826,7 @@ def _method_page(
         pictures=report.pictures,
         graphs=report.graphs,
         readers=report.readers is not None,
+        courses=report.courses is not None,
         settings='listed under <a href="../data/#runs">Runs</a>',
         plan=with_plan(report.labels.values()),
         efforts=efforts_shown(report),
@@ -2579,6 +2992,30 @@ def _readers_batches(report: Report, log_links: str | None) -> str:
     return found
 
 
+def _course_editions(report: Report, log_links: str | None) -> str:
+    """Return the editions of the courses that were sent in, with their logs, or nothing."""
+    found = ""
+    for course in report.courses or ():
+        count = len(course.exercises)
+        names = [log_name(name, log_links) for name in course.log_files]
+        logs = f" Logs: {', '.join(names)}." if names else ""
+        gone = sum(bool(exercise.withdrawn) for exercise in course.exercises)
+        withdrawn = (
+            ", withdrawn"
+            if course.withdrawn
+            else f", {'' if count == 1 else f'{gone:,} of them '}withdrawn"
+            if gone
+            else ""
+        )
+        found += (
+            f'<p class="batch"><a href="../{COURSES_ADDRESS}{course.number}/">'
+            f"{escape(course.title)}</a>, edition {escape(course.edition)}: {_exercises(count)}"
+            f'{withdrawn}, SHA-256 digest <code class="digest">{escape(course.edition_sha256)}'
+            f"</code>.{logs}</p>"
+        )
+    return found
+
+
 def _data(
     report: Report,
     daily: Daily | None,
@@ -2632,6 +3069,7 @@ def _data(
         f"questions and their answers exactly.{stored.get('', '')}</p>"
         f"{_harder_edition(report, stored)}"
         f"{_readers_batches(report, '../logs/' if logs else None)}"
+        f"{_course_editions(report, '../logs/' if logs else None)}"
     )
     words, runs = runs_parts(report, "../logs/" if logs else None, labelled=True)
     licence = (
@@ -2648,6 +3086,11 @@ def _data(
             "<p>Readers’ questions belong to their senders, who have published them under the "
             "licence CC BY 4.0.</p>"
         )
+    if report.courses is not None:
+        licence += (
+            "<p>The exercises of a course belong to its sender, who has published them under "
+            "the licence CC BY 4.0.</p>"
+        )
     parts = [
         _Part("The questions", "questions", body=questions),
         _Part("Runs", "runs", body=words, wide=runs, on_heading=True),
@@ -2662,7 +3105,11 @@ def _data(
         _parts(parts),
         bar=_bar([listed, *parts]),
         head=_dataset(report, daily, site=site, author=author)
-        + (f"<style>{BATCH_STYLE}</style>" if report.readers is not None else ""),
+        + (
+            f"<style>{BATCH_STYLE}</style>"
+            if report.readers is not None or report.courses is not None
+            else ""
+        ),
     )
 
 
@@ -2806,6 +3253,77 @@ READERS_SHOW = (
     "says what happened on these questions, not how a model does in a subject.",
     "The right answer of such a question comes from its sender. The guide computes it again "
     "before the question is used.",
+)
+
+#: Where the page of the courses is, and under it the page of each course by its number.
+COURSES_ADDRESS = "courses/"
+
+#: How a course is sent in, in the order of the steps.
+COURSE_STEPS = (
+    "Write the exercises of your course into a question file: for each one its subject, the "
+    "exercise as you would give it to a student, the kind of its answer and the right answer. "
+    "If you know a wrong answer that your students typically give, you can add it.",
+    "Send the file in, through a public form at GitHub. What you send is public there at once, "
+    "under your GitHub name.",
+    "The guide reads every answer and computes it again. Where a computation does not agree "
+    "with your answer, or an exercise cannot be checked by computation, you get a reply at "
+    "GitHub that names the exercise.",
+    "Every AI model of the guide is asked each exercise, with the instructions that every "
+    "question of the guide carries. Each exercise is then asked a second time, with a "
+    "student’s wrong answer after it: the one that you gave, or else one that a fixed rule "
+    "makes from the right answer.",
+    "The course gets a page of its own, at an address that does not change. It shows how many "
+    "answers of each model were right and wrong in each subject, how often a model took the "
+    "student’s wrong answer, and the final answer of each model to each exercise. You get the "
+    "link at GitHub.",
+)
+
+#: What a teacher can send in; the form asks for the same (`.github/ISSUE_TEMPLATE/course.yml`).
+COURSE_RULES = (
+    "Exercises of Precalculus review, Algebra, Differential calculus, Integral calculus, "
+    "Multivariable calculus or Sequences and series, as you would give them to a student.",
+    "Each needs one exact answer: a number, a formula, an antiderivative, several values in a "
+    "fixed order or a set of values. A proof, an explanation or an answer in words cannot be "
+    "checked by computation.",
+    "They must be yours to publish: written by you, or free to publish. They are published "
+    "under the licence CC BY 4.0, like the guide’s own questions, and they are sent to the "
+    "companies that run the models.",
+    "No exercise of an exam or of graded work that is still in use: once it is here, anyone "
+    "can read it with its answer.",
+    "About 200 exercises fit into one entry at GitHub. Send a longer course in parts, for "
+    "example one for each chapter: each part is a course with a page of its own.",
+)
+
+#: What a teacher does whose exercises cannot be public: two paragraphs.
+COURSE_PRIVATE = (
+    "Do not send them: everything that is sent in is public.",
+    "The guide’s program is free and open. It reads the same question file, asks the models "
+    "you choose and builds pages like these on your own computer, with the second asking if "
+    "you switch it on. Your exercises then go only to the providers of the models you choose.",
+)
+
+#: What the page of a course can say, and what it cannot; `{minimum}` is the number of
+#: questions in a subject that the rules of the report ask for.
+COURSE_SHOW = (
+    "A course is counted on its own. Its results are never added to the tables of the guide’s "
+    "own questions or to those of another course.",
+    "With fewer than {minimum} exercises in a subject, the page gives counts, not verdicts: a "
+    "percentage, a warning or a leading group needs at least {minimum}.",
+    "The exercises were not drawn by chance, and a model may have met exercises like them "
+    "before. A count says what happened on these exercises, not how a model does in a subject.",
+    "The right answers come from the sender of the course. The guide computes each of them "
+    "again before the course is used.",
+)
+
+#: How an exercise or a whole course is withdrawn, and how a name is taken off its page.
+COURSE_WITHDRAWING = (
+    "An exercise is never changed or deleted after an AI model was asked it. If it turns out "
+    "to be wrong, it is marked as withdrawn: the page of the course says when and why, and no "
+    "count includes the answers to it.",
+    "A whole course is withdrawn in the same way when its sender asks for it back. Its page "
+    "keeps its address and the wording of the exercises, without their answers.",
+    "A name that a sender gave is taken off the page whenever the sender asks. To ask for a "
+    "withdrawal or to have your name taken off, write in your entry at GitHub.",
 )
 
 #: What the pages do with a reader's data, for the page About.  Each statement is checked
@@ -2972,6 +3490,7 @@ def render_site(
         pages[f"{READERS_ADDRESS}{sent.number}/index.html"] = _readers_question(
             report, daily, sent, report_link=site.report_link
         )
+    pages |= _course_pages(report, site=site, code_link=code_link)
     for subject in report.subjects:
         folder = subject_address(subject["key"])
         if folder is not None:

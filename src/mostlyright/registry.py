@@ -47,6 +47,11 @@ it has a table of its own on the page.
 (see `readers`).  A model is asked them at the start of a session, before every
 other question that is open.  A batch stays in the list for good: without its name
 the pages of its questions are not written.
+
+``courses = ["course-0001"]`` names the courses that were sent in (see `courses`).
+A model is asked the exercises of a course, and then each of them a second time
+with a student's wrong answer, after the batches and before the questions of the
+guide.  A course stays in the list for good, as a batch does.
 """
 
 from __future__ import annotations
@@ -62,7 +67,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from inspect_ai.model import GenerateConfig
 
-from .edition import READERS_NAME
+from .edition import COURSE_NAME, READERS_NAME
 from .report import PLAN_PREFIX, SIMULATED_PREFIX, shown_settings
 
 COSTS = ("free", "paid", "plan")
@@ -79,6 +84,7 @@ _TOP_KEYS = {
     "geometry_edition",
     "statistics_edition",
     "readers",
+    "courses",
     "limits",
     "model",
 }
@@ -250,6 +256,8 @@ class Registry:
     statistics_edition: str | None = None
     #: The batches of questions that readers sent in, asked before everything else.
     readers: tuple[str, ...] = ()
+    #: The courses that were sent in, each asked after the batches and before the rest.
+    courses: tuple[str, ...] = ()
 
     @property
     def labels(self) -> dict[str, dict[str, Any]]:
@@ -485,8 +493,34 @@ def _readers(raw: dict[str, Any], others: dict[str, str | None]) -> tuple[str, .
     if len(set(names)) != len(names):
         raise RegistryError("readers names a batch twice")
     for name in names:
+        if COURSE_NAME.fullmatch(name):
+            raise RegistryError(
+                f"readers cannot name {name!r}: a course that was sent in is named in courses"
+            )
         if name in others.values():
             raise RegistryError(f"readers must name other editions than the file does, {name!r}")
+    return tuple(names)
+
+
+def _courses(raw: dict[str, Any], others: dict[str, str | None]) -> tuple[str, ...]:
+    """Return the courses that the file names."""
+    for key, name in others.items():
+        if name is not None and COURSE_NAME.fullmatch(name):
+            raise RegistryError(
+                f"{key} cannot be {name!r}: a course that was sent in is named in courses"
+            )
+    names = raw.get("courses", [])
+    if not isinstance(names, list) or not all(isinstance(name, str) and name for name in names):
+        raise RegistryError('courses must be a list of names, such as ["course-0001"]')
+    if len(set(names)) != len(names):
+        raise RegistryError("courses names a course twice")
+    for name in names:
+        if READERS_NAME.fullmatch(name):
+            raise RegistryError(
+                f"courses cannot name {name!r}: a batch of readers' questions is named in readers"
+            )
+        if name in others.values() or name in raw.get("readers", []):
+            raise RegistryError(f"courses must name other editions than the file does, {name!r}")
     return tuple(names)
 
 
@@ -543,6 +577,14 @@ def parse_registry(text: str) -> Registry:
             "statistics_edition must name another edition than edition, harder_edition, "
             f"units_edition, geometry_edition and second_edition, {statistics!r}"
         )
+    others = {
+        "edition": edition,
+        "harder_edition": harder,
+        "second_edition": second,
+        "units_edition": units,
+        "geometry_edition": geometry,
+        "statistics_edition": statistics,
+    }
     return Registry(
         edition=edition,
         decline_option=bool(raw.get("decline_option", True)),
@@ -556,17 +598,8 @@ def parse_registry(text: str) -> Registry:
         units_edition=units,
         geometry_edition=geometry,
         statistics_edition=statistics,
-        readers=_readers(
-            raw,
-            {
-                "edition": edition,
-                "harder_edition": harder,
-                "second_edition": second,
-                "units_edition": units,
-                "geometry_edition": geometry,
-                "statistics_edition": statistics,
-            },
-        ),
+        readers=_readers(raw, others),
+        courses=_courses(raw, others),
     )
 
 

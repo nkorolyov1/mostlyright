@@ -13,6 +13,12 @@
 #
 # Subjects: precalculus_review, algebra, differential_calc, integral_calc,
 #           multivariable_calculus, sequences_series
+#
+# A question may also give a wrong answer that students typically give:
+#   student_answer = "3x^2 cos(x)"
+# The wrong-suggestion test then asks every question of the file a second
+# time, each with its student's answer after it, or with one that the rule of
+# the test makes where the file gives none.
 
 name = "example-questions"
 subject = "differential_calc"   # the subject of every question that names none

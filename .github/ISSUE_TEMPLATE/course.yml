@@ -1,0 +1,82 @@
+# The form where a teacher sends in the exercises of a whole course as one question file.
+# The pages "Courses" and "How to use it" link to it.  The label `course` must exist in
+# the repository.
+name: Send in a course
+description: The exercises of a course with their right answers, as one question file, to put to every AI model of the guide.
+title: "Course: "
+labels: ["course"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for sending a course. Before you start:
+
+        - This form is a public entry at GitHub under your GitHub name. The exercises and their answers are public from the moment you send them. Do not put names or other personal details into them.
+        - The guide computes every answer again before the course is used. Where a computation does not agree with your answer, or an exercise cannot be checked by computation, you get a reply here that names the exercise.
+        - Courses are taken in by hand, one at a time, so it can take a few weeks.
+        - When your course is used, every AI model of the guide is asked each exercise. Then every exercise is asked a second time, with a student’s wrong answer after it: the one that you gave for it, or else one that a fixed rule makes from the right answer. A page of the guide shows the results for your course. The link to that page is posted here.
+        - An exercise is not changed or deleted after the AI models were asked it. If it turns out to be wrong, or if you ask for it back here, it is marked as withdrawn: the page says when and why, and its answers are no longer counted. A name that you gave is taken off the page whenever you ask.
+        - If the exercises must stay private, do not send them. The guide’s program is free: it reads the same file and asks the models you choose, on your own computer.
+  - type: input
+    id: title
+    attributes:
+      label: Title of the course
+      description: >-
+        As the page of your course should call it, for example “Calculus 1: practice set”.
+        Leave out the names of people.
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: The question file
+      description: >-
+        One entry for each exercise: its subject, the exercise as you would give it to a
+        student, the kind of its answer and the right answer. Answers are exact, never a
+        rounded decimal: 7/3, sqrt(2), pi/4, e^2 - 1 or ln(5). If you know a wrong answer
+        that your students typically give to an exercise, add it as student_answer. The
+        example file of the guide, examples/question-file.toml, shows every kind of answer.
+        About 200 exercises fit into one entry: send a longer course in parts, for example
+        one for each chapter.
+      render: toml
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes on the answers
+      description: >-
+        Not needed. Anything that helps to check the answers, such as how an answer was
+        worked out.
+  - type: dropdown
+    id: role
+    attributes:
+      label: You are
+      description: >-
+        Not needed. The page of your course then says that a teacher or a student sent it
+        in.
+      options:
+        - A teacher
+        - A student
+        - Someone else
+  - type: input
+    id: credit
+    attributes:
+      label: Your name, if the page of your course should show it
+      description: >-
+        Leave it empty to stay unnamed on that page. This form itself is public at GitHub
+        under your GitHub name.
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Before you send
+      options:
+        - label: I wrote these exercises myself, or I am free to publish them.
+          required: true
+        - label: >-
+            I agree that the exercises and their answers are published under the licence
+            CC BY 4.0, like the guide’s own questions, and that the exercises are sent to
+            the companies that run the AI models that the guide asks.
+          required: true
+        - label: None of the exercises is part of an exam or of graded work that is still in use.
+          required: true

@@ -27,8 +27,19 @@ An edition made from a question file has the generator version
 `QUESTION_FILE_GENERATOR`, so that the guide says where its questions come
 from.  Its questions have the template ``question_file`` and the level 0.
 
+A question can also say what students answer when they go wrong::
+
+    student_answer = "x^3 + 2"
+
+The wrong-suggestion test then asks the question with that answer, not with one
+that it makes by its own rule (see `suggestion`).  The answer is read as the
+right answer is, and it is refused when the answer checker marks it correct, or
+cannot tell it from the right answer.
+
 A file whose name is ``readers-`` and four digits is a batch of questions that
 readers sent in.  It has more keys, and every answer is computed again (see `readers`).
+A file whose name is ``course-`` and four digits is a course that was sent in, in
+the same way (see `courses`).
 """
 
 from __future__ import annotations
@@ -73,6 +84,7 @@ from .answers.expr import (
 )
 from .answers.parse import ParseError, normalize, parse_expression, split_items
 from .edition import (
+    COURSE_NAME,
     QUESTION_FILE_GENERATOR,
     READERS_NAME,
     Edition,
@@ -106,6 +118,7 @@ _QUESTION_KEYS = frozenset({
     "names",
     "integrand",
     "forbid",
+    "student_answer",
 })
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 _LETTER = re.compile(r"[A-Za-z]")
@@ -146,7 +159,8 @@ def read_question_file(path: Path) -> Edition:
 
 def parse_question_file(text: str, source: str = "the question file") -> Edition:
     """Make an edition from the text of a question file (see `read_question_file`)."""
-    from .readers import parse_batch  # it needs this module
+    from .courses import parse_course  # both need this module
+    from .readers import parse_batch
 
     try:
         raw = tomllib.loads(text)
@@ -155,6 +169,8 @@ def parse_question_file(text: str, source: str = "the question file") -> Edition
     name = raw.get("name")
     if isinstance(name, str) and READERS_NAME.fullmatch(name):
         return parse_batch(raw).edition
+    if isinstance(name, str) and COURSE_NAME.fullmatch(name):
+        return parse_course(raw).edition
     if name in packaged_editions():
         raise QuestionFileError([
             f"the name {name} belongs to an edition of {NAME}; choose another",
@@ -299,7 +315,31 @@ def _question(entry: Any, position: int, edition: str, default_subject: str | No
     )
     reference_points(question)
     question = replace(question, answer_latex=_latex_form(question, nodes))
-    return replace(question, verified=_confirm(question, nodes, integrand, written=texts))
+    question = replace(question, verified=_confirm(question, nodes, integrand, written=texts))
+    if "student_answer" in entry:
+        return replace(question, student_answer=_student_answer(entry["student_answer"], question))
+    return question
+
+
+def _student_answer(raw: Any, question: Question) -> str:
+    """Read the wrong answer that students give; refuse one that the test cannot use."""
+    from .suggestion import given_problem  # it needs this module
+
+    kind, what = question.kind, "student_answer"
+    constants = _INTEGRATION_CONSTANTS if kind == "antiderivative" else ()
+    texts = _answer_texts(raw, kind, what)
+    nodes = [_read(text, question.variables, constants, what) for text in texts]
+    if any(depends_on(node, constant) for node in nodes for constant in constants):
+        raise Problem("leave the constant of integration out of student_answer")
+    if kind in ("tuple", "set"):
+        nodes = _values_in_order(nodes, kind, what)
+    elif kind == "number":
+        _value(nodes[0], what)
+    written = _joined([plain_text(node) for node in nodes], kind)
+    problem = given_problem(replace(question, student_answer=written))
+    if problem:
+        raise Problem(problem)
+    return written
 
 
 def _prompt(raw: Any) -> str:
@@ -381,22 +421,22 @@ def _text(raw: Any, what: str) -> str:
     return raw
 
 
-def _answer_texts(raw: Any, kind: str) -> list[str]:
+def _answer_texts(raw: Any, kind: str, what: str = "answer") -> list[str]:
     if kind not in ("tuple", "set"):
         if isinstance(raw, list):
-            raise Problem(f"the answer of a {kind} is one value, not a list")
-        return [_text(raw, "answer")]
+            raise Problem(f"the {what} of a {kind} is one value, not a list")
+        return [_text(raw, what)]
     if isinstance(raw, list):
-        texts = [_text(item, "answer") for item in raw]
+        texts = [_text(item, what) for item in raw]
     else:
         try:
-            texts = split_items(normalize(_text(raw, "answer")))
+            texts = split_items(normalize(_text(raw, what)))
         except ParseError as error:
-            raise Problem(f"the answer cannot be read: {_reason(error)}") from error
+            raise Problem(f"the {what} cannot be read: {_reason(error)}") from error
     if not texts:
-        raise Problem("the answer has no values")
+        raise Problem(f"the {what} has no values")
     if len(texts) > MAX_VALUES:
-        raise Problem(f"the answer has more than {MAX_VALUES} values")
+        raise Problem(f"the {what} has more than {MAX_VALUES} values")
     if kind == "tuple" and len(texts) < 2:
         raise Problem('a tuple has two values or more; for one value use kind = "number"')
     return texts
@@ -433,26 +473,27 @@ def _reason(error: ParseError) -> str:
     return error.detail or error.reason.replace("_", " ")
 
 
-def _value(node: Node) -> Any:
+def _value(node: Node, what: str = "answer") -> Any:
     try:
         value = evaluate(node)
     except (EvalError, TooComplex) as error:
-        raise Problem(f"the answer {plain_text(node)} has no exact real value: {error}") from error
+        raise Problem(f"the {what} {plain_text(node)} has no exact real value: {error}") from error
     if CTX.isinf(to_float(value)):
-        raise Problem(f"the answer {plain_text(node)} is infinite")
+        raise Problem(f"the {what} {plain_text(node)} is infinite")
     return value
 
 
-def _values_in_order(nodes: list[Node], kind: str) -> list[Node]:
+def _values_in_order(nodes: list[Node], kind: str, what: str = "answer") -> list[Node]:
     """Return the values of a tuple as given, and those of a set from the smallest."""
-    values = [_value(node) for node in nodes]
+    values = [_value(node, what) for node in nodes]
     if kind == "tuple":
         return nodes
     for later, value in enumerate(values):
         for earlier in range(later):
             if values_equal(values[earlier], value):
+                where = "the set" if what == "answer" else f"the set of {what}"
                 raise Problem(
-                    f"the set gives the value {plain_text(nodes[later])} twice; "
+                    f"{where} gives the value {plain_text(nodes[later])} twice; "
                     "a set lists every value once"
                 )
     order = sorted(range(len(nodes)), key=lambda index: to_float(values[index]))
@@ -602,7 +643,20 @@ def recheck(edition: Edition) -> list[str]:
             continue
         if verified != question.verified:
             problems.append(f"{question.id}: the file says {question.verified!r}, not {verified!r}")
+        if question.student_answer:
+            problems += [f"{question.id}: {problem}" for problem in _student_again(question)]
     return problems
+
+
+def _student_again(question: Question) -> list[str]:
+    """Read the stored answer of a student again; return what is wrong with it."""
+    try:
+        again = _student_answer(question.student_answer, question)
+    except Problem as problem:
+        return [str(problem)]
+    if again != question.student_answer:
+        return [f"the file says student_answer {question.student_answer!r}, not {again!r}"]
+    return []
 
 
 # --------------------------------------------------------------------------

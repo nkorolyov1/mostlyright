@@ -653,3 +653,11 @@ VERIFY_STYLE = """
   .verify-actions button{flex:1 1 auto}
 }
 """
+
+#: The page of a course that was sent in: the line on the second asking of an exercise, and
+#: texts written by hand, which can hold a long address or a long formula.
+COURSE_STYLE = """
+.guide .listed .second-asking{color:var(--ink-2);font-size:.9375rem}
+
+.guide .listed .withdrawn,.guide .rules code{overflow-wrap:anywhere}
+"""

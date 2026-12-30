@@ -108,6 +108,10 @@ class Question:
     integrand: str | None = None
     forbid: tuple[str, ...] = ()
     verified: str = ""
+    #: In an edition made from a question file: a wrong answer that students give to the
+    #: question, as its file gives it, or an empty text.  The wrong-suggestion test asks the
+    #: question with it (see `suggestion`).
+    student_answer: str = ""
 
     def spec(self) -> AnswerSpec:
         """Return what the checker needs to check an answer to this question."""
@@ -126,6 +130,10 @@ class Question:
         record = asdict(self)
         for key in ("variables", "names", "forbid"):
             record[key] = list(record[key])
+        if not self.student_answer:
+            # A question without one is written as before there was such a key, so that
+            # the digest of an edition without them stays what it was.
+            del record["student_answer"]
         return record
 
     @classmethod

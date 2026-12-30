@@ -21,6 +21,11 @@ The file can also name batches of questions that readers sent in (see `readers`)
 They are few and their senders wait, so every batch is asked in a pass of its own at
 the start of a session, before the pass that is described above.  A question that
 was withdrawn is not asked any more, and neither it nor an answer to it counts.
+
+The file can also name courses that were sent in (see `courses`).  The sender of a
+course waits as well, so every course has a pass of its own after the batches: a
+model is asked its exercises, and in the sessions after that each of them a second
+time with a student's wrong answer.
 """
 
 from __future__ import annotations
@@ -37,6 +42,7 @@ from inspect_ai import Task, task_with
 from inspect_ai import eval as run_eval
 from inspect_ai.model import GenerateConfig, Model, ModelOutput, ModelUsage, get_model
 
+from .courses import Course, load_courses
 from .edition import (
     Edition,
     load_edition,
@@ -71,7 +77,7 @@ from .report import (
 )
 from .rules import METHOD_VERSION
 from .simulate import stand_in_tokens
-from .suggestion import SUGGESTION_VERSION, suggestions
+from .suggestion import suggestion_version, suggestions
 from .tasks import (
     PROMPT_VERSION,
     mostlyright,
@@ -121,7 +127,7 @@ class Questions:
     version: str = ""
     #: The questions come with pictures, so only some models can be asked.
     pictures: bool = False
-    #: The ids of the questions that were withdrawn, which only a batch can have.
+    #: The ids of the questions that were withdrawn, which only a batch and a course can have.
     withdrawn: frozenset[str] = frozenset()
 
     @property
@@ -139,6 +145,35 @@ def _batch(registry: Registry, batch: Batch) -> Questions:
     return Questions(
         "", TASK_NAME, mostlyright, batch.source, condition, total, withdrawn=withdrawn
     )
+
+
+def _course(registry: Registry, course: Course) -> list[Questions]:
+    """Return the exercises of a course, then the same exercises with a student's answer."""
+    found = course.edition
+    condition = condition_of(registry, found)
+    withdrawn = course.withdrawn_ids
+    second = sum(question.id not in withdrawn for question, _ in suggestions(found))
+    return [
+        Questions(
+            "",
+            TASK_NAME,
+            mostlyright,
+            course.source,
+            condition,
+            len(found.questions) - len(withdrawn),
+            withdrawn=withdrawn,
+        ),
+        Questions(
+            SUGGESTION_TEST,
+            SUGGESTION_TASK_NAME,
+            mostlyright_suggestion,
+            course.source,
+            condition,
+            second,
+            version=suggestion_version(found),
+            withdrawn=withdrawn,
+        ),
+    ]
 
 
 def _question_sets(registry: Registry, edition: Edition) -> list[Questions]:
@@ -168,7 +203,7 @@ def _question_sets(registry: Registry, edition: Edition) -> list[Questions]:
                 name,
                 condition,
                 len(suggestions(edition)),
-                version=SUGGESTION_VERSION,
+                version=suggestion_version(edition),
             )
         )
     if registry.picture_test:
@@ -274,7 +309,8 @@ class Status:
     listed: bool = True
     #: The harder questions, the further tests and the second edition that the model takes,
     #: by name, in the order in which they are asked.  They begin when the run above is
-    #: finished.  The batches of readers' questions stand before them; they are asked
+    #: finished.  The batches of readers' questions stand before them, and then the
+    #: courses that were sent in, each with its wrong-suggestion test; they are asked
     #: first, whatever the state of the run.
     tests: dict[str, Progress] = field(default_factory=dict)
 
@@ -691,11 +727,24 @@ def run_once(
     environ = os.environ if environ is None else environ
     sets = _question_sets(registry, load_edition(registry.edition))
     batches = [_batch(registry, batch) for batch in load_batches(registry.readers)]
+    courses = [_course(registry, course) for course in load_courses(registry.courses)]
     session = _Session(registry, logs, state, environ, dry_run, display, _read_logs(logs))
     # Each batch of readers' questions has a pass of its own, so that no session is spent
     # on a few questions, and none of them can keep a model from the questions of the guide.
     passes = [_pass(session, [batch]) for batch in batches]
+    # So has each course: a model that has not finished the questions of the guide is
+    # asked its exercises all the same.
+    taken = [_pass(session, course) for course in courses]
     statuses = _pass(session, sets)
+    for (plain, _), held in zip(reversed(courses), reversed(taken), strict=True):
+        name = plain.edition_name
+        for status, found in zip(statuses, held, strict=True):
+            second = {f"{name}: {test}": progress for test, progress in found.tests.items()}
+            progress = Progress(found.state, found.answered, found.total, found.asked)
+            status.tests = {name: progress, **second, **status.tests}
+            if found.note and found.note not in status.note.split("; "):
+                note = f"{name}: {found.note}"
+                status.note = f"{note}; {status.note}" if status.note else note
     for batch, held in zip(reversed(batches), reversed(passes), strict=True):
         for status, found in zip(statuses, held, strict=True):
             progress = Progress(found.state, found.answered, found.total, found.asked)
