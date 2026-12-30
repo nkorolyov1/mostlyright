@@ -158,7 +158,9 @@ def test_the_option_adds_a_page_and_changes_four(logs: Path, tmp_path: Path) -> 
     assert after["sitemap.xml"].decode().count(f"<loc>{SITE.address}courses/</loc>") == 1
     for path, content in before.items():
         for words in (b"courses/", b"Courses", b"course.yml", b"second-asking"):
-            assert words not in content, (path, words)
+            assert content.count(words) == ((path, words) == (METHOD, b"Courses")), (path, words)
+    # The page Method lists what changed at the guide, and one change is the page Courses.
+    assert b"A page Courses: " in before[METHOD]
 
 
 def test_the_option_writes_the_pages_and_wants_a_whole_address(logs: Path, tmp_path: Path) -> None:
@@ -175,8 +177,10 @@ def test_without_a_course_and_the_form_nothing_names_them(taken: dict[str, _Take
     pages = state.pages(SITE)
     assert not any(path.startswith("courses/") for path in pages)
     for path, page in pages.items():
-        assert "courses/" not in page and "Courses" not in page, path
+        # Only the list of what changed at the guide, on the page Method, names the page.
+        assert "courses/" not in page and page.count("Courses") == (path == METHOD), path
         assert "second-asking" not in page, path
+    assert "A page Courses: " in pages[METHOD]
     assert state.report.courses is None
     assert "courses" not in to_json(state.report) and "Courses" not in to_markdown(state.report)
 
@@ -301,6 +305,15 @@ def test_the_form_asks_for_what_the_page_says() -> None:
     ):
         assert words in plain, words
     assert "every second" not in plain and "makers of" not in plain
+
+
+def test_the_services_name_the_form() -> None:
+    form = "https://github.com/nkorolyov1/mostlyright/issues/new?template="
+    for name in ("mostlyright-run.service", "mostlyright-page.service"):
+        text = (ROOT / "deploy" / name).read_text(encoding="utf-8")
+        assert (
+            f"    --question-link {form}question.yml \\\n    --course-link {form}course.yml \\\n"
+        ) in text, name
 
 
 # --------------------------------------------------------------------------

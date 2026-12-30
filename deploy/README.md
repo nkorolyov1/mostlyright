@@ -312,8 +312,14 @@ with its right answer,
 site has the page Readers' questions, and the pages Questions and How to use
 it lead there. Create the label `reader-question` first
 (`gh label create reader-question`), and give the option only when somebody
-will answer what is sent in: the pages promise a reply. While a repository is
-private, leave all three out: the forms open for nobody else.
+will answer what is sent in: the pages promise a reply.
+`--course-link` is the address of the form where a teacher sends in the
+exercises of a whole course,
+`https://github.com/OWNER/REPO/issues/new?template=course.yml`. With it the
+site has the page Courses, and the pages Questions and How to use it lead
+there. Create the label `course` first (`gh label create course`), and give
+the option only when somebody will answer what is sent in. While a
+repository is private, leave all four out: the forms open for nobody else.
 
 Two more options are added in the same way when there is something to give:
 `--contact` with an e-mail address that readers can write to, which the pages

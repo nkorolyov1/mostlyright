@@ -872,6 +872,16 @@ installed, on answers that the checker also judges. The page on how to use the
 guide says how its results can help with a question of one's own, with the
 instructions that every model was given, to copy.
 
+The page Check an answer (`check/`) checks an answer that the reader types:
+whether it is the derivative or an antiderivative of a function, whether a
+value solves an equation, and whether two expressions or two numbers, also
+with units, are the same. It computes both sides at many points, each value
+with a bound on its rounding error (`src/mostlyright/verify.js`), and gives
+one of three results: no difference found, a difference at a point that it
+shows, or that it cannot check this. It asks no model, and nothing typed
+leaves the page. `tests/mostlyright/test_verify_js.py` runs it with Node.js,
+when it is installed, on pairs whose result is known.
+
 The harder questions and the questions of the second edition that a model has
 answered have practice pages of their own, under the practice page of their
 subject. And every question of an edition can be read, answered or not: the

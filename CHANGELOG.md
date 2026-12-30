@@ -8,6 +8,16 @@ on the guide's page Method.
 
 - The guide's page Cite names the DOI under which the program is archived at
   Zenodo: the two service files give it with `--doi`.
+- A page Check an answer (`check/`), which checks a derivative, an
+  antiderivative, a solution of an equation, two expressions or two numbers
+  by computation in the reader's browser (`src/mostlyright/verify.js`). It
+  asks no model and sends nothing.
+- Courses: a teacher sends in the exercises of a whole course as one question
+  file (`--course-link`, the form `.github/ISSUE_TEMPLATE/course.yml`, the key
+  `courses` in the file of models). Every exercise is asked, and then asked a
+  second time with a student's wrong answer, which the file may give with
+  `student_answer` (version `every-1` of the wrong-suggestion test). Each
+  course has a page of its own and is counted on its own.
 
 ## 0.1.0 (29 December 2026)
 

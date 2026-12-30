@@ -7,6 +7,23 @@
 # newest change of the method names the version that the program uses.
 
 [[change]]
+date = 2026-12-30
+part = "pages"
+text = """A page Courses: a teacher can send in the exercises of a whole course as one \
+file, each with its right answer and, if the teacher knows one, a wrong answer that \
+students give. Every model is asked each exercise, and then a second time with the \
+student’s wrong answer after it; the course gets a page of its own, counted apart from \
+the guide’s own questions. No course has been sent in yet."""
+
+[[change]]
+date = 2026-12-30
+part = "pages"
+text = """A page Check an answer: it checks an answer that a reader has, from a model or \
+their own, by computation in the browser: a derivative, an antiderivative, a solution of \
+an equation, a formula in another form, or a number with its unit. It asks no model, \
+sends nothing anywhere, and says so when it cannot check."""
+
+[[change]]
 date = 2026-12-29
 part = "pages"
 text = """The program that makes the guide is now archived at Zenodo, with its questions and \

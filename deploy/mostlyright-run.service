@@ -30,8 +30,10 @@ EnvironmentFile=-/etc/mostlyright/site.env
 # which the page links, and --report-link the address of its form for mistakes
 # (README), to which each question leads readers.  --question-link is the
 # address of its form for a question that a reader sends in, and writes the
-# page Readers' questions, which leads to it.  Give these three only for a
-# public repository, because a link to a private one leads nowhere.
+# page Readers' questions, which leads to it.  --course-link is the address
+# of its form for the exercises of a whole course, and writes the page
+# Courses, which leads to it.  Give these four only for a public repository,
+# because a link to a private one leads nowhere.
 # --counts-visits makes the page About say what the web server notes of a
 # visit: keep it only while the web server is set up as README, "Counting
 # visits", describes.
@@ -52,6 +54,7 @@ ExecStart=/opt/mostlyright/venv/bin/mostlyright run \
     --code-link https://github.com/nkorolyov1/mostlyright \
     --report-link https://github.com/nkorolyov1/mostlyright/issues/new?template=mistake.yml \
     --question-link https://github.com/nkorolyov1/mostlyright/issues/new?template=question.yml \
+    --course-link https://github.com/nkorolyov1/mostlyright/issues/new?template=course.yml \
     --doi 10.5281/zenodo.25768660 \
     --counts-visits \
     --country-table "IP Geolocation by DB-IP=https://db-ip.com"
