@@ -13,6 +13,8 @@ import random
 import re
 import shutil
 import subprocess
+from collections.abc import Callable
+from itertools import permutations
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +24,7 @@ import pytest
 from mostlyright.page import CHECK_SCRIPT, VERIFY_SCRIPT
 
 from . import formula_trees as trees
-from .verify_known import KNOWN
+from .verify_known import KNOWN, SAID, SAME_IN_BOTH, SEVERAL_VALUES, TWO_READINGS, _solved
 
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
@@ -114,6 +116,98 @@ def test_every_result_has_its_tone_and_its_reading(tmp_path: Path) -> None:
                 "Both values fit the equation.",
             }
     assert split >= 3
+
+
+def test_a_text_with_two_readings_gets_no_verdict(tmp_path: Path) -> None:
+    """The result depends on how e^2x, tan^(-1) or log3(x) is read, and the page says so."""
+    answers = _ask([{"verify": [kind, boxes]} for kind, boxes, _ in TWO_READINGS], tmp_path)
+    for (kind, boxes, told), answer in zip(TWO_READINGS, answers, strict=True):
+        said = answer["said"]
+        assert said["head"] == "This depends on how it is read.", (kind, boxes, said)
+        assert said["tone"] == "unsure" and said["read"], (kind, boxes)
+        [line] = [line for line in said["lines"] if "in more than one way" in line]
+        if told:
+            start = f"What you typed can be read in more than one way: {told} This is what the page"
+            assert line.startswith(start), (kind, boxes, line)
+            assert "the other one gives a different result. Write " in line, (kind, boxes, line)
+        else:
+            assert "another reading gives a different result. Write brackets" in line, (kind, boxes)
+
+
+def test_two_readings_with_one_result_get_that_result(tmp_path: Path) -> None:
+    answers = _ask([{"verify": [kind, boxes]} for kind, boxes, _ in SAME_IN_BOTH], tmp_path)
+    for (kind, boxes, wanted), answer in zip(SAME_IN_BOTH, answers, strict=True):
+        assert answer["found"]["result"] == wanted, (kind, boxes, answer)
+        assert answer["found"]["other"] is False, (kind, boxes, answer)
+        assert answer["said"]["head"] != "This depends on how it is read.", (kind, boxes)
+
+
+def test_several_values_are_judged_in_the_one_reading_that_the_page_shows(tmp_path: Path) -> None:
+    """Whatever the order of the values, and with a verdict on none: another reading differs."""
+    asked = [
+        ({**boxes, "answer": ", ".join(value for value, _ in order)}, read, order)
+        for boxes, read, results in SEVERAL_VALUES
+        for order in permutations(zip(boxes["answer"].split(", "), results, strict=True))
+    ]
+    answers = _ask([{"verify": ["equation", boxes]} for boxes, _, _ in asked], tmp_path)
+    for (boxes, read, order), answer in zip(asked, answers, strict=True):
+        found, said = answer["found"], answer["said"]
+        assert found["read"] == [["equation", read]], (boxes, found)
+        assert [one["result"] for one in found["each"]] == [result for _, result in order], boxes
+        assert said["head"] == "This depends on how it is read.", (boxes, said)
+        assert said["tone"] == "unsure" and said["read"] == [["The equation", read]], boxes
+
+
+#: Equations of which most can be read in several ways, and values to put into them.
+_EQUATIONS = [
+    "log5(x) + log5(x-4) = 1", "e^2x - 3e^x = -2", "e^2x = 5", "log(x) = 2", "1/2x = 3",
+    "x^2x = 16", "tan^-1(x) = 1", "sin 2x cos x = 0", "2^3x = 8", "log3(x) = 1/2x", "x+2e-1 = 1",
+    "x^2 - 5x + 6 = 0",
+]  # fmt: skip
+_VALUES = [
+    "5", "-1", "0", "ln(2)", "ln(5)/2", "5/e^2", "100", "e^2", "1/6", "6", "2", "tan(1)", "1/2e",
+    "log(100)", "log3(9)", "2e-1", "pi/2", "1", "3 1/2",
+]  # fmt: skip
+
+
+def test_the_line_about_each_value_agrees_with_the_equation_that_is_shown(tmp_path: Path) -> None:
+    """Each value alone, put into the equation as the page shows it, gets the same line."""
+    rng = random.Random(20261231)
+    lists = [
+        _solved(equation, ", ".join(rng.sample(_VALUES, rng.choice([2, 2, 3, 6]))))
+        for equation in _EQUATIONS
+        for _ in range(40)
+    ]
+    answers = _ask([{"verify": ["equation", boxes]} for boxes in lists], tmp_path)
+    asked = [
+        {"verify": ["equation", _solved(answer["found"]["read"][0][1], one["value"])]}
+        for answer in answers
+        for one in answer["found"]["each"]
+    ]
+    again = iter(_ask(asked, tmp_path))
+    fits = several = 0
+    for boxes, answer in zip(lists, answers, strict=True):
+        for one, line in zip(answer["found"]["each"], answer["said"]["lines"], strict=False):
+            found, said = (alone := next(again))["found"], alone["said"]
+            [same] = found["each"]
+            told = (one["value"], one["result"], one.get("values"))
+            assert (same["value"], same["result"], same.get("values")) == told, (boxes, answer)
+            assert said["lines"][0] == line and not found["other"], (boxes, answer)
+            fits += one["result"] == "none"
+        results = {one["result"] for one in answer["found"]["each"]}
+        several += len(results) > 1 and answer["found"]["other"]
+    assert next(again, None) is None
+    # The test is worth its name only when it sees enough of each kind.
+    assert fits > 100 and several > 60, (fits, several)
+
+
+def test_the_page_says_why_a_text_has_no_one_meaning(tmp_path: Path) -> None:
+    answers = _ask([{"verify": [kind, boxes]} for kind, boxes, _ in SAID], tmp_path)
+    for (kind, boxes, line), answer in zip(SAID, answers, strict=True):
+        assert line in answer["said"]["lines"], (kind, boxes, answer["said"])
+        assert answer["said"]["head"].startswith("This c"), (kind, boxes)
+        # A sentence has no empty place.
+        assert not any("  " in text or " ." in text for text in answer["said"]["lines"])
 
 
 def _functions(seed: int, count: int, size: int = 120) -> list[tuple[trees.Tree, bool]]:
@@ -245,6 +339,85 @@ def test_no_verdict_is_false(tmp_path: Path) -> None:
     assert seen.get(("same", "none"), 0) > 400
 
 
+def test_what_the_page_shows_as_read_has_one_reading(tmp_path: Path) -> None:
+    """The line says which reading was taken: typed again, it is read as itself and no other."""
+    rng = random.Random(20261231)
+    bits = [
+        "x", "2x", "1/2x", "e^2x", "x^2x", "log(x)", "log3(x)", "tan^-1(x)", "sin 2x cos x", "2^3x",
+        "x^2y", "2e-1", "2e-7", "-3.5e-8", "6.02e23", "1.50", "3 1/2", "2½", "|x|", "root(x, 3)",
+        "ln x^2", "e^x^2", "-x^2", "x^-2", "pi",
+    ]  # fmt: skip
+    texts = list(bits)
+    while len(texts) < 400:
+        chosen = [rng.choice(bits) for _ in range(rng.choice([2, 2, 3]))]
+        texts.append(rng.choice([" + ", " - ", "*", "/", "^"]).join(chosen))
+    pairs = [{"first": text, "second": text, "letters": "x, y"} for text in texts]
+    first = _ask([{"verify": ["equal", pair]} for pair in pairs], tmp_path)
+    shown = [answer["found"]["read"][0][1] for answer in first if "read" in answer["found"]]
+    assert len(shown) > 300
+    pairs = [{"first": text, "second": text, "letters": "x, y"} for text in shown]
+    for text, answer in zip(
+        shown, _ask([{"verify": ["equal", p]} for p in pairs], tmp_path), strict=True
+    ):
+        assert [read for _, read in answer["found"]["read"]] == [text, text], text
+        assert not answer["found"]["other"], text
+    # A very small or large number is no text that could mean 2 times e minus 7.
+    by_text = dict(zip(texts, first, strict=True))
+    for typed, read in (
+        ("2e-7", "2·10^(-7)"), ("-3.5e-8", "-(3.5·10^(-8))"), ("6.02e23", "6.02·10^23"),
+        ("2e-1", "0.2"),
+    ):  # fmt: skip
+        assert by_text[typed]["found"]["read"][0][1] == read, typed
+
+
+#: Functions u with their inverse as text and as a function: u = p has the solution given.
+_INVERSES: list[tuple[str, str, Callable[[Any], Any]]] = [
+    ("e^x", "ln({})", mp.log),
+    ("3^x", "ln({})/ln(3)", lambda p: mp.log(p) / mp.log(3)),
+    ("ln(x)", "e^{}", mp.exp),
+    ("sqrt(x)", "{}^2", lambda p: p**2),
+    ("x^2", "sqrt({})", mp.sqrt),
+    ("arctan(x)", "tan({}/10)", lambda p: mp.tan(p / 10)),
+    ("1/x", "1/{}", lambda p: 1 / p),
+]
+
+
+def test_a_value_fits_only_when_it_is_right_to_about_twelve_figures(tmp_path: Path) -> None:
+    """Equations in which the terms cancel, with their solutions exact, rounded and shifted.
+
+    Each is k(u - p)(u - q) = 0 written out, where u is a function of x, so the solutions
+    are known.  An exact one is never said not to fit, one that is off by more than one part
+    in 10^10 is never said to fit, and nearly always the page can tell.
+    """
+    rng = random.Random(20261231)
+    requests, off = [], []
+    with mp.workdps(60):
+        for _ in range(700):
+            u, inverse, solve = rng.choice(_INVERSES)
+            p, q = rng.sample([2, 3, 5, 6, 7, 10, 11], 2)
+            k = rng.choice([1, 2, 7, 100, 1000, 12345])
+            scale = 10 if u == "arctan(x)" else 1
+            squared = f"{k * scale**2}*({u})^2 - {k * scale * (p + q)}*{u} + {k * p * q}"
+            exact = solve(mp.mpf(p))
+            typed = [inverse.format(p), mp.nstr(exact, rng.randint(4, 15), min_fixed=-99)]
+            typed.append(f"{inverse.format(p)}*(1 + 1/10^{rng.randint(2, 15)})")
+            for equation in (f"{squared} = 0", f"0 = {squared}"):
+                requests.append({"verify": ["equation", _solved(equation, ", ".join(typed))]})
+                shift = mp.mpf(10) ** -int(typed[2].split("^")[-1].rstrip(")"))
+                off.append([mp.mpf(0), abs(mp.mpf(typed[1]) / exact - 1), shift])
+    seen: dict[tuple[str, str], int] = {}
+    for request, errors, answer in zip(requests, off, _ask(requests, tmp_path), strict=True):
+        assert not answer["found"]["other"], request
+        for error, one in zip(errors, answer["found"]["each"], strict=True):
+            kind = "exact" if error == 0 else "off" if error > mp.mpf("1e-10") else "near"
+            seen[kind, one["result"]] = seen.get((kind, one["result"]), 0) + 1
+            assert (kind, one["result"]) not in {("exact", "differs"), ("off", "none")}, request
+            if one["result"] == "none":
+                assert error < mp.mpf("5e-12"), (request, one, mp.nstr(error))
+    assert seen["exact", "none"] > 1300 and seen["off", "differs"] > 1300, seen
+    assert seen.get(("exact", "cannot"), 0) < 30 and seen.get(("off", "cannot"), 0) < 10, seen
+
+
 def test_what_was_read_reads_back_as_the_same_formula(tmp_path: Path) -> None:
     """The reading that the page shows is a formula with the same values."""
     made = [tree for tree, two in _functions(5, 120) if not two]
@@ -338,7 +511,8 @@ def test_the_answer_boxes_read_no_more_than_before(tmp_path: Path) -> None:
     ]
     answers = _ask([{"narrow": text} for text in narrow] + wide, tmp_path)
     for text, answer in zip(narrow, answers[: len(narrow)], strict=True):
-        # An answer box reads log10(x) and log2(x) in its own way, as it did: log(10)*x.
-        assert isinstance(answer, int) if text.startswith("log") else answer == "unread", text
+        # An answer box reads log10(x) and log2(x) as the checker does: in one way, as the
+        # logarithms to these bases.
+        assert answer == (1 if text.startswith("log") else "unread"), text
     for answer in answers[len(narrow) :]:
         assert answer["found"]["result"] == "none"

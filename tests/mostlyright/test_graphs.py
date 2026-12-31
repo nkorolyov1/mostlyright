@@ -989,7 +989,7 @@ def test_the_graphs_have_a_page_for_practice(report: Report, folder: Path) -> No
     assert len(ids) == len(set(ids))
     assert {f"graph-{place:03}" for place in range(120)} <= set(ids)
     # Every question has a box that checks an answer in the browser, and the hint of its kind.
-    assert page.count('<form class="try" data-check="') == 120
+    assert page.count('<div class="try" data-check="') == 120
     assert page.count("Give one whole number without any words, for example 3.") == 30
     for name in ("A value of the function", "A slope of the graph", "An integral"):
         assert page.count(f'<h2 tabindex="-1">{name}</h2>') == 30

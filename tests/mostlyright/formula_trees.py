@@ -10,6 +10,7 @@ computations that share no line.
 from __future__ import annotations
 
 import random
+from fractions import Fraction
 from typing import Any
 
 import mpmath as mp
@@ -96,7 +97,37 @@ def has(t: Tree, kind: str) -> bool:
     return t[0] == kind or any(isinstance(part, tuple) and has(part, kind) for part in t[1:])
 
 
-def _power(a: Any, b: Any) -> Any:
+def _exact(t: Tree) -> Fraction | None:
+    """Return the value of a tree of whole numbers and decimals as a fraction, or None."""
+    kind = t[0]
+    if kind in ("int", "dec"):
+        return Fraction(t[1])
+    if kind == "rat":
+        return Fraction(t[1], t[2])
+    parts = [_exact(part) for part in t[1:] if isinstance(part, tuple)]
+    if kind == "fn" or not parts or None in parts:
+        return None
+    a, b = (parts * 2)[:2]
+    assert a is not None and b is not None
+    if kind == "neg":
+        return -a
+    if kind == "add":
+        return a + b
+    if kind == "sub":
+        return a - b
+    if kind == "mul":
+        return a * b
+    if kind == "div":
+        return a / b if b else None
+    return a ** int(b) if b.denominator == 1 and (a or b >= 0) else None
+
+
+def _power(a: Any, b: Any, exact: Fraction | None) -> Any:
+    """Return a power; `exact` is the exponent as a fraction, when it is one.
+
+    A negative number has a real power also when the exponent is a fraction in lowest
+    terms with an odd bottom, as in the checker of the guide: (-8)^(2/3) is 4.
+    """
     if b == mp.floor(b):
         if a == 0:
             if b >= 0:
@@ -107,6 +138,8 @@ def _power(a: Any, b: Any) -> Any:
         return mp.power(a, b)
     if a == 0 and b > 0:
         return mp.mpf(0)
+    if a < 0 and exact is not None and exact.denominator % 2:
+        return mp.power(-a, b) * (-1 if exact.numerator % 2 else 1)
     raise Undefined
 
 
@@ -191,7 +224,7 @@ def _value(t: Tree, env: dict[str, Any]) -> Any:
     if kind == "fn":
         out = _function(t[1], _value(t[2], env))
     elif kind == "pow":
-        out = _power(_value(t[1], env), _value(t[2], env))
+        out = _power(_value(t[1], env), _value(t[2], env), _exact(t[2]))
     else:
         a, b = _value(t[1], env), _value(t[2], env)
         if kind == "add":

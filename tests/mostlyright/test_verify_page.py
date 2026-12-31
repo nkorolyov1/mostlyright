@@ -168,6 +168,64 @@ def test_other_pages_do_not_carry_the_script() -> None:
     assert "MOSTLYRIGHT_VERIFY = " not in use
 
 
+#: The form of the page as far as its script looks at it, with two numbers in its boxes: what
+#: the page shows after a check, and after a check in which the script itself fails.
+_FORM = """
+const folder = process.argv[1];
+const parts = require(folder + "/check.js").parts;
+function node() {
+  let text = "";
+  const made = { children: [], on: {},
+    appendChild(child) { made.children.push(child); },
+    addEventListener(type, heard) { made.on[type] = heard; },
+    get textContent() { return [text, ...made.children.map((c) => c.textContent)].join(" ").trim(); },
+    set textContent(value) { text = value; made.children = []; } };
+  return made;
+}
+const out = node(), form = node(), kind = Object.assign(node(), { checked: true, value: "number" });
+const typed = [["first", "1/2"], ["second", "0.5"]]
+  .map(([name, value]) => ({ value, getAttribute: () => name }));
+const block = { getAttribute: () => "number", querySelectorAll: () => typed };
+const box = {
+  querySelector: (s) => ({ form, ".verify-result": out })[s] || null,
+  querySelectorAll: (s) => (s === "input[name=kind]" ? [kind] : [block]),
+};
+global.document = { createElement: node, querySelectorAll: () => [box] };
+let broken = false;
+const script = require("fs").readFileSync(folder + "/verify.js", "utf8");
+new Function(script + "; return MOSTLYRIGHT_VERIFY;")()({ ...parts, normal(text) {
+  if (broken) { throw new TypeError("broken"); }
+  return parts.normal(text);
+} });
+const seen = [false, true].map((now) => {
+  broken = now;
+  form.on.submit({ preventDefault() {} });
+  return out.textContent;
+});
+process.stdout.write(JSON.stringify(seen));
+"""
+
+
+@needs_node
+def test_an_error_of_the_script_leaves_no_result_of_an_earlier_check(tmp_path: Path) -> None:
+    (tmp_path / "check.js").write_text(CHECK_SCRIPT, encoding="utf-8")
+    (tmp_path / "verify.js").write_text(VERIFY_SCRIPT, encoding="utf-8")
+    done = subprocess.run(
+        [str(NODE), "-e", _FORM, str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    checked, failed = json.loads(done.stdout)
+    assert checked.startswith("No difference found. Both are 0.5.")
+    assert failed == (
+        "This cannot be checked here. The page stopped with an error of its own on what you "
+        "typed. Try to write it in another way."
+    )
+
+
 @needs_node
 def test_every_example_of_the_page_is_a_right_one(page: str, tmp_path: Path) -> None:
     blocks = _blocks(page)
@@ -206,7 +264,7 @@ def test_every_function_and_unit_that_the_page_names_is_read(page: str, tmp_path
         ("2x", "2*x"), ("3 sin(x)", "3*sin(x)"), ("(x+1)(x-1)", "x^2 - 1"),
         ("e^(2x)", "exp(2*x)"), ("1/(2x)", "0.5/x"), ("|x|", "abs(x)"),
         ("\\frac{1}{2} x", "x/2"), ("\\sqrt{x}", "sqrt(x)"), ("\\sin x", "sin(x)"),
-        ("xy", "x*y"), ("pi x", "3.141592653589793 x"),
+        ("xy", "x*y"), ("pi x", "3.141592653589793 x"), ("log_3(x)", "ln(x)/ln(3)"),
     ]  # fmt: skip
     same = [
         {"verify": ["equal", {"first": first, "second": second, "letters": "x y"}]}
@@ -231,9 +289,14 @@ def test_every_function_and_unit_that_the_page_names_is_read(page: str, tmp_path
             {"verify": ["number", {"first": "0.333", "second": "1/3"}]},
             {"verify": ["equal", {"first": "1/2x", "second": "x/2", "letters": "x"}]},
             {"verify": ["equal", {"first": "log(x)", "second": "ln(x)", "letters": "x"}]},
+            {"verify": ["equal", {"first": "e^2x", "second": "e^(2x)", "letters": "x"}]},
+            {"verify": ["equal", {"first": "tan^-1(x)", "second": "arctan(x)", "letters": "x"}]},
+            {"verify": ["equal", {"first": "log3(x)", "second": "log_3(x)", "letters": "x"}]},
         ],
         tmp_path,
     )
+    for text in ("1/2x", "e^2x", "tan^-1(x)", "log3(x)", "arctan(x)", "log_3(x)"):
+        assert f"<code>{text}</code>" in page, text
     assert apart[0]["found"]["result"] == "differs"
     # A text with two readings that give different results gets no verdict.
     for answer in apart[1:]:
@@ -241,3 +304,55 @@ def test_every_function_and_unit_that_the_page_names_is_read(page: str, tmp_path
         assert answer["said"]["tone"] == "unsure"
         assert answer["said"]["head"] == "This depends on how it is read."
         assert any("can be read in more than one way" in line for line in answer["said"]["lines"])
+
+
+@needs_node
+def test_what_the_page_says_of_two_readings_is_true(page: str, tmp_path: Path) -> None:
+    """A formula with two likely readings gets no verdict, and a rare one takes none away."""
+    text = unescape(re.sub(r"<[^>]+>", "", page))
+    assert (
+        "Some formulas can be read in two ways, as 1/2x, e^2x, tan^-1(x) and log3(x) can. The "
+        "page shows how it read yours. When another likely reading would change the result, it "
+        "gives no verdict and says that the result depends on the reading."
+    ) in text
+    assert (
+        "When a formula has two likely readings and the result depends on which you mean, it "
+        "says that. It does not guess."
+    ) in text
+    # Few would mean the second reading: it counts only when it alone brings the two together.
+    rare = [("x^2y", "x^2*y", "x^(2y)"), ("2e-1", "0.2", "2*e - 1")]
+    asked = [
+        {"verify": ["equal", {"first": first, "second": second, "letters": "x y"}]}
+        for first, *others in rare
+        for second in others
+    ]
+    heads = [answer["said"]["head"] for answer in _ask(asked, tmp_path)]
+    assert heads == ["No difference found.", "This depends on how it is read."] * 2
+
+
+@needs_node
+def test_what_the_page_says_of_numbers_with_two_readings_is_true(page: str, tmp_path: Path) -> None:
+    text = unescape(re.sub(r"<[^>]+>", "", page))
+    assert (
+        "A number with a comma or a unit can have two readings too: 1,234 is 1234 or 1.234, "
+        "5 ms^-1 is 5 m/s or 5 per millisecond. The page then takes a reading in which the two "
+        "numbers agree, if there is one, and shows the values that it compared."
+    ) in text
+    unit = "Converted to the same unit, "
+    asked = [
+        ("1,234", "1234", "Both are 1234."),
+        ("1,234", "1.234", "Both are 1.234."),
+        ("1,234 m", "1234 m", f"{unit}both are 1234 m."),
+        ("1,234 m", "1.234 m", f"{unit}both are 1.234 m."),
+        ("5 ms^-1", "5 m/s", f"{unit}both are 5 m/s."),
+        ("5 ms^-1", "5 /ms", f"{unit}both are 5000 1/s."),
+        ("1,234", "2", "The first is 1234 and the second 2."),
+        ("1,234 m", "1235 m", f"{unit}the first is 1234 m and the second 1235 m."),
+        ("5 ms^-1", "6 m/s", f"{unit}the first is 5 m/s and the second 6 m/s."),
+    ]
+    boxes = [{"first": first, "second": second} for first, second, _ in asked]
+    answers = _ask([{"verify": ["number", one]} for one in boxes], tmp_path)
+    for (first, second, line), answer in zip(asked, answers, strict=True):
+        found, said = answer["found"], answer["said"]
+        assert found["result"] == ("none" if "oth are" in line else "differs"), (first, second)
+        assert line in said["lines"], (first, second, said)

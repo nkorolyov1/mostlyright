@@ -34,6 +34,7 @@ from mostlyright.edition import load_edition
 from mostlyright.naming import DESCRIPTION, HOME, NAME, TITLE
 from mostlyright.page import (
     CHECK_SCRIPT,
+    COPY_SCRIPT,
     MAIN,
     PAGES,
     PLAN_NOTE,
@@ -387,6 +388,20 @@ def test_the_pages_link_to_each_other_and_to_nothing_missing(
     assert '<h2 id="runs">Runs</h2>' in data and 'href="../logs/' in data
 
 
+def _named_boxes(page: str) -> list[str]:
+    """Return the fields of the answer boxes that are groups named by the label of their field."""
+    boxes = re.findall(
+        r'<div class="try" data-check="[^"]*" role="group" aria-labelledby="([^"]+)" hidden>'
+        r'<label for="([^"]+)" id="([^"]+)">Check your answer</label>'
+        r'<div class="try-row"><input id="([^"]+)" ',
+        page,
+    )
+    for name, field, label, box in boxes:
+        assert name == label == f"{field}-label" and box == field
+        assert page.count(f' id="{label}"') == page.count(f' id="{field}"') == 1
+    return [field for _, field, _, _ in boxes]
+
+
 def test_each_answered_subject_has_its_practice_questions(site_logs: Path, tmp_path: Path) -> None:
     out = tmp_path / "site"
     _write_site(site_logs, out, "--address", ADDRESS)
@@ -399,8 +414,10 @@ def test_each_answered_subject_has_its_practice_questions(site_logs: Path, tmp_p
         "integral_calc"
     ]
     ids = re.findall(r'<article class="practice-item" id="([^"]+)"', page)
-    assert len(ids) == len(set(ids)) == len(integral) == page.count('<form class="try"')
+    assert len(ids) == len(set(ids)) == len(integral) == page.count('<div class="try"')
     assert set(ids) == {"-".join(item.id.split("/")[-2:]) for item in integral}
+    # Each box is a group, and its name is that of its own field.
+    assert _named_boxes(page) == [f"try-{name}" for name in ids]
     wrong = page.count(" data-wrong hidden>")
     assert 0 < wrong < len(integral)
     assert f"Only the {wrong} questions that a model answered wrongly</label>" in page
@@ -426,11 +443,11 @@ def test_each_answered_subject_has_its_practice_questions(site_logs: Path, tmp_p
     assert '<a href="use/#own">See how the results can help with it</a>' in main_page
     # The main page has the question of the day twice, each time with a box: on the sheet
     # at its top, and further down with the answers of the models.
-    assert main_page.count('<form class="try"') == 2 and CHECK_SCRIPT in main_page
-    assert '<label for="try-first">' in main_page and '<label for="try-today">' in main_page
+    assert main_page.count('<div class="try"') == 2 and CHECK_SCRIPT in main_page
+    assert _named_boxes(main_page) == ["try-first", "try-today"]
     for question in out.glob("questions/*/*/*/*/index.html"):
         text = question.read_text(encoding="utf-8")
-        assert '<label for="try-question">Check your answer</label>' in text
+        assert _named_boxes(text) == ["try-question"]
         assert 'subjects/integral_calc/practice/">Practice with more questions in ' in text
     # The page on how to use the guide shows what to ask about a question of one's own.
     use = (out / "use" / "index.html").read_text(encoding="utf-8")
@@ -908,13 +925,13 @@ def test_the_page_about_says_why_what_comes_next_and_what_the_pages_keep(
             " action=",
         ):
             assert absent not in text, (page, absent)
-        # The only forms are the boxes for an answer and the form of the page "Check an
-        # answer".  No field of a form has a name, so a browser has nothing to send even
-        # if a form were submitted.
+        # The only form is that of the page "Check an answer": a box for an answer is none.
+        # No field of the form has a name, so a browser has nothing to send even if it were
+        # submitted.
         forms = re.findall(r"<form.*?</form>", text, flags=re.DOTALL)
         assert len(forms) == text.count("<form"), page
         for form in forms:
-            assert form.startswith(('<form class="try" data-check="', '<form class="verify-form">'))
+            assert form.startswith('<form class="verify-form">')
             assert " name=" not in form, (page, form[:200])
         # The only fields with a name choose the kind of exercise on that page; they
         # stand outside its form, so they belong to no form at all.
@@ -1108,7 +1125,7 @@ def test_the_page_on_use_has_a_text_for_a_syllabus(site_logs: Path) -> None:
     assert '<button type="button" data-copy="syllabus-words" hidden>Copy the text</button>' in use
     assert use.index('id="syllabus"') < use.index('id="own"')
     # The button copies with the script that the page then carries.
-    assert CHECK_SCRIPT in use
+    assert COPY_SCRIPT in use and CHECK_SCRIPT not in use
     plain = render_site(report, None, site=Site())["use/index.html"]
     assert "Mostly Right measures, subject by subject," in plain and "example.org" not in plain
 

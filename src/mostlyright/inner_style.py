@@ -654,6 +654,21 @@ VERIFY_STYLE = """
 }
 """
 
+#: The pages whose questions can be copied: the button that copies one looks like a link,
+#: beside the links of the question or in a line of its own.
+COPY_STYLE = """
+.guide .copy-line{font:.9375rem/1.6 var(--sans);margin:.75rem 0 0}
+
+.guide button.copy-question{min-height:0;padding:0;border:0;border-radius:0;background:none;
+  color:inherit;font:inherit;text-decoration:underline}
+
+.guide button.copy-question:hover{background:none}
+
+.guide .copy-line+.reply,.guide .listed-links+.reply{margin:.75rem 0 0}
+
+@media print{.guide button.copy-question{display:none}}
+"""
+
 #: The page of a course that was sent in: the line on the second asking of an exercise, and
 #: texts written by hand, which can hold a long address or a long formula.
 COURSE_STYLE = """

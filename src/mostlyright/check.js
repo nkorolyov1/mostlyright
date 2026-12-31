@@ -6,10 +6,17 @@
    uses.  The rules follow those of the checker (answers/check.py): exact values
    are asked for; a decimal is right only when it is exactly the answer, and
    "not exact" when it is the answer up to its last digit; a way of writing
-   with two common readings (log, and 1/2x) counts if either is right; the
+   with two common readings (log, 1/2x, and e^2x) counts if either is right; the
    values of a set may come in any order; an equation of a line may be given
    for its dependent variable; the constant of an antiderivative may be left
    out.  Nothing leaves the page.
+
+   A text is read as the checker reads it (answers/parse.py): in the same ways,
+   or not at all.  Some ways of writing that have one meaning are read here
+   although the checker refuses them, such as a decimal comma (0,5), any base
+   of a logarithm (log_e), any index of a root (root(2, 1)), a power of a
+   function that is no whole number, and a minus directly after the name of a
+   function (cos -x).
 
    A question of physics or chemistry asks for a number with a unit.  There the
    page holds the value and the unit of the right answer, and the rules follow
@@ -25,7 +32,7 @@
 
   var FUNCTIONS = {
     sqrt: Math.sqrt, cbrt: Math.cbrt, exp: Math.exp, abs: Math.abs,
-    ln: Math.log, log: Math.log,
+    ln: Math.log, log: Math.log, log10: Math.log10, log2: Math.log2,
     sin: Math.sin, cos: Math.cos, tan: Math.tan,
     sec: function (v) { return 1 / Math.cos(v); },
     csc: function (v) { return 1 / Math.sin(v); },
@@ -39,27 +46,54 @@
     arcsinh: "asinh", arccosh: "acosh", arctanh: "atanh"
   };
   var INFINITY = ["infinity", "infty", "inf", "oo"];
-  var WORDS = Object.keys(FUNCTIONS).concat(Object.keys(ALIASES), INFINITY, ["pi"])
+  /* The words that a text may hold.  log10 and log2 are not among them: they name a
+     base only directly before a bracket, which `tokenize` looks for. */
+  var WORDS = Object.keys(FUNCTIONS).concat(Object.keys(ALIASES), INFINITY, ["pi", "root"])
+    .filter(function (word) { return !/\d/.test(word); })
     .sort(function (a, b) { return b.length - a.length; });
   var INTEGRATION_CONSTANTS = ["C", "c", "K", "k"];
+  /* Functions that take one number or letter when they stand without brackets, as in
+     sqrt 2x: the others take a number and all the letters beside it. */
+  var ONE_TOKEN = ["sqrt", "cbrt"];
   /* More names of functions.  Only the page "Check an answer" reads them (verify.js),
      which computes them itself: an answer box reads the names above and no others. */
-  var WIDE = ["sech", "csch", "coth", "asec", "acsc", "log10", "log2"];
+  var WIDE = ["sech", "csch", "coth", "asec", "acsc"];
   var WIDE_ALIASES = { arcsec: "asec", arccsc: "acsc" };
   var WIDE_WORDS = WORDS.concat(WIDE, Object.keys(WIDE_ALIASES))
     .sort(function (a, b) { return b.length - a.length; });
+  /* The inverse functions by name.  Only that page reads sin^(-1), which may mean the
+     inverse function or one divided by the sine. */
+  var INVERSES = { sin: "asin", cos: "acos", tan: "atan", sec: "asec", csc: "acsc",
+    sinh: "asinh", cosh: "acosh", tanh: "atanh" };
   var RANK = { equal: 0, approx: 1, undefined: 2, different: 3 };
+  /* The longest answer and the largest power of ten that are read, as in the checker. */
+  var LONGEST = 400;
+  /* Whole numbers up to here are held exactly. */
+  var WHOLE = Math.pow(2, 53);
 
-  function Unread() {}
+  /* A text that cannot be read.  `reason` is "beside" when a number stands directly after
+     another value, as in x2 or 2 3, which has no one meaning, and "inverse" when the
+     function `name` has the power -1 and its inverse function is not known here. */
+  function Unread(reason, name) {
+    this.reason = reason || "";
+    this.name = name || "";
+  }
 
   /* LaTeX that a reader may paste, read into the plain form: \frac{a}{b} is
      ((a)/(b)), \sqrt{a} is sqrt(a), \ln{\left(x\right)} is ln((x)), {a} is (a). */
-  var LATEX_DROP = ["left", "right", "displaystyle", "textstyle", "big", "Big", "bigl", "bigr",
-    "Bigl", "Bigr", "quad", "qquad", "limits", "nolimits"];
-  var LATEX_UNWRAP = ["text", "textrm", "mathrm", "mathit", "mathbf", "operatorname", "boxed"];
+  var LATEX_DROP = ["left", "right", "displaystyle", "textstyle", "big", "Big", "bigg", "Bigg",
+    "bigl", "bigr", "Bigl", "Bigr", "quad", "qquad", "limits", "nolimits"];
+  var LATEX_UNWRAP = ["text", "textrm", "textbf", "textit", "mathrm", "mathit", "mathbf",
+    "mathsf", "operatorname", "boxed"];
+  var LATEX_FRACTIONS = ["frac", "dfrac", "tfrac", "cfrac"];
   var LATEX_SIGNS = { cdot: "*", times: "*", ast: "*", div: "/", infty: " oo ", pm: "\u00b1",
-    approx: "=", simeq: "=", sim: "=", "{": "(", "}": ")", ",": " ", ";": " ", ":": " ", "!": "",
-    " ": " " };
+    approx: "=", simeq: "=", cong: "=", sim: "=", lg: " log10 ", lvert: "|", rvert: "|",
+    vert: "|", mid: "|", lbrace: "(", rbrace: ")", "{": "(", "}": ")", ",": " ", ";": " ",
+    ":": " ", "!": "", " ": " " };
+  /* Marks a LaTeX fraction of two whole numbers directly after a whole number.
+     2\frac{1}{3} has two readings: the mixed number 2 + 1/3, and 2 times 1/3. */
+  var MIXED = "\u229e";
+  var MIXED_LATEX = /(\d+) ?\u229e\(\((\d+)\)\/\((\d+)\)\)/g;
 
   function latex(text) {
     var out = "";
@@ -67,8 +101,9 @@
     function group() {
       while (text.charAt(at) === " ") { at += 1; }
       if (text.charAt(at) !== "{") {
-        var one = text.charAt(at);
-        at += 1;
+        // One sign, or one command that stands for one.
+        var one = /^(?:\\[A-Za-z]+|[^]?)/.exec(text.slice(at))[0];
+        at += one.length;
         return one;
       }
       var depth = 0;
@@ -87,20 +122,21 @@
     }
     while (at < text.length) {
       var c = text.charAt(at);
-      if (c === "{") {
-        out += "(" + latex(group()) + ")";
-        continue;
-      }
       if (c !== "\\") {
-        out += c;
+        out += c === "{" ? "(" : c === "}" ? ")" : c;
         at += 1;
         continue;
       }
       var name = /^\\([A-Za-z]+|.?)/.exec(text.slice(at))[1];
       at += name.length + 1;
-      if (name === "frac" || name === "dfrac" || name === "tfrac") {
-        var top = latex(group());
-        out += "((" + top + ")/(" + latex(group()) + "))";
+      if (LATEX_FRACTIONS.indexOf(name) >= 0) {
+        var top = group();
+        var bottom = group();
+        if (/^\s*\d+\s*$/.test(top) && /^\s*\d+\s*$/.test(bottom) &&
+            /(^|[^\w.^\/])\d+ ?$/.test(out)) {
+          out += MIXED;
+        }
+        out += "((" + latex(top) + ")/(" + latex(bottom) + "))";
       } else if (name === "sqrt") {
         var index = "";
         while (text.charAt(at) === " ") { at += 1; }
@@ -111,7 +147,7 @@
           at = close + 1;
         }
         var under = latex(group());
-        out += index ? "((" + under + ")^(1/(" + index + ")))" : " sqrt(" + under + ")";
+        out += index ? " root((" + under + "),(" + index + "))" : " sqrt(" + under + ")";
       } else if (LATEX_UNWRAP.indexOf(name) >= 0) {
         out += " " + latex(group()) + " ";
       } else if (Object.prototype.hasOwnProperty.call(LATEX_SIGNS, name)) {
@@ -124,7 +160,7 @@
   }
 
   function plainLatex(text) {
-    return text.indexOf("\\") < 0 && text.indexOf("{") < 0 ? text : latex(text);
+    return /[\\{}]/.test(text) ? latex(text) : text;
   }
 
   /* Fractions written as one sign; 2\u00bd is the mixed number 2 + 1/2. */
@@ -133,12 +169,12 @@
     "\u2155": "1/5", "\u2156": "2/5", "\u2157": "3/5", "\u2158": "4/5", "\u2159": "1/6",
     "\u215a": "5/6", "\u215b": "1/8", "\u215c": "3/8", "\u215d": "5/8", "\u215e": "7/8"
   };
-  var VULGAR_SIGNS = new RegExp("(^|[^\\d.])(\\d+)\\s*([" + Object.keys(VULGAR).join("") + "])", "g");
+  var VULGAR_SIGNS = new RegExp("(\\d+)\\s*([" + Object.keys(VULGAR).join("") + "])", "g");
 
   function vulgar(text) {
     return text
-      .replace(VULGAR_SIGNS, function (all, before, whole, sign) {
-        return before + "(" + whole + "+" + VULGAR[sign] + ")";
+      .replace(VULGAR_SIGNS, function (all, whole, sign, at) {
+        return text.charAt(at - 1) === "." ? all : "(" + whole + "+" + VULGAR[sign] + ")";
       })
       .replace(new RegExp("[" + Object.keys(VULGAR).join("") + "]", "g"), function (sign) {
         return "(" + VULGAR[sign] + ")";
@@ -146,42 +182,58 @@
   }
 
   function normal(text) {
+    if (String(text).indexOf(MIXED) >= 0) { throw new Unread(); }
     return plainLatex(vulgar(String(text))
+      // Figures above the line: x\u2074 is x^(4), and sin\u207b\u00b9 is sin^(-1).
+      .replace(Q_SUPERSCRIPT_RUN, function (run) { return "^(" + lowered(run) + ")"; })
+      .normalize("NFKC")
       .replace(/^\s*answer\s*:/i, "")
-      .replace(/[\u2212\u2012\u2013\u2014]/g, "-")
-      .replace(/[\u00d7\u22c5\u00b7\u2217]/g, "*")
-      .replace(/[\u00f7\u2215]/g, "/")
+      .replace(/\u200b/g, "")
+      .replace(/[\u2212\u2010\u2011\u2012\u2013\u2014]/g, "-")
+      .replace(/[\u00d7\u22c5\u00b7\u2217\u2219]/g, "*")
+      .replace(/[\u00f7\u2215\u2044]/g, "/")
+      .replace(/\u2223/g, "|")
       .replace(/\u03c0/g, " pi ")
       .replace(/\u221e/g, " oo ")
       .replace(/\u221a/g, " sqrt ")
       .replace(/\u221b/g, " cbrt ")
-      .replace(/\u212f/g, "e")
       .replace(/[\u2248\u2243\u2245]/g, "=")
-      .replace(/\u00b2/g, "^2")
-      .replace(/\u00b3/g, "^3")
+      .replace(/[$`]/g, " ")
+      // Two stars around the whole text make it bold; elsewhere they are a power.
+      .replace(/^\s*(?:\*\*|__)+|(?:\*\*|__)+\s*$/g, ""))
       .replace(/\*\*/g, "^")
-      .replace(/\$/g, ""))
       .replace(/\s+/g, " ")
-      .trim()
-      .replace(/\.$/, "")
+      .replace(/[ .,;]+$/, "")
       .trim();
   }
 
-  /* With `scientific`, 2e-1 is 0.2; without, it is 2e - 1.  The checker of the guide
-     reads it both ways.  With `wide`, the further names of functions are read too. */
+  /* The parts of a text: numbers, names and signs, each with whether a space stands
+     before it.  With `scientific`, 2e-1 is 0.2; without, it is 2e - 1.  The checker of the
+     guide reads it both ways.  With `wide`, the further names of functions are read too. */
   function tokenize(text, scientific, wide) {
     var out = [];
     var at = 0;
+    var space = false;
     var words = wide ? WIDE_WORDS : WORDS;
+    var signs = wide ? "+-*/^()[]|_," : "+-*/^()[]|_,!";
+    function put(token, length) {
+      token.space = space;
+      space = false;
+      out.push(token);
+      at += length;
+    }
     while (at < text.length) {
       var rest = text.slice(at);
-      var space = /^\s+/.exec(rest);
-      if (space) { at += space[0].length; continue; }
-      var number = (scientific ? /^(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?/ : /^(\d+(\.\d*)?|\.\d+)/)
-        .exec(rest);
+      var gap = /^\s+/.exec(rest);
+      if (gap) { at += gap[0].length; space = true; continue; }
+      var number = (scientific ? /^(\d+(?:\.\d*)?|\.\d+)(?:[eE]([-+]?\d+))?/
+        : /^(\d+(?:\.\d*)?|\.\d+)/).exec(rest);
       if (number) {
-        out.push({ kind: "num", text: number[1], value: parseFloat(number[0]) });
-        at += number[0].length;
+        var tens = parseInt(number[2] || "0", 10);
+        if (Math.abs(tens) > LONGEST) { throw new Unread(); }
+        // The places after the point, once the power of ten is applied: 2.5e-1 has two.
+        put({ kind: "num", text: number[1], tens: tens, value: parseFloat(number[0]),
+          places: Math.max(places(number[1]) - tens, 0) }, number[0].length);
         continue;
       }
       if (/^[A-Za-z]/.test(rest)) {
@@ -189,17 +241,19 @@
         for (var w = 0; w < words.length; w += 1) {
           if (rest.slice(0, words[w].length).toLowerCase() === words[w]) { word = words[w]; break; }
         }
-        out.push({ kind: "name",
-          value: word ? ALIASES[word] || WIDE_ALIASES[word] || word : rest.charAt(0) });
-        at += word ? word.length : 1;
+        // log10( and log2( name the base in the name of the function; log2x is ln(2x).
+        var base = word === "log" ? /^log(10|2)\s*\(/i.exec(rest) : null;
+        if (base) {
+          put({ kind: "name", value: "log" + base[1] }, 3 + base[1].length);
+        } else {
+          put({ kind: "name",
+            value: word ? ALIASES[word] || WIDE_ALIASES[word] || word : rest.charAt(0) },
+            word ? word.length : 1);
+        }
         continue;
       }
-      if ("+-*/^()|_".indexOf(rest.charAt(0)) >= 0) {
-        out.push({ kind: "op", value: rest.charAt(0) });
-        at += 1;
-        continue;
-      }
-      throw new Unread();
+      if (signs.indexOf(rest.charAt(0)) < 0) { throw new Unread(); }
+      put({ kind: "op", value: rest.charAt(0) }, 1);
     }
     return out;
   }
@@ -209,21 +263,33 @@
     return point < 0 ? 0 : text.length - point - 1;
   }
 
-  /* A reader of one reading: `tight` makes juxtaposed factors bind before * and /,
-     so that 1/2x is 1/(2x) and sin 2x is sin(2x). */
-  function Parser(tokens, names, constants, tight) {
+  /* A reader of one reading.  It follows the parser of the checker (answers/parse.py) rule
+     by rule, so that a text has the same readings here as there.  `way` says how it takes
+     what can be read in more than one way; 0 is the usual reading each time:
+       divisor  1: what stands directly beside a divisor goes with it, 1/2x is 1/(2x);
+                2: so does all that follows up to the next sign, 1/2 x(x+1);
+       power    what stands directly beside a number or a letter in an exponent goes with
+                it, e^2x is e^(2x): with 1 not after a power of another letter, as in
+                x^2y, which is a product of two powers; with 2 there too;
+       bare     what a function without brackets takes, 0: a number and the letters beside
+                it, so that sin 2x cos x is sin(2x)*cos(x); 1: one factor; 2: all that follows;
+       inverse  1: tan^(-1) is the inverse function, not one divided by the tangent;
+       base     1: log3 is the logarithm to base 3, not ln of 3 and what follows.
+     An answer box uses the two readings of the checker, and the page "Check an answer" all
+     of them.  `far` says of a reading that few would mean it. */
+  function Parser(tokens, names, constants, way, wide) {
     this.tokens = tokens;
     this.at = 0;
     this.names = names;
     this.constants = constants;
-    this.tight = tight;
+    this.way = way;
+    this.wide = wide;
     this.bars = 0;
+    this.far = false;
+    this.met = {};
   }
   Parser.prototype.peek = function () { return this.tokens[this.at]; };
-  Parser.prototype.isOp = function (value) {
-    var token = this.peek();
-    return Boolean(token) && token.kind === "op" && token.value === value;
-  };
+  Parser.prototype.isOp = function (value) { return isOpSign(this.peek(), value); };
   Parser.prototype.take = function () {
     var token = this.tokens[this.at];
     if (!token) { throw new Unread(); }
@@ -233,6 +299,12 @@
   Parser.prototype.expect = function (value) {
     if (!this.isOp(value)) { throw new Unread(); }
     this.at += 1;
+  };
+  /* Whether a token is a letter that stands for a number: a variable, pi or e. */
+  Parser.prototype.isLetter = function (token) {
+    return token.kind === "name" && (token.value === "pi" || token.value === "e" ||
+      token.value === "E" || this.names.indexOf(token.value) >= 0 ||
+      (this.constants && INTEGRATION_CONSTANTS.indexOf(token.value) >= 0));
   };
   Parser.prototype.whole = function () {
     var node = this.expression();
@@ -248,31 +320,48 @@
     return node;
   };
   Parser.prototype.term = function () {
-    var node = this.tight ? this.chain() : this.unary();
+    var node = this.unary();
     for (;;) {
       if (this.isOp("*") || this.isOp("/")) {
         var op = this.take().value;
-        node = { op: op, a: node, b: this.tight ? this.chain() : this.unary() };
-      } else if (!this.tight && this.startsFactor()) {
+        var right = this.unary();
+        node = { op: op, a: node, b: op === "/" ? this.beside(right) : right };
+      } else if (this.startsFactor()) {
         node = { op: "*", a: node, b: this.power() };
       } else {
         return node;
       }
     }
   };
-  Parser.prototype.chain = function () {
-    var node = this.unary();
-    while (this.startsFactor()) {
+  /* Whether a factor follows without a sign.  A number directly after another value, as
+     in 2 3, x2 or (x)2, has no one meaning. */
+  Parser.prototype.startsFactor = function () {
+    var token = this.peek();
+    if (!token) { return false; }
+    if (token.kind === "num") { throw new Unread("beside"); }
+    if (token.kind === "name" || token.value === "(" || token.value === "[") { return true; }
+    return token.value === "|" && this.bars === 0;
+  };
+  /* All the factors that follow without a sign. */
+  Parser.prototype.chain = function (node) {
+    while (this.startsFactor()) { node = { op: "*", a: node, b: this.power() }; }
+    return node;
+  };
+  /* A divisor with what goes with it. */
+  Parser.prototype.beside = function (node) {
+    if (this.way.divisor === 2) { return this.chain(node); }
+    while (this.way.divisor === 1 && this.touches()) {
+      var token = this.peek();
+      if (!this.isLetter(token) && !isFunction(token) && !isOpSign(token, "(")) { return node; }
       node = { op: "*", a: node, b: this.power() };
     }
     return node;
   };
-  Parser.prototype.startsFactor = function () {
+  /* Whether the next token stands directly after a number or a letter, without a space. */
+  Parser.prototype.touches = function () {
     var token = this.peek();
-    if (!token) { return false; }
-    if (token.kind === "num" || token.kind === "name") { return true; }
-    if (token.kind === "op" && token.value === "(") { return true; }
-    return token.kind === "op" && token.value === "|" && this.bars === 0;
+    var before = this.tokens[this.at - 1];
+    return Boolean(token) && !token.space && (before.kind === "num" || this.isLetter(before));
   };
   Parser.prototype.unary = function () {
     if (this.isOp("-")) { this.take(); return { op: "neg", a: this.unary() }; }
@@ -280,24 +369,59 @@
     return this.power();
   };
   Parser.prototype.power = function () {
-    var base = this.primary();
-    if (this.isOp("^")) {
-      this.take();
-      return { op: "^", a: base, b: this.unary() };
-    }
-    return base;
+    return this.raised(this.postfix());
   };
+  Parser.prototype.raised = function (node) {
+    if (!this.isOp("^")) { return node; }
+    this.take();
+    return { op: "^", a: node, b: this.exponent(node) };
+  };
+  /* An exponent with what goes with it: letters only, and not e, so that x^2e^3x is x^2
+     times e^(3x), and e^3x(x+1) is e^(3x) times (x+1). */
+  Parser.prototype.exponent = function (base) {
+    if (this.isOp("-")) { this.take(); return { op: "neg", a: this.exponent(base) }; }
+    if (this.isOp("+")) { this.take(); return this.exponent(base); }
+    var node = this.postfix();
+    while (this.way.power && this.touches()) {
+      var token = this.peek();
+      if (!this.isLetter(token) || token.value === "e" || token.value === "E") { break; }
+      if (base.op === "var" && base.name !== token.value) {
+        if (this.way.power === 1) { break; }
+        this.far = true;
+      }
+      node = { op: "*", a: node, b: this.power() };
+    }
+    return this.raised(node);
+  };
+  Parser.prototype.postfix = function () {
+    var node = this.primary();
+    while (this.isOp("!")) { this.take(); node = { op: "!", a: node }; }
+    return node;
+  };
+  /* What stands inside brackets that are open, up to the closing one.  There a bar opens
+     a new absolute value. */
+  Parser.prototype.inside = function (close) {
+    var bars = this.bars;
+    this.bars = 0;
+    var found = [this.expression()];
+    while (this.isOp(",")) { this.take(); found.push(this.expression()); }
+    this.expect(close);
+    this.bars = bars;
+    return found;
+  };
+  function only(found) {
+    if (found.length !== 1) { throw new Unread(); }
+    return found[0];
+  }
   Parser.prototype.primary = function () {
     var token = this.take();
     if (token.kind === "num") {
-      return { op: "num", value: token.value, text: token.text };
+      return { op: "num", value: token.value, text: token.text, tens: token.tens,
+        places: token.places };
     }
-    if (token.kind === "op" && token.value === "(") {
-      var inner = this.expression();
-      this.expect(")");
-      return inner;
-    }
-    if (token.kind === "op" && token.value === "|" && this.bars === 0) {
+    if (isOpSign(token, "(")) { return only(this.inside(")")); }
+    if (isOpSign(token, "[")) { return only(this.inside("]")); }
+    if (isOpSign(token, "|")) {
       this.bars += 1;
       var inside = this.expression();
       this.expect("|");
@@ -305,12 +429,9 @@
       return { op: "fn", name: "abs", a: inside };
     }
     if (token.kind === "name") {
+      if (isFunction(token)) { return this.applied(token.value); }
       if (token.value === "pi") { return { op: "num", value: Math.PI }; }
       if (INFINITY.indexOf(token.value) >= 0) { return { op: "num", value: Infinity }; }
-      if (Object.prototype.hasOwnProperty.call(FUNCTIONS, token.value) ||
-          WIDE.indexOf(token.value) >= 0) {
-        return this.applied(token.value);
-      }
       if (this.names.indexOf(token.value) >= 0) { return { op: "var", name: token.value }; }
       if (token.value === "e" || token.value === "E") { return { op: "num", value: Math.E }; }
       if (this.constants && INTEGRATION_CONSTANTS.indexOf(token.value) >= 0) {
@@ -319,35 +440,191 @@
     }
     throw new Unread();
   };
+  /* A function with its base, its power and its argument, as in log_2(x) and sin^2 x. */
   Parser.prototype.applied = function (name) {
     var base = null;
-    var exponent = null;
+    var power = null;
     if (name === "log" && this.isOp("_")) {
       this.take();
       base = this.primary();
+    } else if (name === "log" && this.wide) {
+      base = this.baseBeside();
+      if (base && own(FUNCTIONS, "log" + base.text)) {
+        name = "log" + base.text;
+        base = null;
+      }
+    } else if (name === "log") {
+      this.noBase();
     }
+    if (base && base.op === "num" && (base.value <= 0 || base.value === 1)) { throw new Unread(); }
     if (this.isOp("^")) {
       this.take();
-      exponent = this.primary();
+      power = this.powerOfName(name);
+      if (!power) { name = INVERSES[name]; }
     }
-    var argument;
+    var node;
+    if (name === "root") {
+      // root(8, 3) is the cube root of 8.
+      this.expect("(");
+      var two = this.inside(")");
+      if (two.length !== 2) { throw new Unread(); }
+      node = { op: "^", a: two[0], b: { op: "/", a: numeral("1"), b: two[1] } };
+    } else {
+      node = { op: "fn", name: name, a: this.argument(name) };
+    }
+    if (base) {
+      node = { op: "/", a: { op: "fn", name: "ln", a: node.a }, b: { op: "fn", name: "ln", a: base } };
+    }
+    return power ? { op: "^", a: node, b: power } : node;
+  };
+  /* The power of the name of a function, or null when -1 stands for the inverse function.
+     The checker refuses a negative one, and so does an answer box: tan^(-1) x may mean
+     arctan(x) or 1/tan(x). */
+  Parser.prototype.powerOfName = function (name) {
+    var power;
+    if (isOpSign(this.tokens[this.at + (this.isOp("(") ? 1 : 0)], "-") && !this.wide) {
+      throw new Unread();
+    }
+    if (this.isOp("-")) {
+      this.take();
+      if (!this.peek() || this.peek().kind !== "num") { throw new Unread(); }
+      power = { op: "neg", a: this.primary() };
+    } else {
+      power = this.primary();
+    }
+    if (power.op !== "neg" || power.a.op !== "num" || power.a.value !== 1) { return power; }
+    if (!own(INVERSES, name)) { throw new Unread("inverse", name); }
+    this.met.inverse = this.met.inverse || name;
+    return this.way.inverse ? null : power;
+  };
+  /* log3(9) in an answer box: it is read as log(3) times 9, as the checker reads it.  A
+     reader may mean the base, so the number is kept, and the box can say how it was read. */
+  Parser.prototype.noBase = function () {
+    var token = this.peek();
+    if (token && token.kind === "num" && /^\d{1,9}$/.test(token.text) && !token.tens &&
+        token.value > 1 && isOpSign(this.tokens[this.at + 1], "(")) {
+      this.met.base = this.met.base || String(token.value);
+    }
+  };
+  /* The base in log3(9): a whole number directly after the name, where it is read as the
+     base.  log2 x and log10 x name their base for certain readers, log3 x for few. */
+  Parser.prototype.baseBeside = function () {
+    var token = this.peek();
+    if (!token || token.kind !== "num" || token.space || !/^\d+$/.test(token.text) ||
+        token.tens || token.value < 2) {
+      return null;
+    }
+    var usual = token.value === 2 || token.value === 10;
+    this.met.base = this.met.base || token.text;
+    if (!this.way.base) {
+      this.far = this.far || usual;
+      return null;
+    }
+    this.far = this.far || !(usual || isOpSign(this.tokens[this.at + 1], "("));
+    return this.primary();
+  };
+  Parser.prototype.argument = function (name) {
     if (this.isOp("(")) {
       this.take();
-      argument = this.expression();
-      this.expect(")");
-    } else {
-      argument = this.tight ? this.chain() : this.power();
+      return only(this.inside(")"));
     }
-    var node = { op: "fn", name: name, a: argument };
-    if (base) {
-      node = { op: "/", a: { op: "fn", name: "ln", a: argument }, b: { op: "fn", name: "ln", a: base } };
+    if (this.way.bare === 1) { return this.power(); }
+    if (this.way.bare === 2) { return this.chain(this.unary()); }
+    if (this.isOp("|") || this.isOp("[")) { return this.primary(); }
+    if (this.isOp("-")) {
+      this.take();
+      return { op: "neg", a: this.argument(name) };
     }
-    return exponent ? { op: "^", a: node, b: exponent } : node;
+    var one = ONE_TOKEN.indexOf(name) >= 0;
+    var node = this.peek() && this.peek().kind === "num" ? this.primary() : null;
+    while (this.peek() && this.isLetter(this.peek()) &&
+        !(one && node && (!this.way.divisor || this.peek().space))) {
+      var factor = this.raised(this.primary());
+      node = node ? { op: "*", a: node, b: factor } : factor;
+    }
+    if (!node) { throw new Unread(); }
+    return node;
   };
+
+  function isOpSign(token, value) {
+    return Boolean(token) && token.kind === "op" && token.value === value;
+  }
+  function isFunction(token) {
+    return token.kind === "name" && (own(FUNCTIONS, token.value) !== undefined ||
+      token.value === "root" || WIDE.indexOf(token.value) >= 0);
+  }
+  function numeral(text) {
+    return { op: "num", value: parseFloat(text), text: text, tens: 0, places: places(text) };
+  }
 
   function has(node, test) {
     if (!node) { return false; }
     return test(node) || has(node.a, test) || has(node.b, test);
+  }
+
+  /* A fraction in its lowest terms as [top, bottom], or null when it has none that the
+     computer holds exactly. */
+  function reduced(top, bottom) {
+    if (bottom === 0 || !(Math.abs(top) <= WHOLE) || !(Math.abs(bottom) <= WHOLE)) { return null; }
+    var a = Math.abs(top);
+    var b = Math.abs(bottom);
+    while (b) {
+      var rest = a % b;
+      a = b;
+      b = rest;
+    }
+    return [(bottom < 0 ? -top : top) / a, Math.abs(bottom) / a];
+  }
+
+  /* The exact value of a formula of numbers alone, as a fraction, or null: 1/3, -2/6, 0.2. */
+  function fraction(node) {
+    if (node.op === "num") {
+      if (node.text === undefined) { return null; }
+      var tens = node.tens - places(node.text);
+      var figures = parseInt(node.text.replace(".", ""), 10);
+      return tens < 0 ? reduced(figures, Math.pow(10, -tens))
+        : reduced(figures * Math.pow(10, tens), 1);
+    }
+    var a = node.a ? fraction(node.a) : null;
+    if (!a) { return null; }
+    if (node.op === "neg") { return [-a[0], a[1]]; }
+    var b = node.b ? fraction(node.b) : null;
+    if (!b) { return null; }
+    switch (node.op) {
+      case "+": return reduced(a[0] * b[1] + b[0] * a[1], a[1] * b[1]);
+      case "-": return reduced(a[0] * b[1] - b[0] * a[1], a[1] * b[1]);
+      case "*": return reduced(a[0] * b[0], a[1] * b[1]);
+      case "/": return reduced(a[0] * b[1], a[1] * b[0]);
+      case "^": return wholePower(a, b);
+      default: return null;
+    }
+  }
+
+  /* A fraction to a whole power, as a fraction, or null: 3^(-1) is 1/3. */
+  function wholePower(a, b) {
+    if (b[1] !== 1) { return null; }
+    var top = Math.pow(a[0], Math.abs(b[0]));
+    var bottom = Math.pow(a[1], Math.abs(b[0]));
+    return b[0] < 0 ? reduced(bottom, top) : reduced(top, bottom);
+  }
+
+  /* A power.  As in the checker, a negative number has a real power when the exponent is a
+     whole number or a fraction with an odd bottom: (-8)^(1/3) is -2, and (-8)^(2/3) is 4.
+     The bottom is read from the exponent as it was written, because a number of the
+     computer does not hold 1/3. */
+  function power(base, exponent, node) {
+    if (base < 0 && Math.floor(exponent) !== exponent) {
+      var exact = fraction(node);
+      if (!exact || exact[1] % 2 === 0) { return NaN; }
+      var size = Math.pow(-base, exponent);
+      return exact[0] % 2 === 0 ? size : -size;
+    }
+    return Math.pow(base, exponent);
+  }
+
+  function factorial(n) {
+    if (!(n >= 0 && n <= 170 && Math.floor(n) === n)) { return NaN; }
+    return n < 2 ? 1 : n * factorial(n - 1);
   }
 
   function value(node, env, log10) {
@@ -359,7 +636,8 @@
       case "-": return value(node.a, env, log10) - value(node.b, env, log10);
       case "*": return value(node.a, env, log10) * value(node.b, env, log10);
       case "/": return value(node.a, env, log10) / value(node.b, env, log10);
-      case "^": return Math.pow(value(node.a, env, log10), value(node.b, env, log10));
+      case "^": return power(value(node.a, env, log10), value(node.b, env, log10), node.b);
+      case "!": return factorial(value(node.a, env, log10));
       default:
         if (node.name === "log" && log10) { return Math.log(value(node.a, env, log10)) / Math.LN10; }
         return FUNCTIONS[node.name](value(node.a, env, log10));
@@ -375,47 +653,116 @@
     return negative && plain !== "0" ? "-" + plain : plain;
   }
 
+  /* The figures of a number with its power of ten put into them: 2.5 and -1 are 0.25. */
+  function shifted(text, tens) {
+    var parts = text.split(".");
+    var figures = parts[0] + (parts[1] || "") + "0".repeat(Math.max(tens, 0));
+    var after = Math.max((parts[1] || "").length - tens, 0);
+    figures = "0".repeat(Math.max(after + 1 - figures.length, 0)) + figures;
+    return after ? figures.slice(0, -after) + "." + figures.slice(-after) : figures;
+  }
+
   /* When the whole answer is one decimal number: its exact text and its places. */
   function pureDecimal(node) {
     var negative = false;
     while (node.op === "neg") { negative = !negative; node = node.a; }
-    if (node.op !== "num" || !node.text || places(node.text) === 0) { return null; }
-    return { text: canonical(negative, node.text), places: places(node.text) };
+    if (node.op !== "num" || !node.places) { return null; }
+    return { text: canonical(negative, shifted(node.text, node.tens)), places: node.places };
   }
 
-  /* Every reading of a text: two ways to read juxtaposition, and two for log. */
-  function readings(text, names, constants, wide) {
-    var found = [];
-    var seen = {};
+  /* 2 1/3 as the mixed number 2 + 1/3. */
+  function mixedNumbers(text) {
+    return text.replace(/(^|[^\w.)\/^])(\d+) (\d+)\/(\d+)(?![\w.(\/^!])/g, "$1($2+$3/$4)");
+  }
+
+  /* The ways in which a text is read: the two of the checker, or all those that the page
+     "Check an answer" looks at, the usual ones first.  There a choice is null when the text
+     has nothing that it is about. */
+  function waysOf(text, wide) {
+    var near = { divisor: 1, power: 2, bare: 0, inverse: 0, base: 0 };
+    if (!wide) { return [{ divisor: 0, power: 0, bare: 0, inverse: 0, base: 0 }, near]; }
     var ways = [];
-    (/\d[eE][-+]?\d/.test(text) ? [false, true] : [false]).forEach(function (scientific) {
-      var tokens = tokenize(text, scientific, wide);
-      ways.push({ tokens: tokens, tight: false }, { tokens: tokens, tight: true });
-    });
-    ways.forEach(function (way) {
-      var node;
-      try {
-        node = new Parser(way.tokens, names, constants, way.tight).whole();
-      } catch (problem) {
-        if (problem instanceof Unread) { return; }
-        throw problem;
-      }
-      var key = JSON.stringify(node);
-      if (seen[key]) { return; }
-      seen[key] = true;
-      var decimal = has(node, function (n) { return n.op === "num" && n.text && places(n.text) > 0; });
-      var logs = has(node, function (n) { return n.op === "fn" && n.name === "log"; });
-      (logs ? [false, true] : [false]).forEach(function (log10) {
-        found.push({
-          decimal: decimal,
-          pure: pureDecimal(node),
-          node: node,
-          log10: log10,
-          at: function (env) { return value(node, env || {}, log10); }
+    function choices(pattern, all) { return pattern.test(text) ? all : [null]; }
+    choices(/log\d/i, [1, 0]).forEach(function (base) {
+      choices(/[a-z]\s*\^\s*\(?\s*-/i, [1, 0]).forEach(function (inverse) {
+        choices(/\^/, [0, 1, 2]).forEach(function (power) {
+          choices(/\//, [0, 2]).forEach(function (divisor) {
+            choices(/[a-z]{2}/i, [0, 1, 2]).forEach(function (bare) {
+              ways.push({ divisor: divisor, power: power, bare: bare, inverse: inverse, base: base });
+            });
+          });
         });
       });
     });
-    if (!found.length) { throw new Unread(); }
+    return ways.concat([near]);
+  }
+
+  /* Every reading of a text: the ways to read what stands together without a sign, and
+     what else can be read in two ways: log, 2e-1 and 2\frac{1}{3}.  A reading holds its
+     tree (`node`), its value (`at`) and what the page "Check an answer" asks of it: the
+     choices that lead to it, for each thing that the text leaves open (`taken`), the names
+     in question (`met`), and whether few would mean it (`far`). */
+  function readings(text, names, constants, wide) {
+    var found = [];
+    var seen = {};
+    var first = null;
+    var texts = [text];
+    var mixed = text.replace(MIXED_LATEX, "($1+$2/$3)");
+    if (mixed !== text) { texts.push(mixed); }
+    texts.forEach(function (written, asMixed) {
+      written = written.split(MIXED).join("");
+      if (wide) { written = mixedNumbers(written); }
+      (/\d[eE][-+]?\d/.test(written) ? [false, true] : [false]).forEach(function (scientific) {
+        var tokens = null;
+        var ways = waysOf(written, wide);
+        var open = Object.keys(ways[0]).filter(function (kind) { return ways[0][kind] !== null; });
+        ways.forEach(function (way) {
+          var reader;
+          var node;
+          try {
+            tokens = tokens || tokenize(written, scientific, wide);
+            reader = new Parser(tokens, names, constants, way, wide);
+            node = reader.whole();
+          } catch (problem) {
+            if (!(problem instanceof Unread)) { throw problem; }
+            first = first || problem;
+            return;
+          }
+          var key = JSON.stringify(node);
+          if (seen[key]) {
+            seen[key].forEach(function (reading) {
+              reading.far = reading.far && reader.far;
+              open.forEach(function (kind) { reading.taken[kind].push(way[kind]); });
+            });
+            return;
+          }
+          var decimal = has(node, function (n) { return n.op === "num" && n.places > 0; });
+          var logs = has(node, function (n) { return n.op === "fn" && n.name === "log"; });
+          seen[key] = (logs ? [false, true] : [false]).map(function (log10) {
+            var taken = {};
+            open.forEach(function (kind) { taken[kind] = [way[kind]]; });
+            if (logs) { taken.log = [log10]; }
+            if (texts.length > 1) { taken.mixed = [asMixed]; }
+            return {
+              decimal: decimal,
+              pure: pureDecimal(node),
+              node: node,
+              log10: log10,
+              far: reader.far,
+              met: reader.met,
+              taken: taken,
+              at: function (env) { return value(node, env || {}, log10); }
+            };
+          });
+          found = found.concat(seen[key]);
+        });
+      });
+    });
+    if (!found.length) { throw first; }
+    // Where no usual reading is possible, the others are the usual ones.
+    if (found.every(function (reading) { return reading.far; })) {
+      found.forEach(function (reading) { reading.far = false; });
+    }
     return found;
   }
 
@@ -441,6 +788,11 @@
 
   function best(found) {
     return found.reduce(function (a, b) { return RANK[a] <= RANK[b] ? a : b; }, "different");
+  }
+
+  /* The number of a log3(9) that was read as log(3) times 9, or nothing. */
+  function noBaseIn(found) {
+    return found.reduce(function (base, reading) { return base || reading.met.base || ""; }, "");
   }
 
   function splitTop(text, separators) {
@@ -493,9 +845,7 @@
      words, unless it only repeats the value before it as a decimal ("7/3 = 2.333"). */
   function scalar(text, mixed) {
     text = trimmed(text);
-    if (mixed) {
-      text = text.replace(/(^|[^\w.)\/^])(\d+) (\d+)\/(\d+)(?![\w.(\/^!])/g, "$1($2+$3/$4)");
-    }
+    if (mixed) { text = mixedNumbers(text); }
     var sides = splitTop(text, "=");
     var last = sides[sides.length - 1].trim();
     if (sides.length > 1 && isPureDecimal(last)) {
@@ -539,7 +889,22 @@
     var result = best(found.map(function (reading) {
       return relation(reading.at(), data.values[0], reading, data.exact[0]);
     }));
-    return { result: result === "undefined" ? "different" : result };
+    return { result: result === "undefined" ? "different" : result, noBase: noBaseIn(found) };
+  }
+
+  /* "x = 1/6 y = 7/4" cut before each name, when there are as many names as values. */
+  function atNames(text, names) {
+    if (names.length < 2) { return [text]; }
+    var pattern = new RegExp("(^|[^A-Za-z0-9_])(?:" + names.join("|") + ")\\s*=", "g");
+    var starts = [];
+    var match = pattern.exec(text);
+    while (match) {
+      starts.push(match.index + match[1].length);
+      pattern.lastIndex -= 1;  // the sign = may be what stands before the next name
+      match = pattern.exec(text);
+    }
+    if (starts.length !== names.length || text.slice(0, starts[0]).trim()) { return [text]; }
+    return starts.map(function (start, place) { return text.slice(start, starts[place + 1]).trim(); });
   }
 
   function itemsOf(text, data) {
@@ -547,12 +912,18 @@
     text = trimmed(text)
       .replace(/^\s*[A-Za-z][A-Za-z0-9_']*\s*(in|=)\s*(?=[(\[])/, "")
       .replace(/^\s*\([^()=]*\)\s*=\s*(?=[(\[])/, "");
-    var parts = splitTop(unwrap(text.replace(/\s+(and|or)\s+/gi, ",")), ",;");
+    var list = text.replace(/\s+(and|or)\s+/gi, ",").replace(/,\s*,/g, ",");
+    var parts = splitTop(unwrap(list), ",;");
+    if (data.kind === "tuple" && parts.length === 1) { parts = atNames(parts[0], data.names || []); }
     var items = [];
     parts.forEach(function (part) {
       var named = splitTop(part, "=");
       var name = named.length > 1 ? named[0].trim() : "";
       var rest = named[named.length - 1].trim();
+      // "x = 1 x = 2" is two values without a comma, not the chain "x = 14/6 = 7/3".
+      named.slice(1, -1).forEach(function (middle) {
+        if (middle.trim()) { readings(middle.trim(), [], false); }
+      });
       var both = data.kind === "set" ? /^\s*\u00b1\s*(.+)$/.exec(rest) : null;
       if (both) {
         items.push({ name: name, text: both[1] }, { name: name, text: "-(" + both[1] + ")" });
@@ -573,28 +944,32 @@
   function several(text, data) {
     var wanted = data.values;
     var items = itemsOf(text, data);
-    if (items.length === 1 && wanted.length > 1 && /[\w)]\s+[-+(\d]/.test(text)) {
+    // Several values with spaces alone between them, as in 4 -4 or 2 3.
+    if (items.length === 1 && wanted.length > 1 && /[\w)]\s+([-+][\w(]|\d)/.test(text)) {
       return { result: "separate" };
     }
     if (items.some(function (item) { return item.text && forbidden(readings(item.text, [], false), data); })) {
       return { result: "forbidden" };
     }
+    var noBase = items.reduce(function (base, item) {
+      return base || (item.text ? noBaseIn(readings(item.text, [], false)) : "");
+    }, "");
+    function said(result) { return { result: result, noBase: noBase }; }
     if (data.kind === "tuple") {
       if (items.length !== wanted.length) { return { result: "count", count: wanted.length }; }
+      // The values come in the order of their names when every name is there once, and
+      // else in the order in which they were typed.
       var names = data.names || [];
-      var named = names.length === items.length &&
-        items.every(function (item) { return names.indexOf(item.name) >= 0; });
-      if (named) {
-        items = names.map(function (name) {
-          return items.filter(function (item) { return item.name === name; })[0];
-        });
+      var typed = items.map(function (item) { return item.name; });
+      if (names.length && names.slice().sort().join() === typed.slice().sort().join()) {
+        items = names.map(function (name) { return items[typed.indexOf(name)]; });
       }
       var worst = "equal";
       items.forEach(function (item, index) {
         var found = compareItem(item, wanted[index], data.exact[index]);
         if (RANK[found] > RANK[worst]) { worst = found; }
       });
-      return { result: worst === "undefined" ? "different" : worst };
+      return said(worst === "undefined" ? "different" : worst);
     }
     // A set: each right value is matched once, in any order; a value given twice counts once.
     var given = [];
@@ -606,7 +981,7 @@
       });
       if (!twice) { given.push({ item: item, got: got }); }
     });
-    if (given.length !== wanted.length) { return { result: "different" }; }
+    if (given.length !== wanted.length) { return said("different"); }
     var left = given.slice();
     var close = false;
     for (var index = 0; index < wanted.length; index += 1) {
@@ -621,10 +996,10 @@
           }
         }
       }
-      if (match < 0) { return { result: "different" }; }
+      if (match < 0) { return said("different"); }
       left.splice(match, 1);
     }
-    return { result: close ? "approx" : "equal" };
+    return said(close ? "approx" : "equal");
   }
 
   function environment(data, point) {
@@ -663,7 +1038,7 @@
   /* An equation of a line, such as 2x - y = 4: solve it for its dependent variable. */
   function line(sides, data, name) {
     var found = readings("(" + sides[0] + ")-(" + sides[1] + ")", data.variables.concat([name]), false);
-    return best(found.map(function (reading) {
+    var result = best(found.map(function (reading) {
       return compareAt(data, function (index) {
         var env = environment(data, data.points[index]);
         var at = [0, 1, 2].map(function (k) { env[name] = k; return reading.at(env); });
@@ -675,6 +1050,7 @@
         return -at[0] / slope;
       }, reading, function (index) { return data.values[index]; });
     }));
+    return { result: result, noBase: noBaseIn(found) };
   }
 
   function functions(text, data) {
@@ -683,10 +1059,10 @@
     var plain = text;
     if (sides.length > 1) {
       if (name && sides.length === 2 && sides[0].trim() !== name && mentions(sides.join(" "), name)) {
-        return { result: line(sides, data, name) };
+        return line(sides, data, name);
       }
     }
-    plain = scalar(plain, false);
+    plain = scalar(plain, true);
     var antiderivative = data.kind === "antiderivative";
     var found = readings(plain, data.variables, antiderivative);
     if (forbidden(found, data)) { return { result: "forbidden" }; }
@@ -706,7 +1082,8 @@
         var start = got(base);
         return compareAt(data, function (index) { return got(index) - start; }, reading,
           function (index) { return data.values[index] - data.values[base]; });
-      }))
+      })),
+      noBase: noBaseIn(found)
     };
   }
 
@@ -802,6 +1179,10 @@
     "\u2074": "4", "\u2075": "5", "\u2076": "6", "\u2077": "7", "\u2078": "8", "\u2079": "9",
     "\u207b": "-", "\u207a": "+" };
   var Q_SUPERSCRIPT_RUN = new RegExp("[" + Object.keys(Q_SUPERSCRIPTS).join("") + "]+", "g");
+  /* Figures written above the line as figures on the line. */
+  function lowered(run) {
+    return run.split("").map(function (c) { return Q_SUPERSCRIPTS[c]; }).join("");
+  }
   var Q_SIGNS = { "\u2212": "-", "\u2013": "-", "\u2010": "-", "\u2011": "-", "\u2014": "-",
     "\u00d7": "*", "\u2715": "*", "\u00b7": "*", "\u22c5": "*", "\u2219": "*", "\u2217": "*",
     "\u2022": "*", "\u00f7": "/", "\u2044": "/", "\u2215": "/", "\u00b5": "\u03bc",
@@ -907,9 +1288,7 @@
       text.replace(/([0-9A-Za-z_)])\s*\*\*\s*(?=[-+(]?\s*[0-9])/g, "$1^"), "**", "");
     if (text.indexOf("\\") >= 0 || text.indexOf("{") >= 0) { text = quantityLatex(text, 0); }
     Object.keys(Q_SIGNS).forEach(function (sign) { text = replaceAll(text, sign, Q_SIGNS[sign]); });
-    text = text.replace(Q_SUPERSCRIPT_RUN, function (run) {
-      return "^" + run.split("").map(function (c) { return Q_SUPERSCRIPTS[c]; }).join("");
-    });
+    text = text.replace(Q_SUPERSCRIPT_RUN, function (run) { return "^" + lowered(run); });
     return replaceAll(text, "()", "")
       .replace(/\^\s*\(\s*\u00b0\s*(C?)\s*\)|\^\s*\u00b0/g, function (all, c) {
         return "\u00b0" + (c || "");
@@ -1434,10 +1813,12 @@
 
   /* Return the outcome of an answer: equal, approx, undefined, different, count
      (with the number of values asked for), separate, unread or empty; and for a
-     number with a unit also too_few_figures, wrong_unit and no_unit. */
+     number with a unit also too_few_figures, wrong_unit and no_unit.  `noBase` is the
+     number of a log3(9) that was read as log(3) times 9. */
   function check(text, data) {
     try {
       if (data.kind === "quantity") { return quantity(text, data); }
+      if (String(text).trim().length > LONGEST) { throw new Unread(); }
       var plain = normal(text);
       if (!plain) { return { result: "empty" }; }
       if (data.kind === "number") { return number(plain, data); }
@@ -1452,8 +1833,8 @@
   /* What the page "Check an answer" takes from this script: its script (verify.js) reads
      formulas and units with these, and computes with its own code. */
   var PARTS = { Unread: Unread, normal: normal, tokenize: tokenize, readings: readings,
-    splitTop: splitTop, readQuantity: readQuantity, sameDimension: sameDimension,
-    quantity: QUANTITY };
+    fraction: fraction, mixed: MIXED, splitTop: splitTop, readQuantity: readQuantity,
+    sameDimension: sameDimension, quantity: QUANTITY };
 
   if (typeof module !== "undefined" && module.exports) {
     module.exports = { check: check, quantity: QUANTITY, parts: PARTS };
@@ -1474,21 +1855,40 @@
     empty: "Write your answer first."
   };
 
-  function attach(form) {
+  /* What is added to "Not right." when the answer has a logarithm written as log3(9): the
+     checker, and so the box, reads that as log(3)*(9), also in 2^log3(9). */
+  function aboutBase(base) {
+    return " Your log" + base + "(\u2026) was read as log(" + base + ")*(\u2026). " +
+      "Write log_" + base + "(\u2026) for a logarithm to base " + base + ".";
+  }
+
+  /* A box under a question: the answer is judged when the button is pressed, or the Enter
+     key in the field.  The box is no form of HTML: Chrome looks through every form of a page
+     when it opens it, and a practice page with 200 of them stood still for up to half a
+     second, or for two to three seconds with the processor slowed four times.  Whatever
+     goes wrong, the message of an earlier try does not stay. */
+  function attach(box) {
     var data;
-    try { data = JSON.parse(form.getAttribute("data-check")); } catch (problem) { return; }
-    var input = form.querySelector("input");
-    var said = form.querySelector(".try-result");
-    form.hidden = false;
-    form.addEventListener("submit", function (event) {
-      event.preventDefault();
-      var found = check(input.value, data);
+    try { data = JSON.parse(box.getAttribute("data-check")); } catch (problem) { return; }
+    var input = box.querySelector("input");
+    var said = box.querySelector(".try-result");
+    function judge() {
+      var found;
+      try { found = check(input.value, data); } catch (problem) { found = { result: "unread" }; }
       said.textContent = found.result === "count"
         ? "Give " + found.count + (found.count === 1 ? " value." : " values, in the order asked for.")
-        : SAID[found.result];
+        : SAID[found.result] +
+          (found.result === "different" && found.noBase ? aboutBase(found.noBase) : "");
       said.className = "try-result" + (found.result === "equal" ? " try-right"
         : found.result === "different" || found.result === "wrong_unit" ? " try-wrong" : "");
+    }
+    box.querySelector("button").addEventListener("click", judge);
+    input.addEventListener("keydown", function (event) {
+      if (event.key !== "Enter" || event.isComposing) { return; }
+      event.preventDefault();
+      judge();
     });
+    box.hidden = false;
   }
 
   function practise(box) {
@@ -1551,23 +1951,7 @@
     }
   }
 
-  function copying(button) {
-    var source = document.getElementById(button.getAttribute("data-copy"));
-    if (!source) { return; }
-    button.hidden = false;
-    button.addEventListener("click", function () {
-      function done() { button.textContent = "Copied"; }
-      function select() { window.getSelection().selectAllChildren(source); }
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(source.textContent).then(done, select);
-      } else {
-        select();
-      }
-    });
-  }
-
-  Array.prototype.forEach.call(document.querySelectorAll("form.try[data-check]"), attach);
+  Array.prototype.forEach.call(document.querySelectorAll(".try[data-check]"), attach);
   Array.prototype.forEach.call(document.querySelectorAll("[data-practice]"), practise);
-  Array.prototype.forEach.call(document.querySelectorAll("button[data-copy]"), copying);
   if (typeof MOSTLYRIGHT_VERIFY === "function") { MOSTLYRIGHT_VERIFY(PARTS); }
 })();

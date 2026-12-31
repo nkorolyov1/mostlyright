@@ -317,12 +317,12 @@ def test_the_page_and_the_feed_show_the_daily_parts(weak_logs: Path) -> None:
         '<span class="marks" role="img" aria-label="0 right, 1 wrong">'
         '<i class="m-incorrect"></i></span>',
         "<p>One answer from an AI model. It is wrong.</p>",
-        '<label for="try-first">Check your answer</label>',
+        '<label for="try-first" id="try-first-label">Check your answer</label>',
         '<p class="sheet-more"><a href="#today">Show the answer</a></p>',
         '<details class="reveal"><summary>Show the answers</summary>',
         "Solve it yourself first.",
-        '<form class="try" data-check="',
-        '<label for="try-today">Check your answer</label>',
+        '<div class="try" data-check="',
+        '<label for="try-today" id="try-today-label">Check your answer</label>',
         "<math",
         "Read how mockllm/simulated-weak-integrals worked it out and find the mistake",
         "What\u2019s new</h2>",
@@ -390,7 +390,7 @@ def test_the_sheet_counts_the_answers_and_shows_none_of_them(weak_logs: Path) ->
     # The sheet shows no reply: those stay behind a click further down the page.
     for text in (one, nine, mixed, many):
         assert reply.text not in text and "<details" not in text and "<table" not in text
-        assert text.count('<form class="try"') == 1
+        assert text.count('<div class="try"') == 1
     # Before the first answer there is nothing to count, and without a question no sheet.
     empty = sheet()
     assert 'class="sheet-marks"' not in empty and '<a href="#today">Show more</a>' in empty

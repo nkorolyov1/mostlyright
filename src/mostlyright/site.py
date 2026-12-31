@@ -44,6 +44,7 @@ from .edition import made_from_question_file
 from .fonts import credit as typeface_credit
 from .inner_style import (
     BATCH_STYLE,
+    COPY_STYLE,
     COURSE_STYLE,
     READERS_STYLE,
     VERIFY_STYLE,
@@ -83,6 +84,7 @@ from .page import (
     cite_body,
     column_label,
     command_line_note,
+    copy_marks,
     course_legend,
     document,
     doi_address,
@@ -171,6 +173,8 @@ from .suggestion import SENTENCE
 #: The licence of the questions, the reports and the logs.
 LICENCE = "Creative Commons Attribution 4.0 International licence (CC BY 4.0)"
 LICENCE_LINK = "https://creativecommons.org/licenses/by/4.0/"
+#: The short name of the licence, as the line on the source of a copied question has it.
+LICENCE_NAME = "CC BY 4.0"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1845,12 +1849,13 @@ def _question_page(
         contact=site.contact,
         marks=True,
     )
+    copied = copy_marks(question.id, question.prompt, _own_credit(site, daily, question.id))
     main = (
-        '<section class="today question sheet-one" aria-label="The question">'
+        f'<section class="today question sheet-one" aria-label="The question"{copied}>'
         f'<p class="sheet-head"><span class="sheet-topic">{escape(topic(report, question))}</span>'
         f'<span class="qid">{escape(question.id)}</span></p>{block}'
         '<p class="today-turns">The replies of models that answer this question later are '
-        f"added here; the question stays the same.</p>{practice}</section>"
+        f"added here; the question stays the same. {_reuse(1)}</p>{practice}</section>"
         f"{_side(report, daily, question, place, root, found)}"
     )
     title = f"{topic(report, question)}, question of {long_date(days[0])}"
@@ -1867,8 +1872,47 @@ def _question_page(
         main,
         within=True,
         desk=True,
+        head=f"<style>{COPY_STYLE}</style>",
         described=described,
     )
+
+
+def _credit(site: Site, folder: str, question: str = "{question}") -> str:
+    """Return the line that goes with a copy of a question: its name, the guide, the licence.
+
+    With the address of the site, the line has the address of `folder` too, which starts at
+    the main page.  Without a question it is the line of a whole page: the script puts in
+    the identifier of the question that is copied, and its anchor where `folder` has {anchor}.
+    """
+    address = f", {site.address}{folder}" if site.address else ""
+    return f"Question {question}, {NAME}{address}, {LICENCE_NAME}"
+
+
+def _own_credit(site: Site, daily: Daily, question: str) -> str:
+    """Return the line that goes with a copy of a question with a page of its own, or nothing."""
+    folder = question_address(question) if question in daily.questions else None
+    return "" if folder is None else _credit(site, folder, question)
+
+
+def _reuse(count: int) -> str:
+    """Return the sentence that says the licence of the questions of a page, with its link.
+
+    It names the conditions that the page "Data and logs" names.
+    """
+    whose, them = ("question is", "it") if count == 1 else ("questions are", "them")
+    return (
+        f'The {whose} under the <a href="{LICENCE_LINK}" rel="license noreferrer">licence '
+        f"{LICENCE_NAME}</a>: you may reuse {them} if you name the source, link to the licence "
+        "and say whether you changed anything."
+    )
+
+
+def _reuse_line(count: int, credit: str) -> str:
+    """Return the line on a page of `count` questions that says their licence.
+
+    `credit` is the line that goes with a copy of one of them.
+    """
+    return f'<p class="meta" data-source="{escape(credit, quote=True)}">{_reuse(count)}</p>'
 
 
 def _practice_box(items: str, count: int, wrong: int, note: str = "") -> str:
@@ -1969,17 +2013,18 @@ def _practice_page(
     key: str,
     name: str,
     *,
+    site: Site,
+    guide: Report | None = None,
     part: str = "",
     within: bool = True,
-    report_link: str | None = None,
-    contact: str | None = None,
 ) -> _Page:
     """Return the practice page of a subject: every question answered so far, one at a time.
 
     The questions come in an order that mixes the topics and stays the same from
     day to day.  Without scripts the page shows them all, one after another.  `part` is
-    the name of the set of questions, whose report is `report`; without `within`, the
-    subject has no page that the trail could lead to.
+    the name of the set of questions, whose report is `report`; the report of the guide is
+    `guide`, when that is another one.  Without `within`, the subject has no page that the
+    trail could lead to.
     """
     root = "../" * str(practice_address(key, part)).count("/")
     found = sorted(
@@ -2001,6 +2046,10 @@ def _practice_page(
     links = [(root, "Results")]
     if within:
         links.append((root + str(subject_address(key)), name))
+    # A copy of a question names the page with all questions, which keeps the question for as
+    # long as its edition is shown, or this page when there is no such page.
+    folder = _list_folder(guide or report, daily, found[0]) or practice_address(key, part)
+    credit = _credit(site, f"{folder}#{{anchor}}")
     inner = (
         f"{_trail(links)}"
         f"<h1>{escape(title)}</h1>"
@@ -2008,15 +2057,22 @@ def _practice_page(
         "far, with the right answer to each and the final answer of every model. Solve a "
         "question, check your answer in the box under it, then go on to the next.</p>"
         f'<p class="so-far">{escape(so_far)}</p>'
-        f"{_meta(report, daily, root)}"
+        f"{_meta(report, daily, root)}{_reuse_line(len(found), credit)}"
     )
     from_file = made_from_question_file(report.condition.generator_version)
     items = "".join(
-        practice_item(report, question, from_file=from_file, report_link=report_link)
+        practice_item(
+            report,
+            question,
+            from_file=from_file,
+            report_link=site.report_link,
+            credit=_own_credit(site, daily, question.id),
+        )
         for question in found
     )
-    main = _practice_box(items, len(found), wrong, report_note(report_link, contact))
-    return _Page(title, "", root, "practice", inner, main, within=True, desk=True)
+    main = _practice_box(items, len(found), wrong, report_note(site.report_link, site.contact))
+    head = f"<style>{COPY_STYLE}</style>"
+    return _Page(title, "", root, "practice", inner, main, within=True, desk=True, head=head)
 
 
 def _pictures_page(
@@ -2145,6 +2201,19 @@ def _every(report: Report, daily: Daily | None) -> _Every:
     return _Every(tuple(_Set(*each) for each in found), whole=whole)
 
 
+def _list_folder(report: Report, daily: Daily, question: PracticeQuestion) -> str | None:
+    """Return the folder of the page with all questions that shows a question, if there is one.
+
+    `report` is the report of the guide.
+    """
+    for found in _every(report, daily).sets:
+        if question.subject in dict(found.subjects()) and question.id in {
+            other.id for other in found.of(question.subject)
+        }:
+            return list_address(found.edition, question.subject)
+    return None
+
+
 def _by_type(questions: Sequence[PracticeQuestion]) -> dict[str, list[PracticeQuestion]]:
     """Return questions by their type, in the order in which the types come."""
     found: dict[str, list[PracticeQuestion]] = {}
@@ -2189,9 +2258,10 @@ def _practise_all(count: int, total: int) -> str:
     return "Practise it" if total == 1 else "Practise them one at a time"
 
 
-def _list_page(found: _Set, daily: Daily, key: str, name: str) -> _Page:
+def _list_page(found: _Set, daily: Daily, key: str, name: str, *, site: Site) -> _Page:
     """Return the page with all questions of a subject in one edition, by type."""
-    root = "../" * str(list_address(found.edition, key)).count("/")
+    folder = str(list_address(found.edition, key))
+    root = "../" * folder.count("/")
     questions = found.of(key)
     count = len(questions)
     title, kind, where = f"All questions in {name}", "question", ""
@@ -2219,10 +2289,11 @@ def _list_page(found: _Set, daily: Daily, key: str, name: str) -> _Page:
         if ready
         else ""
     )
+    credit = _credit(site, f"{folder}#{{anchor}}")
     inner = (
         f"{_trail(_lists_trail(root, 'All the questions'))}<h1>{escape(title)}</h1>"
         f'<p class="lead">{lead}</p><p class="so-far">{_answered_so_far(questions)}</p>'
-        f"{_meta(found.report, daily, root)}"
+        f"{_meta(found.report, daily, root)}{_reuse_line(count, credit)}"
         f'<div class="listed-go">{go}'
         '<button type="button" data-answers hidden>Show all the answers</button></div>'
     )
@@ -2244,7 +2315,13 @@ def _list_page(found: _Set, daily: Daily, key: str, name: str) -> _Page:
             escape(template, quote=True),
             body='<ol class="listed">'
             + "".join(
-                listed_question(question, from_file=from_file, levels=levels, links=links(question))
+                listed_question(
+                    question,
+                    from_file=from_file,
+                    levels=levels,
+                    links=links(question),
+                    credit=_own_credit(site, daily, question.id),
+                )
                 for question in asked
             )
             + "</ol>",
@@ -2252,7 +2329,15 @@ def _list_page(found: _Set, daily: Daily, key: str, name: str) -> _Page:
         for template, asked in types.items()
     ]
     return _Page(
-        title, "questions/", root, "list", inner, _parts(parts), within=True, bar=_bar(parts)
+        title,
+        "questions/",
+        root,
+        "list",
+        inner,
+        _parts(parts),
+        within=True,
+        bar=_bar(parts),
+        head=f"<style>{COPY_STYLE}</style>",
     )
 
 
@@ -2378,13 +2463,11 @@ def _all_pages(report: Report, daily: Daily, *, site: Site) -> dict[str, _Page]:
     for found in every.sets:
         for key, name in found.subjects():
             address = list_address(found.edition, key)
-            pages[f"{address}index.html"] = _list_page(found, daily, key, name)
+            pages[f"{address}index.html"] = _list_page(found, daily, key, name, site=site)
     return pages
 
 
-def _apart_practice(
-    report: Report, daily: Daily, *, report_link: str | None = None, contact: str | None = None
-) -> dict[str, _Page]:
+def _apart_practice(report: Report, daily: Daily, *, site: Site) -> dict[str, _Page]:
     """Return the practice pages of the harder questions and of the second edition."""
     # A question file can have fewer subjects than the harder questions.
     own = {subject["key"] for subject in report.subjects}
@@ -2400,10 +2483,10 @@ def _apart_practice(
                     daily,
                     key,
                     subject["name"],
+                    site=site,
+                    guide=report,
                     part=part,
                     within=key in own,
-                    report_link=report_link,
-                    contact=contact,
                 )
     return pages
 
@@ -2805,8 +2888,8 @@ def _check() -> _Page:
                 "check it with a calculator.</li>"
                 "<li><strong>This cannot be checked here.</strong> The page could not compute "
                 "both at enough points, or it could not read what you typed. It says what it "
-                "could not do. When what you typed can be read in two ways and the result "
-                "depends on which, it says that. It does not guess.</li></ul>"
+                "could not do. When a formula has two likely readings and the result depends on "
+                "which you mean, it says that. It does not guess.</li></ul>"
             ),
         ),
         _Part(
@@ -2841,9 +2924,13 @@ def _check() -> _Page:
                 "<code>3 sin(x)</code>, <code>(x+1)(x-1)</code>. A power is <code>^</code>: "
                 "<code>x^2</code>, <code>e^(2x)</code>. Put brackets around a denominator: "
                 "<code>1/(2x)</code>.</li>"
-                "<li>Some texts can be read in two ways, as <code>1/2x</code> can. The page "
-                "shows how it read yours. When another reading would change the result, it "
-                "gives no verdict and says that the result depends on the reading.</li>"
+                "<li>Some formulas can be read in two ways, as <code>1/2x</code>, "
+                "<code>e^2x</code>, <code>tan^-1(x)</code> and <code>log3(x)</code> can. The "
+                "page shows how it read yours. When another likely reading would change the "
+                "result, it gives no verdict and says that the result depends on the "
+                "reading.</li>"
+                "<li>Write <code>arctan(x)</code> for the inverse tangent, and "
+                "<code>log_3(x)</code> for the logarithm to base 3.</li>"
                 f"<li>It reads these functions: {functions}. Angles are in radians. "
                 "<code>|x|</code> is read as <code>abs(x)</code>.</li>"
                 "<li><code>log</code> alone can mean <code>ln</code> or <code>log10</code>. "
@@ -2856,6 +2943,10 @@ def _check() -> _Page:
                 "another number: <code>0.333</code> is not <code>1/3</code>.</li>"
                 f"<li>A number can have a unit, such as {units}, also with a prefix: "
                 "<code>1.2 kPa</code>, <code>25 °C</code>.</li>"
+                "<li>A number with a comma or a unit can have two readings too: "
+                "<code>1,234</code> is 1234 or 1.234, <code>5 ms^-1</code> is 5 m/s or 5 per "
+                "millisecond. The page then takes a reading in which the two numbers agree, if "
+                "there is one, and shows the values that it compared.</li>"
                 "<li>In LaTeX: <code>\\frac{1}{2}</code>, <code>\\sqrt{x}</code>, "
                 "<code>\\sin x</code>.</li></ul>"
             ),
@@ -4538,12 +4629,7 @@ def render_site(
         practice = practice_address(subject["key"])
         if daily is not None and practice is not None and practice_count(daily, subject["key"]):
             pages[f"{practice}index.html"] = _practice_page(
-                report,
-                daily,
-                subject["key"],
-                subject["name"],
-                report_link=site.report_link,
-                contact=site.contact,
+                report, daily, subject["key"], subject["name"], site=site
             )
     for other, subject in further_subjects(report):
         folder = subject_address(subject["key"])
@@ -4554,15 +4640,10 @@ def render_site(
         practice = practice_address(subject["key"])
         if daily is not None and practice is not None and practice_count(daily, subject["key"]):
             pages[f"{practice}index.html"] = _practice_page(
-                other,
-                daily,
-                subject["key"],
-                subject["name"],
-                report_link=site.report_link,
-                contact=site.contact,
+                other, daily, subject["key"], subject["name"], site=site, guide=report
             )
     if daily is not None:
-        pages |= _apart_practice(report, daily, report_link=site.report_link, contact=site.contact)
+        pages |= _apart_practice(report, daily, site=site)
         pages |= _all_pages(report, daily, site=site)
     if daily is not None and daily.pictures:
         pages[f"{PICTURES_ADDRESS}index.html"] = _pictures_page(

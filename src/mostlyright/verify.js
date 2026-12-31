@@ -14,7 +14,11 @@
    There are three results.  "differs": at one point the two values lie further apart
    than their errors can explain; the point and the values are shown.  "none": no
    difference was found at any point, which is strong evidence and no proof.  "cannot":
-   the script could not compute enough points to say either.  It never guesses.
+   the script could not compute enough points to say either.  It never guesses: a formula
+   that can be read in two ways, such as 1/2x, e^2x, log x, tan^(-1) x or log3(x), is
+   compared in both, and where the results differ the page says so and gives no verdict.
+   A reading that few would mean, such as x^(2y) for x^2y or 2e - 1 for 2e-1, is looked at
+   only where no other brings the two together, and then the page says the same.
 
    Under Node the file exports a function that takes the parts of check.js and returns
    `verify` and `say`, for the tests of the guide. */
@@ -30,9 +34,13 @@ var MOSTLYRIGHT_VERIFY = (function () {
   var FN = 16;
   /* Two values differ when they lie further apart than this many times their bounds. */
   var SAFE = 16;
-  /* Two values agree when their bounds are this small: as a part of the values, or alone. */
+  /* Two values agree when their bounds are this small: as a part of the values, or alone.
+     The values of an equation can agree in a third way (`relate`). */
   var FINE = 1e-12;
   var SMALL = 1e-12;
+  /* A bound that is smaller still, and not 0, belongs to a value that is too small for the
+     computer.  It holds e^(-1000) as 0, so nothing is known of such a value. */
+  var LEAST = 1e-290;
   /* Two numbers of up to this many figures that differ are told apart for certain; of
      longer ones the page says that it cannot compare them. */
   var LONG = 13;
@@ -45,6 +53,9 @@ var MOSTLYRIGHT_VERIFY = (function () {
   var ODD = 3;
   var LETTERS = 6;
   var VALUES = 6;
+  /* A text that can be read in more ways than this is refused, and an equation whose two
+     sides together can be read in more than twice as many. */
+  var WAYS = 32;
 
   /* ------------------------------------------------------------------------
      A value with the bound of its error: the true value lies within e of v.
@@ -243,9 +254,11 @@ var MOSTLYRIGHT_VERIFY = (function () {
     return made(v, Math.abs(v) * (Math.expm1(up * Math.log1p(rate)) + 2 * FN * U) + TINY);
   }
 
-  /* A power.  A negative number has a power only with a whole exponent: (-8)^(1/3) has
-     no value here, as in the checker of the guide; cbrt(-8) has. */
-  function power(a, b) {
+  /* A power.  A negative number has one when the exponent is a whole number or a fraction
+     with an odd bottom, as in the checker of the guide: (-8)^(1/3) is -2, and (-8)^(1/2)
+     has no value.  `odd` tells it of the exponent as it was written: null when it is no
+     such fraction, and else whether its top is odd, so that the power is negative. */
+  function power(a, b, odd) {
     var w = worst(a, b);
     if (w) { return w; }
     if (b.e === 0 && Math.floor(b.v) === b.v && Math.abs(b.v) <= 1024) {
@@ -262,6 +275,10 @@ var MOSTLYRIGHT_VERIFY = (function () {
       return b.v + b.e <= 0 ? NONE : VAGUE;
     }
     if (a.v + a.e < 0) {
+      if (odd !== null) {
+        var size = power(neg(a), b, null);
+        return odd ? neg(size) : size;
+      }
       return Math.ceil(b.v - b.e) <= Math.floor(b.v + b.e) ? VAGUE : NONE;
     }
     return VAGUE;
@@ -337,12 +354,13 @@ var MOSTLYRIGHT_VERIFY = (function () {
     log2: function (a) { return ddiv(DF.ln(a), D(near(Math.LN2), ZERO)); }
   };
 
-  /* A power.  `moves` says whether the exponent depends on the variable. */
-  function dpower(a, b, moves) {
-    var x = power(a.x, b.x);
+  /* A power.  `moves` says whether the exponent depends on the variable.  When it does not,
+     the derivative has an exponent that is one less: its top is odd when this one is even. */
+  function dpower(a, b, moves, odd) {
+    var x = power(a.x, b.x, odd);
     if (!moves) {
       if (nothing(b.x)) { return D(x, ZERO); }
-      return D(x, mul(mul(b.x, power(a.x, sub(b.x, ONE))), a.d));
+      return D(x, mul(mul(b.x, power(a.x, sub(b.x, ONE), odd === null ? null : !odd)), a.d));
     }
     if (ok(a.x) && a.x.v - a.x.e > 0) {
       return D(x, mul(x, add(mul(b.d, F.ln(a.x)), div(mul(b.x, a.d), a.x))));
@@ -387,6 +405,17 @@ var MOSTLYRIGHT_VERIFY = (function () {
     return moves;
   }
 
+  /* Write at every power what `power` must know of its exponent. */
+  function exponents(node, parts) {
+    if (!node) { return; }
+    if (node.op === "^") {
+      var exact = parts.fraction(node.b);
+      node.odd = exact && exact[1] % 2 === 1 ? exact[0] % 2 !== 0 : null;
+    }
+    exponents(node.a, parts);
+    exponents(node.b, parts);
+  }
+
   function run(node, env, log10) {
     var out;
     switch (node.op) {
@@ -401,7 +430,7 @@ var MOSTLYRIGHT_VERIFY = (function () {
       case "*": out = dmul(run(node.a, env, log10), run(node.b, env, log10)); break;
       case "/": out = ddiv(run(node.a, env, log10), run(node.b, env, log10)); break;
       case "^":
-        out = dpower(run(node.a, env, log10), run(node.b, env, log10), node.b.moves);
+        out = dpower(run(node.a, env, log10), run(node.b, env, log10), node.b.moves, node.odd);
         break;
       default:
         out = DF[node.name === "log" ? (log10 ? "log10" : "ln") : node.name](
@@ -412,18 +441,24 @@ var MOSTLYRIGHT_VERIFY = (function () {
   }
 
   /* ------------------------------------------------------------------------
-     Two values at one point.
+     Two values at one point.  When the terms of a side cancel, as in e^(2x) - 5e^x + 6 = 0
+     at ln(2), the side is far smaller than what it is made of, and its bound is never a small
+     part of it.  Such sides agree when they are no further apart than their bounds, and a
+     change of the unknown by one part in 10^12 would move them further than that: `moved`
+     gives how far.  A value that fits in this way is right to about 12 figures.
      ------------------------------------------------------------------------ */
-  function relate(a, b) {
+  function relate(a, b, moved) {
     if (isVague(a) || isVague(b)) { return "vague"; }
     if (isNone(a) && isNone(b)) { return "neither"; }
     if (isNone(a)) { return "second"; }
     if (isNone(b)) { return "first"; }
     var gap = Math.abs(a.v - b.v);
-    var bound = SAFE * (a.e + b.e);
+    var apart = a.e + b.e;
+    var bound = SAFE * apart;
     if (gap > bound) { return "differ"; }
     var size = Math.max(Math.abs(a.v), Math.abs(b.v));
-    return bound <= FINE * size || bound <= SMALL ? "same" : "vague";
+    if (bound <= FINE * size || (bound <= SMALL && bound >= LEAST)) { return "same"; }
+    return moved && gap <= apart && apart <= moved() ? "same" : "vague";
   }
 
   /* ------------------------------------------------------------------------
@@ -525,10 +560,13 @@ var MOSTLYRIGHT_VERIFY = (function () {
     return (node.op === "num" && !isFinite(node.value)) || endless(node.a) || endless(node.b);
   }
 
-  /* Why a text was not read: the first thing in it that the reader does not take. */
-  function diagnose(plain, names, constants, parts) {
+  /* Why a text was not read: the first thing in it that the reader does not take.
+     `unread` is what the reader itself said of it. */
+  function diagnose(plain, names, constants, parts, unread) {
     if (plain.indexOf("=") >= 0) { return new Problem("equals"); }
-    var sign = /[^0-9A-Za-z+\-*\/^()|_.\s]/.exec(plain);
+    // Without the marks that the reader itself sets: at a mixed number, and in a root.
+    var sign = /[^0-9A-Za-z+\-*\/^()[\]|_.\s]/.exec(
+      plain.split(parts.mixed).join("").split("),(").join(")("));
     if (sign) { return new Problem("sign", { sign: sign[0] }); }
     var tokens;
     try {
@@ -558,10 +596,12 @@ var MOSTLYRIGHT_VERIFY = (function () {
     tokens.filter(strange).forEach(function (token) {
       if (unknown.indexOf(token.value) < 0) { unknown.push(token.value); }
     });
-    return unknown.length ? new Problem("letter", { letters: unknown }) : new Problem("form");
+    return unknown.length ? new Problem("letter", { letters: unknown })
+      : new Problem(unread.reason || "form", { name: unread.name });
   }
 
-  /* The readings of a formula: for each its tree and how it reads log. */
+  /* The readings of a formula: for each its tree, how it reads log, and how it takes what
+     can be read in more than one way (check.js, `readings`). */
   function formula(raw, names, constants, parts, labelled) {
     var text = String(raw === undefined || raw === null ? "" : raw);
     if (text.length > LIMIT) { throw new Problem("long"); }
@@ -573,7 +613,8 @@ var MOSTLYRIGHT_VERIFY = (function () {
       found = parts.readings(plain, names, constants, true);
     } catch (problem) {
       if (problem instanceof parts.Unread) {
-        throw plain === undefined ? new Problem("form") : diagnose(plain, names, constants, parts);
+        throw plain === undefined ? new Problem("form")
+          : diagnose(plain, names, constants, parts, problem);
       }
       if (problem instanceof RangeError) { throw new Problem("long"); }
       throw problem;
@@ -583,15 +624,24 @@ var MOSTLYRIGHT_VERIFY = (function () {
     }
     found = found.filter(function (reading) { return !endless(reading.node); });
     if (!found.length) { throw new Problem("infinity"); }
-    // A number written with a power of ten, as 1.5e3, is taken as that before it is taken
-    // as 1.5 times e times 3.
+    if (found.length > WAYS) { throw new Problem("ways"); }
+    // A number written with a power of ten, as 2e-1, is taken as that before it is taken as
+    // 2 times e minus 1.
     var powered = found.filter(function (reading) { return hasPowerOfTen(reading.node); });
     var others = found.filter(function (reading) { return !hasPowerOfTen(reading.node); });
-    // A text that is nothing but such a number, as 2e3, has that one reading.
-    if (powered.length && /^[-+]?(?:\d+\.?\d*|\.\d+)[eE][-+]?\d+$/.test(plain.trim())) { others = []; }
+    // Where such a number is the whole text, few would mean the other.
+    var alone = found.some(function (reading) { return isNumber(reading.node); });
     return powered.concat(others).map(function (reading) {
-      return { node: reading.node, log10: reading.log10 };
+      exponents(reading.node, parts);
+      return { node: reading.node, log10: reading.log10,
+        far: reading.far || (alone && !isNumber(reading.node)),
+        taken: reading.taken, met: reading.met };
     });
+  }
+
+  /* Whether a formula is one number, with a minus or without. */
+  function isNumber(node) {
+    return node.op === "num" || (node.op === "neg" && isNumber(node.a));
   }
 
   function hasPowerOfTen(node) {
@@ -628,11 +678,26 @@ var MOSTLYRIGHT_VERIFY = (function () {
      multiplication and every bracket that the reading put there.
      ------------------------------------------------------------------------ */
   var SHOWN = { asin: "arcsin", acos: "arccos", atan: "arctan", asec: "arcsec", acsc: "arccsc" };
+  /* The name of the inverse of a function, as the page writes it: arctan for tan. */
+  function inverseOf(name) { return SHOWN["a" + name] || "a" + name; }
+
+  /* A number as it was typed.  One with a power of ten is written as a product when it is
+     very small or large, as 2*10^(-7): 2e-7 could be read as 2 times e minus 7. */
+  function numeral(node) {
+    if (parseFloat(node.text) === node.value) { return node.text; }
+    return String(node.value).replace(/e\+?(-?\d+)$/, function (all, tens) {
+      return "\u00b710^" + (tens.charAt(0) === "-" ? "(" + tens + ")" : tens);
+    });
+  }
+  function isProduct(node) {
+    return node.op === "*" || (node.op === "num" && node.text !== undefined &&
+      numeral(node).indexOf("\u00b7") >= 0);
+  }
 
   function show(node, log10) {
     function rank(n) {
       if (n.op === "+" || n.op === "-") { return 1; }
-      if (n.op === "*" || n.op === "/") { return 2; }
+      if (isProduct(n) || n.op === "/") { return 2; }
       if (n.op === "neg") { return 3; }
       return n.op === "^" ? 4 : 5;
     }
@@ -648,8 +713,7 @@ var MOSTLYRIGHT_VERIFY = (function () {
       case "num":
         if (node.value === Math.PI) { return "pi"; }
         if (node.value === Math.E) { return "e"; }
-        if (node.text === undefined) { return "C"; }
-        return parseFloat(node.text) === node.value ? node.text : String(node.value);
+        return node.text === undefined ? "C" : numeral(node);
       case "var": return node.name;
       case "neg": return "-" + inner(node.a, 4);
       case "+": return inner(node.a, 1) + " + " + right(node.b, 1);
@@ -717,7 +781,7 @@ var MOSTLYRIGHT_VERIFY = (function () {
     var out = { same: 0, odd: 0, tried: points.length, differ: null, first: null, second: null };
     points.forEach(function (point) {
       var pair = both(point);
-      var how = relate(pair[0], pair[1]);
+      var how = relate(pair[0], pair[1], pair[2]);
       if (how === "same") {
         out.same += 1;
         if (point.odd) { out.odd += 1; }
@@ -739,30 +803,139 @@ var MOSTLYRIGHT_VERIFY = (function () {
     return out;
   }
 
-  /* The best outcome over the readings of two texts, and whether another reading
-     gives another result. */
-  function best(listA, listB, points, pairAt) {
-    var chosen = null;
-    var seen = {};
+  /* Whether two readings take one thing alike that a text leaves open, such as how log is
+     meant; so they do when one of the texts has nothing of the kind. */
+  function alikeIn(kind, a, b) {
+    return !a.taken[kind] || !b.taken[kind] ||
+      a.taken[kind].some(function (choice) { return b.taken[kind].indexOf(choice) >= 0; });
+  }
+  function together(a, b) {
+    return Object.keys(a.taken).every(function (kind) { return alikeIn(kind, a, b); });
+  }
+
+  /* The outcomes over the readings of two texts, each computed when it is first asked for.
+     Two kinds of pairs are far: one with a reading that few would mean, such as x^(2y) for
+     x^2y, and one that takes the same thing in two ways, such as e^2x as e^(2x) in one text
+     and as e^2*x in the other.  `valueA` and `valueB` compute a reading at a point, and
+     `moved`, when it is given, what `relate` may ask of the two. */
+  function outcomes(listA, listB, points, valueA, valueB, moved) {
+    var usual = [];
+    var far = [];
     listA.forEach(function (ra) {
       listB.forEach(function (rb) {
-        var found = outcome(points, function (point) { return pairAt(ra, rb, point); });
-        found.readings = [ra, rb];
-        seen[found.result] = true;
-        if (!chosen || RANK[found.result] < RANK[chosen.result]) { chosen = found; }
+        var found = null;
+        var strange = ra.far || rb.far || !together(ra, rb);
+        (strange ? far : usual).push({ first: ra, get: function () {
+          if (!found) {
+            found = outcome(points, function (point) {
+              return [valueA(ra, point, rb), valueB(rb, point, ra),
+                moved && function () { return moved(ra, point, rb); }];
+            });
+            found.readings = [ra, rb];
+            found.far = strange;
+          }
+          return found;
+        } });
       });
     });
-    chosen.other = Object.keys(seen).length > 1;
-    chosen.logs = chosen.other && listA.concat(listB).some(function (one) { return hasLog(one); });
+    return { usual: usual, far: far };
+  }
+
+  /* The best of these outcomes with one reading of the first text.  A far pair is looked at
+     only when no other brings the two texts together. */
+  function bestWith(first, all) {
+    function having(pairs) {
+      return pairs.filter(function (pair) { return pair.first === first; })
+        .map(function (pair) { return pair.get(); });
+    }
+    function least(a, b) { return RANK[b.result] < RANK[a.result] ? b : a; }
+    var usual = having(all.usual);
+    var chosen = usual.length ? usual.reduce(least) : null;
+    if (chosen && chosen.result === "none") { return chosen; }
+    var strange = having(all.far);
+    var other = strange.length ? strange.reduce(least) : null;
+    return !chosen || (other && other.result === "none") ? other : chosen;
+  }
+
+  /* The best outcome of a first text with each of some others, all in one reading of the
+     first: that in which most of them agree with it.  Of several such readings the first is
+     taken, and one that needs no far pair before one that does.  `tables` holds the
+     outcomes with each of the others.  Every outcome says whether another reading gives
+     another result (`other`), and what makes the difference (`cause`). */
+  function best(firsts, tables) {
+    function score(row) {
+      function part(test) { return row.filter(test).length; }
+      return [part(function (one) { return one.result === "none"; }),
+        part(function (one) { return !one.far; }),
+        part(function (one) { return one.result === "differs"; })];
+    }
+    function above(a, b) { return a[0] - b[0] || a[1] - b[1] || a[2] - b[2]; }
+    var chosen = null;
+    var highest = null;
+    firsts.some(function (first) {
+      var row = tables.map(function (all) { return bestWith(first, all); });
+      var reached = score(row);
+      if (!chosen || above(reached, highest) > 0) {
+        chosen = row;
+        highest = reached;
+      }
+      return highest[0] === tables.length && highest[1] === tables.length;
+    });
+    chosen.forEach(function (one, k) {
+      var usual = tables[k].usual.length ? tables[k].usual : tables[k].far;
+      var others = usual.map(function (pair) { return pair.get(); })
+        .filter(function (found) { return found.result !== one.result; });
+      one.other = others.length > 0;
+      one.cause = cause(one, others);
+    });
     return chosen;
   }
 
-  function hasLog(one) {
-    function inside(node) {
-      if (!node) { return false; }
-      return (node.op === "fn" && node.name === "log") || inside(node.a) || inside(node.b);
-    }
-    return one.node ? inside(one.node) : inside(one.left.node) || inside(one.right.node);
+  /* What makes the difference between an outcome and the others: { kind, name } when it is
+     how log, tan^(-1) or log3 is read, and that alone, and else null. */
+  function cause(chosen, others) {
+    var found = null;
+    others.forEach(function (other) {
+      var kinds = [];
+      chosen.readings.forEach(function (reading, k) {
+        Object.keys(reading.taken).forEach(function (kind) {
+          if (kinds.indexOf(kind) < 0 && !alikeIn(kind, reading, other.readings[k])) {
+            kinds.push(kind);
+          }
+        });
+      });
+      if (kinds.length === 1 && ["log", "inverse", "base"].indexOf(kinds[0]) >= 0) {
+        found = found || { kind: kinds[0], name: chosen.readings[0].met[kinds[0]] ||
+          chosen.readings[1].met[kinds[0]] || "" };
+      }
+    });
+    return found;
+  }
+
+  /* Two sides of an equation, each in one reading, as one. */
+  function sides(left, right) {
+    var taken = {};
+    [left, right].forEach(function (side) {
+      Object.keys(side.taken).forEach(function (kind) {
+        taken[kind] = !taken[kind] ? side.taken[kind]
+          : taken[kind].filter(function (choice) { return side.taken[kind].indexOf(choice) >= 0; });
+      });
+    });
+    return { left: left, right: right, taken: taken,
+      far: left.far || right.far || !together(left, right),
+      met: { inverse: left.met.inverse || right.met.inverse, base: left.met.base || right.met.base } };
+  }
+
+  /* The values of a list of readings at the points, each computed once.  `at` computes a
+     reading at a point. */
+  function remembered(readings, points, at) {
+    var known = readings.map(function () { return []; });
+    return function (reading, point) {
+      var row = known[readings.indexOf(reading)];
+      var place = points.indexOf(point);
+      row[place] = row[place] || at(reading, point);
+      return row[place];
+    };
   }
 
   /* A number typed with more figures than the page computes with. */
@@ -787,7 +960,7 @@ var MOSTLYRIGHT_VERIFY = (function () {
   /* What an outcome says, as plain data: the page makes its sentences of it. */
   function told(kind, chosen, letters, labels) {
     var out = { kind: kind, result: chosen.result, tried: chosen.tried, same: chosen.same,
-      letters: letters, other: chosen.other, logs: chosen.logs,
+      letters: letters, other: chosen.other, cause: chosen.cause,
       read: labels.map(function (label, k) {
         return [label, show(chosen.readings[k].node, chosen.readings[k].log10)];
       }) };
@@ -839,11 +1012,16 @@ var MOSTLYRIGHT_VERIFY = (function () {
     var second = reading(fields, "answer", names.all, anti, parts);
     first.concat(second).forEach(function (one) { mark(one.node, names.variable); });
     var points = places(names.all, names.variable);
-    var chosen = best(first, second, points, function (f, g, point) {
-      var whole = run(f.node, point.env, f.log10);
-      var given = run(g.node, point.env, g.log10);
-      return anti ? [given.d, whole.x] : [whole.d, given.x];
-    });
+    function compute(one, point) { return run(one.node, point.env, one.log10); }
+    var whole = remembered(first, points, compute);
+    var given = remembered(second, points, compute);
+    // The derivative of the function against the answer, or that of the answer against the
+    // function.
+    var chosen = best(first, [outcomes(first, second, points, function (f, point, g) {
+      return anti ? given(g, point).d : whole(f, point).d;
+    }, function (g, point, f) {
+      return anti ? whole(f, point).x : given(g, point).x;
+    })])[0];
     return told(anti ? "antiderivative" : "derivative", chosen, names.all, ["function", "answer"]);
   }
 
@@ -853,9 +1031,10 @@ var MOSTLYRIGHT_VERIFY = (function () {
     var first = reading(fields, "first", letters, false, parts);
     var second = reading(fields, "second", letters, false, parts);
     first.concat(second).forEach(function (one) { mark(one.node, null); });
-    var chosen = best(first, second, places(letters, null), function (f, g, point) {
-      return [run(f.node, point.env, f.log10).x, run(g.node, point.env, g.log10).x];
-    });
+    var points = places(letters, null);
+    function value(one, point) { return run(one.node, point.env, one.log10).x; }
+    var chosen = best(first, [outcomes(first, second, points, remembered(first, points, value),
+      remembered(second, points, value))])[0];
     return told("equal", chosen, letters, ["first", "second"]);
   }
 
@@ -891,7 +1070,8 @@ var MOSTLYRIGHT_VERIFY = (function () {
   function equation(fields, parts) {
     var names = named(fields);
     var text = String(fields.equation === undefined || fields.equation === null ? "" : fields.equation);
-    var sides;
+    var both;
+    var pairs = [];
     try {
       if (text.length > LIMIT) { throw new Problem("long"); }
       var plain;
@@ -902,19 +1082,19 @@ var MOSTLYRIGHT_VERIFY = (function () {
         throw problem;
       }
       if (!plain) { throw new Problem("empty"); }
-      sides = parts.splitTop(plain, "=");
-      if (sides.length !== 2 || !sides[0].trim() || !sides[1].trim()) {
+      both = parts.splitTop(plain, "=");
+      if (both.length !== 2 || !both[0].trim() || !both[1].trim()) {
         throw new Problem("equation");
       }
-      sides = sides.map(function (side) { return formula(side, names.all, false, parts, false); });
+      both = both.map(function (side) { return formula(side, names.all, false, parts, false); });
+      both[0].forEach(function (left) {
+        both[1].forEach(function (right) { pairs.push(sides(left, right)); });
+      });
+      if (pairs.length > 2 * WAYS) { throw new Problem("ways"); }
     } catch (problem) {
       if (problem instanceof Problem) { problem.field = "equation"; }
       throw problem;
     }
-    var pairs = [];
-    sides[0].forEach(function (left) {
-      sides[1].forEach(function (right) { pairs.push({ left: left, right: right }); });
-    });
     var points = places(names.others, null);
     var given;
     try {
@@ -934,32 +1114,52 @@ var MOSTLYRIGHT_VERIFY = (function () {
       throw problem;
     }
     pairs.forEach(function (pair) {
-      mark(pair.left.node, null);
-      mark(pair.right.node, null);
+      mark(pair.left.node, names.variable);
+      mark(pair.right.node, names.variable);
     });
-    var each = given.map(function (value) {
+    var tables = given.map(function (value) {
       value.forEach(function (one) { mark(one.node, null); });
-      var chosen = best(pairs, value, points, function (pair, v, point) {
-        var env = {};
-        Object.keys(point.env).forEach(function (letter) { env[letter] = point.env[letter]; });
-        env[names.variable] = D(run(v.node, point.env, v.log10).x, ZERO);
-        return [run(pair.left.node, env, pair.left.log10).x,
-          run(pair.right.node, env, pair.right.log10).x];
+      var number = remembered(value, points, function (v, point) {
+        return run(v.node, point.env, v.log10).x;
       });
-      var pair = chosen.readings[0];
-      var out = { result: chosen.result, other: chosen.other, logs: chosen.logs,
-        same: chosen.same, tried: chosen.tried,
-        value: show(chosen.readings[1].node, chosen.readings[1].log10),
-        equation: show(pair.left.node, pair.left.log10) + " = " +
-          show(pair.right.node, pair.right.log10) };
-      var shown = chosen.differ || (names.others.length ? null : chosen.agreed);
+      // Each side of the equation in each reading, at each reading of the value, and how it
+      // changes with the unknown.
+      var known = value.map(function (v) {
+        function side(one, point) {
+          var env = {};
+          Object.keys(point.env).forEach(function (letter) { env[letter] = point.env[letter]; });
+          env[names.variable] = D(number(v, point), ONE);
+          return run(one.node, env, one.log10);
+        }
+        return both.map(function (readings) { return remembered(readings, points, side); });
+      });
+      function left(pair, point, v) { return known[value.indexOf(v)][0](pair.left, point); }
+      function right(v, point, pair) { return known[value.indexOf(v)][1](pair.right, point); }
+      return outcomes(pairs, value, points, function (pair, point, v) {
+        return left(pair, point, v).x;
+      }, function (v, point, pair) {
+        return right(v, point, pair).x;
+      }, function (pair, point, v) {
+        var slope = sub(left(pair, point, v).d, right(v, point, pair).d);
+        return ok(slope)
+          ? FINE * Math.abs(number(v, point).v) * (Math.abs(slope.v) - slope.e) : 0;
+      });
+    });
+    // The page shows one reading of the equation, and every value is judged by that one.
+    var chosen = best(pairs, tables);
+    var read = chosen[0].readings[0];
+    var each = chosen.map(function (one) {
+      var value = one.readings[1];
+      var out = { result: one.result, other: one.other, cause: one.cause,
+        same: one.same, tried: one.tried, value: show(value.node, value.log10) };
+      var shown = one.differ || (names.others.length ? null : one.agreed);
       if (shown) {
-        var figures = chosen.differ ? figuresFor(shown.a, shown.b) : 10;
+        var figures = one.differ ? figuresFor(shown.a, shown.b) : 10;
         out.values = [valueText(shown.a, figures), valueText(shown.b, figures)];
         out.at = pointText(names.others, shown.point.values);
         var size = Math.max(Math.abs(shown.a.v), Math.abs(shown.b.v));
-        out.close = Boolean(chosen.differ) && Math.abs(shown.a.v - shown.b.v) <= 1e-3 * size &&
-          hasDecimal(chosen.readings[1].node);
+        out.close = Boolean(one.differ) && Math.abs(shown.a.v - shown.b.v) <= 1e-3 * size &&
+          hasDecimal(value.node);
       }
       return out;
     });
@@ -967,8 +1167,9 @@ var MOSTLYRIGHT_VERIFY = (function () {
     return { kind: "equation", variable: names.variable, letters: names.others, each: each,
       tried: points.length,
       other: each.some(function (one) { return one.other; }),
-      logs: each.some(function (one) { return one.logs; }),
-      read: [["equation", each[0].equation]],
+      cause: each.reduce(function (cause, one) { return cause || one.cause; }, null),
+      read: [["equation", show(read.left.node, read.left.log10) + " = " +
+        show(read.right.node, read.right.log10)]],
       result: results.indexOf("differs") >= 0 ? "differs"
         : results.indexOf("cannot") >= 0 ? "cannot" : "none" };
   }
@@ -1068,21 +1269,21 @@ var MOSTLYRIGHT_VERIFY = (function () {
     var both;
     try {
       both = ["first", "second"].map(function (name) {
-        return formula(fields[name], [], false, parts, true);
+        return reading(fields, name, [], false, parts);
       });
     } catch (problem) {
-      if (!(problem instanceof Problem)) { throw problem; }
-      if (problem.reason === "empty" || problem.reason === "long") {
-        problem.field = String(fields.first === undefined || fields.first === null ? "" : fields.first)
-          .trim() && String(fields.first).length <= LIMIT ? "second" : "first";
+      // What is a formula, but has no one reading, is no number with a unit either.
+      if (!(problem instanceof Problem) ||
+          ["empty", "long", "inverse", "ways"].indexOf(problem.reason) >= 0) {
         throw problem;
       }
       return quantities(fields, parts);
     }
     both[0].concat(both[1]).forEach(function (one) { mark(one.node, null); });
-    var chosen = best(both[0], both[1], places([], null), function (f, g, point) {
-      return [run(f.node, point.env, f.log10).x, run(g.node, point.env, g.log10).x];
-    });
+    var points = places([], null);
+    function value(one, point) { return run(one.node, point.env, one.log10).x; }
+    var chosen = best(both[0], [outcomes(both[0], both[1], points,
+      remembered(both[0], points, value), remembered(both[1], points, value))])[0];
     var out = told("number", chosen, [], ["first", "second"]);
     out.plain = true;
     // Two numbers that the computer holds exactly are the same for certain.
@@ -1196,6 +1397,18 @@ var MOSTLYRIGHT_VERIFY = (function () {
         return capital(field) + " has \u201c" + detail.word + "\u201d in it, which this page does not " +
           "know. The functions that it reads are listed below.";
       case "infinity": return capital(field) + " has infinity in it, which this page does not compute with.";
+      case "beside":
+        return capital(field) + " has a number directly after another number, a letter or a " +
+          "bracket. Write the sign * or ^ between them." +
+          (found.kind === "equation" && found.field === "answer"
+            ? " Separate several values with commas." : "");
+      case "inverse":
+        return capital(field) + " has " + detail.name + "^(-1) in it, which may mean the inverse " +
+          "function or 1/" + detail.name + ". Write it in another way: the functions that this " +
+          "page reads are listed below.";
+      case "ways":
+        return capital(field) + " can be read in too many ways for this page. Write brackets and " +
+          "the sign * in it.";
       case "letters":
         return "\u201c" + detail.text + "\u201d is not a single letter. Name the letters one by one, as in a, b.";
       case "letter_e":
@@ -1221,9 +1434,20 @@ var MOSTLYRIGHT_VERIFY = (function () {
   var OTHER = "What you typed can be read in more than one way. This is what the page found " +
     "for the reading shown below; another reading gives a different result. Write brackets " +
     "and the sign * to say which you mean.";
-  var OTHER_LOG = "What you typed can be read in more than one way: log may mean ln or log10. " +
-    "This is what the page found for the reading shown below; the other one gives a " +
-    "different result. Write ln or log10 to say which you mean.";
+  /* The same where one way of writing makes the difference: what it may mean, and how to
+     write each of the two. */
+  function otherOne(cause) {
+    var name = cause.name;
+    var may = cause.kind === "log" ? "log may mean ln or log10"
+      : cause.kind === "inverse" ? name + "^(-1) may mean the inverse function or 1/" + name
+        : "log" + name + " may mean the logarithm to base " + name + ", or log and then the number " + name;
+    var write = cause.kind === "log" ? "ln or log10"
+      : cause.kind === "inverse" ? inverseOf(name) + "(x) or 1/" + name + "(x)"
+        : "log_" + name + " for the base, or a bracket directly after log,";
+    return "What you typed can be read in more than one way: " + may + ". This is what the page " +
+      "found for the reading shown below; the other one gives a different result. Write " +
+      write + " to say which you mean.";
+  }
   var CLOSE = "The two values are close. A rounded number would explain that.";
 
   function readLines(found) {
@@ -1233,16 +1457,15 @@ var MOSTLYRIGHT_VERIFY = (function () {
     });
   }
 
+  /* A place where only one of the two has a value.  Without letters there is no place to
+     name. */
   function onlyOne(found, lines) {
-    var sides = SIDES[found.kind];
-    if (found.first) {
-      lines.push("At " + found.first.at + " the page finds a value for " + sides[0] + " (" +
-        found.first.value + ") and none for " + sides[1] + ".");
-    }
-    if (found.second) {
-      lines.push("At " + found.second.at + " the page finds a value for " + sides[1] + " (" +
-        found.second.value + ") and none for " + sides[0] + ".");
-    }
+    ["first", "second"].forEach(function (which, k) {
+      var one = found[which];
+      if (!one) { return; }
+      lines.push((one.at ? "At " + one.at + " the" : "The") + " page finds a value for " +
+        SIDES[found.kind][k] + " (" + one.value + ") and none for " + SIDES[found.kind][1 - k] + ".");
+    });
   }
 
   function sayEquation(found) {
@@ -1393,11 +1616,16 @@ var MOSTLYRIGHT_VERIFY = (function () {
     }
     // When the readings of a text give different results, the page gives no verdict.
     if (found.other) {
-      said.lines.push(found.logs ? OTHER_LOG : OTHER);
+      said.lines.push(found.cause ? otherOne(found.cause) : OTHER);
       return { tone: "unsure", head: DEPENDS, lines: said.lines, read: readLines(found) };
     }
     return { tone: tone, head: said.head, lines: said.lines, read: readLines(found) };
   }
+
+  /* What the page says when its own script fails on a text. */
+  var STOPPED = { tone: "plain", head: "This cannot be checked here.",
+    lines: ["The page stopped with an error of its own on what you typed. Try to write it in " +
+      "another way."], read: [] };
 
   /* ------------------------------------------------------------------------
      The form of the page.
@@ -1465,7 +1693,10 @@ var MOSTLYRIGHT_VERIFY = (function () {
       Array.prototype.forEach.call(block().querySelectorAll("input[data-box]"), function (input) {
         fields[input.getAttribute("data-box")] = input.value;
       });
-      tell(api.say(api.verify(chosen(), fields)));
+      var said;
+      // Whatever goes wrong, the result of an earlier check does not stay on the page.
+      try { said = api.say(api.verify(chosen(), fields)); } catch (problem) { said = STOPPED; }
+      tell(said);
     });
     box.hidden = false;
     arrange();

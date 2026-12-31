@@ -26,6 +26,7 @@ from mostlyright.inner_style import INNER_STYLE
 from mostlyright.naming import HOME
 from mostlyright.page import (
     CHECK_SCRIPT,
+    COPY_SCRIPT,
     Site,
     answer_marks,
     banner,
@@ -328,7 +329,9 @@ def test_the_style_of_the_layouts_is_on_the_inner_pages_only(
     states: dict[str, _State], built: dict[tuple[str, str], tuple[str, _Node]]
 ) -> None:
     for key, (page, _) in built.items():
-        assert page.count(INNER_STYLE) == page.count("<style>") - page.count("<noscript>") == 1, key
+        # A page whose questions can be copied has the style of their buttons too.
+        more = page.count("<noscript>") + (" data-question=" in page)
+        assert page.count(INNER_STYLE) == page.count("<style>") - more == 1, key
         assert f"{INNER_STYLE}</style></head>" in page, key
     for state in states.values():
         shown = render_page(state.report, daily=state.daily, site=state.site)
@@ -562,9 +565,13 @@ def test_the_buttons_copy_what_is_on_the_page(
         for button in buttons:
             assert ids[button.attrs["data-copy"]].text, (state, path)
             assert "hidden" in button.attrs
+        # The buttons that copy a question have the same script.
+        assert page.count(f"<script>{COPY_SCRIPT}</script>") == (
+            bool(buttons) or " data-question=" in page
+        ), (state, path)
         # The page "Check an answer" reads formulas with the script of the answer boxes.
         assert page.count(f"<script>{CHECK_SCRIPT}</script>") == (
-            bool(buttons) or 'class="try"' in page or _kind(path) == "check"
+            'class="try"' in page or _kind(path) == "check"
         ), (state, path)
         if _kind(path) == "cite":
             words, entries = tree.all("p", "cite-words"), tree.all("pre")

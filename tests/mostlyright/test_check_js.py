@@ -417,33 +417,158 @@ def test_the_box_judges_answers_to_questions_with_a_unit_as_the_checker_does(
 
 
 #: A page with the answer box of one question, as far as the script looks at it: what the
-#: box says to each typed answer, and how it marks what it says.
+#: box says after each step, and how it marks what it says.  A step types a text and then
+#: presses the button, or a key in the field; or it breaks a function of the browser.
 _BOX = """
-const [script, data, ...typed] = process.argv.slice(1);
+const [script, data, steps] = process.argv.slice(1);
+function part(more) {
+  return { ...more, on: {}, addEventListener(type, heard) { this.on[type] = heard; } };
+}
 const said = { textContent: "", className: "" };
-const input = { value: "" };
-const form = {
+const input = part({ value: "" });
+const button = part({});
+const box = {
   hidden: true,
   getAttribute: (name) => (name === "data-check" ? data : null),
-  querySelector: (s) => (s === "input" ? input : s === ".try-result" ? said : null),
-  addEventListener(type, heard) { this[type] = heard; },
+  querySelector: (s) => ({ input, button, ".try-result": said })[s] || null,
 };
-global.document = { querySelectorAll: (s) => (s === "form.try[data-check]" ? [form] : []) };
+global.document = { querySelectorAll: (s) => (s === ".try[data-check]" ? [box] : []) };
 require(script);
-const seen = typed.map((text) => {
-  input.value = text;
-  form.submit({ preventDefault() {} });
+let stopped = 0;
+const seen = JSON.parse(steps).map((step) => {
+  input.value = step.text;
+  if (step.breaks) { String.prototype.normalize = () => { throw new TypeError("broken"); }; }
+  if (step.key) {
+    input.on.keydown({ ...step.key, preventDefault() { stopped += 1; } });
+  } else {
+    button.on.click();
+  }
   return [said.textContent, said.className];
 });
-process.stdout.write(JSON.stringify({ hidden: form.hidden, seen }));
+process.stdout.write(JSON.stringify({ hidden: box.hidden, stopped, seen }));
 """
+
+
+def _box(spec: AnswerSpec, steps: list[dict[str, Any]], folder: Path) -> dict[str, Any]:
+    """Return what the box of a question shows after each step."""
+    script = folder / "check.js"
+    script.write_text(CHECK_SCRIPT, encoding="utf-8")
+    data = json.dumps(browser_check(spec))
+    done = subprocess.run(
+        [str(NODE), "-e", _BOX, str(script), data, json.dumps(steps)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    return dict(json.loads(done.stdout))
+
+
+IS_RIGHT = ["Right.", "try-result try-right"]
+NOT_RIGHT = ["Not right. Try again, or open the answers below.", "try-result try-wrong"]
+NOT_READ = ["This could not be read. Write it in the form described under the box.", "try-result"]
+
+
+def test_the_box_writes_its_message_anew_on_every_try(tmp_path: Path) -> None:
+    point = AnswerSpec("tuple", "(4, -4)", names=("x", "y"), points_key="t")
+    typed = {
+        "x = 4, y = -4": IS_RIGHT,
+        # A name that is there twice: no verdict of an earlier try stays.
+        "x = 4, x = 5": NOT_RIGHT,
+        "x = 4, x = -4": IS_RIGHT,
+        "5, 5": NOT_RIGHT,
+        "x=4 y=-4": IS_RIGHT,
+        "x = 4": ["Give 2 values, in the order asked for.", "try-result"],
+        "4, -4,": IS_RIGHT,
+        "four": NOT_READ,
+        "4 -4": ["Separate the values with commas.", "try-result"],
+        "": ["Write your answer first.", "try-result"],
+    }
+    found = _box(point, [{"text": text} for text in typed], tmp_path)
+    assert found["seen"] == list(typed.values())
+    assert found["hidden"] is False
+
+
+def test_an_error_of_the_script_leaves_no_verdict_of_an_earlier_try(tmp_path: Path) -> None:
+    steps = [{"text": "7/3"}, {"text": "2", "breaks": True}]
+    assert _box(SEVEN_THIRDS, steps, tmp_path)["seen"] == [IS_RIGHT, NOT_READ]
+
+
+def test_the_enter_key_checks_an_answer_and_no_other_key_does(tmp_path: Path) -> None:
+    enter, letter = {"key": "Enter"}, {"key": "3"}
+    # While a text is put together from several keys, Enter ends that and no more.
+    composed = {"key": "Enter", "isComposing": True}
+    steps = [
+        {"text": "7/3", "key": letter},
+        {"text": "7/3", "key": composed},
+        {"text": "7/3", "key": enter},
+        {"text": "8/3", "key": letter},
+        {"text": "8/3", "key": enter},
+    ]
+    found = _box(SEVEN_THIRDS, steps, tmp_path)
+    assert found["seen"] == [["", ""], ["", ""], IS_RIGHT, IS_RIGHT, NOT_RIGHT]
+    assert found["stopped"] == 2
+
+
+def _told(base: str) -> list[str]:
+    """Return what the box says of a wrong answer with a logarithm written as log3(9)."""
+    [words, css] = NOT_RIGHT
+    told = (
+        f" Your log{base}(\N{HORIZONTAL ELLIPSIS}) was read as log({base})*(\N{HORIZONTAL ELLIPSIS})."
+        f" Write log_{base}(\N{HORIZONTAL ELLIPSIS}) for a logarithm to base {base}."
+    )
+    return [words + told, css]
+
+
+def test_the_box_says_how_it_read_log3(tmp_path: Path) -> None:
+    """As the checker reads it, log3(9) is log(3) times 9: a reader who means a base is told."""
+    typed = {
+        "log3(45/4)": _told("3"),
+        "\\log3 (45/4)": _told("3"),
+        "\\log3\\left(\\frac{45}{4}\\right)": _told("3"),
+        "log\N{SUBSCRIPT THREE}(45/4)": _told("3"),
+        "x = log3(45/4)": _told("3"),
+        "log03(45/4)": _told("3"),
+        "2^log12(5)": _told("12"),
+        # Only a bracket directly after the name makes log2 the logarithm to base 2.
+        "\\log2(45/4)": _told("2"),
+        "log_3(45/4)": IS_RIGHT,
+        "log_{3}(5)": NOT_RIGHT,
+        "log2(45/4)": NOT_RIGHT,
+        "log10(45/4)": NOT_RIGHT,
+        "log(3)": NOT_RIGHT,
+        "2": NOT_RIGHT,
+    }
+    assert _box(LOG, [{"text": text} for text in typed], tmp_path)["seen"] == list(typed.values())
+
+
+def test_the_box_says_nothing_of_a_base_that_it_did_not_leave_out(tmp_path: Path) -> None:
+    """A raised 3 is a power, and what stands before the last sign = is not the answer."""
+    cube, fourth = "log\N{SUPERSCRIPT THREE}", "log\N{SUPERSCRIPT FOUR}"
+    typed = [
+        f"{cube}(5)", f"{fourth} (5)", "log^3(5)", f"3 {cube}(5)/7",
+        "x = log3(9) = 5", "log3(9) = 5", "log3(9) is 5", "log3.5(9)", "log(3)(9)",
+    ]  # fmt: skip
+    found = _box(LOG, [{"text": text} for text in typed], tmp_path)
+    assert dict(zip(typed, found["seen"], strict=True)) == dict.fromkeys(typed, NOT_RIGHT)
+    # So it is for every kind of answer: a function, a line, an antiderivative and several values.
+    square = AnswerSpec("expression", "3*log(x)**2/x", variables=("x",), points_key="q")
+    for spec, power, base in (
+        (square, f"3 {cube}(x)/x", "3 log3(x)/x"),
+        (LINE, f"y = {cube}(x)", "y - log3(x) = 2"),
+        (PRIMITIVE, f"{cube}(x) + C", "log3(x) + C"),
+        (POINT, f"{cube}(9), 5", "log3(9), 5"),
+        (ROOTS, f"{cube}(9), 5, 7", "log3(9), 5, 7"),
+        (ROOTS, f"{cube}(9), 5", "log3(9), 5"),
+    ):
+        seen = _box(spec, [{"text": power}, {"text": base}], tmp_path)["seen"]
+        assert seen == [NOT_RIGHT, _told("3")], (spec.reference, power, base)
 
 
 def test_the_box_says_in_plain_words_what_it_found_in_a_number_with_a_unit(
     tmp_path: Path,
 ) -> None:
-    script = tmp_path / "check.js"
-    script.write_text(CHECK_SCRIPT, encoding="utf-8")
     typed = {
         "12.5 m/s": ("Right.", "try-result try-right"),
         "45.0 km/h": ("Right.", "try-result try-right"),
@@ -462,14 +587,7 @@ def test_the_box_says_in_plain_words_what_it_found_in_a_number_with_a_unit(
         ),
         " ": ("Write your answer first.", "try-result"),
     }
-    done = subprocess.run(
-        [str(NODE), "-e", _BOX, str(script), json.dumps(browser_check(_as("12.5 m/s"))), *typed],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=120,
-    )
-    found = json.loads(done.stdout)
+    found = _box(_as("12.5 m/s"), [{"text": text} for text in typed], tmp_path)
     assert found["hidden"] is False
     assert [tuple(pair) for pair in found["seen"]] == list(typed.values())
 

@@ -70,7 +70,7 @@ from .graphs import (
 )
 from .icon import icon_links, logo
 from .inner_style import INNER_STYLE
-from .mathml import Unknown, latex_to_mathml, text_with_math
+from .mathml import _MATH, Unknown, latex_to_mathml, text_with_math
 from .naming import DESCRIPTION, EARLIER_PROGRAM, NAME, PROGRAM, PROGRAM_AUTHOR, TITLE
 from .pictures import FORM_HINT, PER_LEVEL, picture_prompt, picture_svg, way_to_answer
 from .questions import (
@@ -5673,7 +5673,10 @@ def answer_box(check: str, ident: str, hint: str | None = None) -> str:
     The box stays hidden until its script runs, so a browser without scripts
     shows no box that does nothing.  `check` is what `daily.check_text` gives;
     `ident` makes the ids of the box unique in its page; `hint` says how to write
-    the answer, by default as a model is told for this kind of answer.
+    the answer, by default as a model is told for this kind of answer.  The box is no
+    <form>: Chrome looks through every form of a page when it opens it, and a
+    practice page has up to 200 boxes.  So it says itself that its parts belong
+    together: it is a group with the label of the field as its name.
     """
     if not check:
         return ""
@@ -5683,15 +5686,46 @@ def answer_box(check: str, ident: str, hint: str | None = None) -> str:
     field = f"try-{ident}"
     hint = hint or form_hint(str(data["kind"]), data.get("variables", ()))
     return (
-        f'<form class="try" data-check="{escape(check, quote=True)}" hidden>'
-        f'<label for="{field}">Check your answer</label>'
+        f'<div class="try" data-check="{escape(check, quote=True)}" role="group" '
+        f'aria-labelledby="{field}-label" hidden>'
+        f'<label for="{field}" id="{field}-label">Check your answer</label>'
         f'<div class="try-row"><input id="{field}" type="text" autocomplete="off" '
-        f'autocapitalize="off" spellcheck="false" aria-describedby="{field}-hint">'
-        '<button type="submit">Check</button></div>'
+        f'autocapitalize="off" spellcheck="false" enterkeyhint="go" '
+        f'aria-describedby="{field}-hint"><button type="button">Check</button></div>'
         f'<p class="try-hint" id="{field}-hint">{escape(hint)} Nothing you type is sent '
         "anywhere.</p>"
-        '<p class="try-result" role="status"></p></form>'
+        '<p class="try-result" role="status"></p></div>'
     )
+
+
+#: What stands between two formulas in the attribute that holds those of a question.  The
+#: copying script cuts them there, so it needs no pattern of a formula of its own.
+_BETWEEN_FORMULAS = "\f"
+#: A formula of a question on its page: drawn, or its LaTeX in code type.
+_SHOWN_FORMULA = re.compile(r"<math\b.*?</math>|<code>.*?</code>", re.DOTALL)
+
+
+def copy_marks(question: str, prompt: str, credit: str = "") -> str:
+    """Return the attributes that let COPY_SCRIPT copy a question, for the element around it.
+
+    The words of a question stand on its page, but its formulas are drawn there, so the
+    element carries their LaTeX and nothing that the page has already.  When the page shows
+    a text otherwise than it is written, so that its words and its formulas would not make
+    the same text again, the element carries the whole text instead.  `question` is the
+    identifier, and `credit` the line that names where the question is from, when the page
+    does not give one for all its questions.
+    """
+    formulas = [found.group(0) for found in _MATH.finditer(prompt)]
+    tex = _BETWEEN_FORMULAS.join(formulas)
+    # The page with the LaTeX of its formulas in the place of the drawings, as the script does it.
+    left = iter(tex.split(_BETWEEN_FORMULAS) if tex else [])
+    again = _SHOWN_FORMULA.sub(
+        lambda _: escape(next(left, ""), quote=False), text_with_math(prompt)
+    )
+    same = again == escape(prompt, quote=False) and next(left, None) is None
+    text = ("tex", tex) if same else ("text", prompt)
+    marks = [("question", question), text, ("source", credit)]
+    return "".join(f' data-{name}="{escape(value, quote=True)}"' for name, value in marks if value)
 
 
 #: A picture wider than this many pixels does not fit on the screen of a phone.
@@ -5961,15 +5995,20 @@ def practice_item(
     *,
     from_file: bool,
     report_link: str | None = None,
+    credit: str = "",
 ) -> str:
-    """Return one question of a practice page, hidden until its script shows it."""
+    """Return one question of a practice page, hidden until its script shows it.
+
+    `credit` is the line that goes with a copy of it, when it differs from that of the page.
+    """
     anchor = practice_anchor(question.id)
     words = TOPICS.get(question.template, "")
     heading = upper_first(words) if words else "Question"
     note = _practice_note(question)
     wrong = " data-wrong" if question.wrong else ""
     return (
-        f'<article class="practice-item" id="{escape(anchor, quote=True)}"{wrong} hidden>'
+        f'<article class="practice-item" id="{escape(anchor, quote=True)}"'
+        f"{copy_marks(question.id, question.prompt, credit)}{wrong} hidden>"
         f'<h2 tabindex="-1">{escape(heading)}</h2><p class="practice-note">{note}</p>'
         f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
         f"{answer_box(question.check, anchor)}"
@@ -5992,11 +6031,13 @@ def listed_question(
     from_file: bool,
     levels: bool,
     links: Sequence[tuple[str, str]] = (),
+    credit: str = "",
 ) -> str:
     """Return one question of a page that lists them all, with its right answer behind a click.
 
     `levels` tells whether its level is named, and `links` are the ways to its other pages,
-    each as an address and the words of the link.
+    each as an address and the words of the link.  `credit` is the line that goes with a
+    copy of it, when it differs from that of the page.
     """
     note = _practice_note(question) if question.replies else "No AI model has answered it yet."
     level = f"Level {question.level}. " if levels and question.level >= 1 else ""
@@ -6005,7 +6046,8 @@ def listed_question(
     ways = f'<p class="listed-links">{more}</p>' if more else ""
     right = _right_answer((question.answer_latex, question.answer), source)
     return (
-        f'<li id="{escape(practice_anchor(question.id), quote=True)}">'
+        f'<li id="{escape(practice_anchor(question.id), quote=True)}"'
+        f"{copy_marks(question.id, question.prompt, credit)}>"
         f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
         f'<p class="practice-note">{level}{note}</p>'
         '<details class="reveal" data-answer><summary>The right answer</summary>'
@@ -6443,7 +6485,7 @@ def version_day(report: Report, daily: Daily | None) -> str:
     return daily.today if daily is not None else utc_day(report.latest_run)
 
 
-#: The script of the answer boxes, of practice and of the copy buttons.
+#: The script of the answer boxes and of practice.
 CHECK_SCRIPT = resources.files(__package__).joinpath("check.js").read_text(encoding="utf-8")
 #: The script of the page "Check an answer".  It comes before the script of the answer
 #: boxes, which hands it the reader of formulas when it has run.
@@ -6462,6 +6504,82 @@ ANSWERS_SCRIPT = """
     open = !open;
     Array.prototype.forEach.call(answers, function (answer) { answer.open = open; });
     button.textContent = open ? "Hide all the answers" : "Show all the answers";
+  });
+})();
+"""
+
+
+#: The script of the copy buttons.  A button with `data-copy` copies the text of the element
+#: with that id.  An element that carries a question (`copy_marks`) gets a button that copies
+#: the question as its edition holds it, with a line on its source.  In that line {question}
+#: stands for the identifier of the question, and {anchor} for the id of the element.
+COPY_SCRIPT = r"""
+(function () {
+  /* Copy a text.  Where the browser has no clipboard, or gives no leave to use it, the text
+     is selected on the page instead: `shown` returns the element that holds it. */
+  function copy(button, text, shown) {
+    function done() { button.textContent = "Copied"; }
+    function select() { window.getSelection().selectAllChildren(shown()); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, select);
+    } else {
+      select();
+    }
+  }
+  function each(selector, act) {
+    Array.prototype.forEach.call(document.querySelectorAll(selector), act);
+  }
+
+  each("button[data-copy]", function (button) {
+    var source = document.getElementById(button.getAttribute("data-copy"));
+    if (!source) { return; }
+    button.hidden = false;
+    button.addEventListener("click", function () {
+      copy(button, source.textContent, function () { return source; });
+    });
+  });
+
+  /* A question as text: its words from the page, and the LaTeX of each formula in the place
+     of its drawing.  Where these would not make its text again, the page gives it whole. */
+  function written(question) {
+    var formulas = (question.getAttribute("data-tex") || "").split("\f");
+    var words = question.querySelector(".exercise p").childNodes;
+    return question.getAttribute("data-text") || Array.prototype.map.call(words, function (node) {
+      return node.nodeType === 3 ? node.nodeValue : formulas.shift();
+    }).join("");
+  }
+
+  var page = document.querySelector("p[data-source]");
+  each("[data-question]", function (question) {
+    var named = question.hasAttribute("data-source") ? question : page;
+    if (!named) { return; }
+    var source = named.getAttribute("data-source");
+    var line = question.querySelector(".listed-links");
+    var button = document.createElement("button");
+    var shown = null;
+    if (!line) {
+      line = document.createElement("p");
+      line.className = "copy-line";
+      question.querySelector(".reveal").insertAdjacentElement("afterend", line);
+    }
+    button.type = "button";
+    button.className = "copy-question";
+    button.textContent = "Copy the question";
+    line.appendChild(button);
+    source = source.split("{question}").join(question.getAttribute("data-question"))
+      .split("{anchor}").join(question.id);
+    button.addEventListener("click", function () {
+      var text = written(question) + "\n\n" + source;
+      copy(button, text, function () {
+        if (!shown) {
+          shown = document.createElement("pre");
+          shown.className = "reply";
+          shown.textContent = text;
+          line.insertAdjacentElement("afterend", shown);
+        }
+        return shown;
+      });
+    });
   });
 })();
 """
@@ -6497,14 +6615,14 @@ def document(
             the style of those pages too.
     """
     verifies = '<div class="verify" data-verify ' in body
-    checks = verifies or any(
-        mark in body for mark in ('class="try"', "data-practice", "data-copy=")
-    )
+    checks = verifies or any(mark in body for mark in ('class="try"', "data-practice"))
     more = f"<script>{CHECK_SCRIPT}</script>" if checks else ""
     if verifies:
         more = f"<script>{VERIFY_SCRIPT}</script>{more}"
     if '<button type="button" data-answers ' in body:
         more += f"<script>{ANSWERS_SCRIPT}</script>"
+    if any(mark in body for mark in ("data-copy=", "data-question=")):
+        more += f"<script>{COPY_SCRIPT}</script>"
     words, shared = (
         escape(" ".join(text.split()), quote=True)
         for text in (description or DESCRIPTION, preview or description or DESCRIPTION)

@@ -30,10 +30,12 @@ from mostlyright.edition import (
     read_edition,
     write_edition,
 )
+from mostlyright.inner_style import COPY_STYLE
 from mostlyright.mathml import text_with_math
 from mostlyright.page import (
     ANSWERS_SCRIPT,
     CHECK_SCRIPT,
+    COPY_SCRIPT,
     Site,
     banner,
     edition_address,
@@ -63,6 +65,8 @@ from mostlyright.report import (
     utc_day,
 )
 from mostlyright.site import render_site
+
+from .copy_page import clicks
 
 NODE = shutil.which("node")
 ROOT = Path(__file__).resolve().parents[2]
@@ -202,7 +206,9 @@ def _so_far(page: str) -> str:
 def _items(page: str) -> dict[str, str]:
     """Return the questions of a list page by their ids, in their order."""
     return dict(
-        re.findall(r'<li id="([^"]+)">(<div class="exercise">.*?)(?=<li id="|</ol>)', page, re.S)
+        re.findall(
+            r'<li id="([^"]+)"[^>]*>(<div class="exercise">.*?)(?=<li id="|</ol>)', page, re.S
+        )
     )
 
 
@@ -752,6 +758,128 @@ def test_a_list_page_works_without_its_script(state: _State) -> None:
                 '<button type="button" data-answers hidden>'
             ], path
             assert page.count("<details") == len(_items(page)) > 0, path
+
+
+# A copy of a question.
+
+
+def _holds(page: str) -> list[str]:
+    """Return the identifiers of the questions of a page that can be copied."""
+    return [unescape(key) for key in re.findall(r' data-question="([^"]+)"', page)]
+
+
+@pytest.mark.skipif(NODE is None, reason="Node is not installed")
+@pytest.mark.parametrize("address", [SITE.address, None])
+def test_a_copy_of_a_question_names_the_page_that_keeps_it(
+    state: _State, address: str | None
+) -> None:
+    daily = state.daily
+    assert daily is not None
+    every = {question.id: question for found in daily.all_questions.values() for question in found}
+    pages = state.pages(replace(SITE, address=address))
+    copied: Counter[str] = Counter()
+    for path, page in pages.items():
+        # Without an address every line is alike: the pages of one subject are enough.
+        if not _holds(page) or (address is None and "/algebra/" not in path):
+            continue
+        found = clicks(page)
+        assert [click.question for click in found] == _holds(page), path
+        for click in found:
+            key = click.question
+            assert click.copied is not None
+            text, line = click.copied.rsplit("\n\n", 1)
+            assert text == every[key].prompt, (path, key)
+            if address is None:
+                assert line == f"Question {key}, Mostly Right, CC BY 4.0", path
+                continue
+            # The address leads to the page of the question alone, or else to its place on the
+            # page with all questions, wherever the button is.
+            [place] = re.findall(
+                rf"Question {re.escape(key)}, Mostly Right, {re.escape(address)}(\S+), CC BY 4.0",
+                line,
+            )
+            folder, _, anchor = place.partition("#")
+            assert folder.startswith("questions/all/") != (key in daily.questions), path
+            there = pages[f"{folder}index.html"]
+            assert key in _holds(there) and bool(anchor) == (key not in daily.questions), path
+            if anchor:
+                assert f'<li id="{anchor}" data-question="{key}"' in there, path
+            copied[key] += 1
+    # Each is on the page with all questions and on a practice page, and some on their own.
+    if address:
+        assert set(copied) == set(every)
+        assert all(count == 2 + (key in daily.questions) for key, count in copied.items())
+
+
+@pytest.mark.skipif(NODE is None, reason="Node is not installed")
+def test_a_copy_without_a_page_of_all_questions_names_the_practice_page(state: _State) -> None:
+    daily = state.daily
+    assert daily is not None
+    pages = _State(state.report, replace(daily, all_questions={})).pages()
+    assert not any(path.startswith("questions/all/") for path in pages)
+    copied: Counter[str] = Counter()
+    for path, page in pages.items():
+        folder = path.removesuffix("index.html")
+        if not (_holds(page) and folder.endswith("/practice/")):
+            continue
+        for click in clicks(page):
+            assert click.copied is not None
+            place = f"{folder}#{practice_anchor(click.question)}"
+            if click.question in daily.questions:
+                place = f"questions/{click.question}/"
+            assert click.copied.rsplit("\n\n", 1)[1] == (
+                f"Question {click.question}, Mostly Right, {SITE.address}{place}, CC BY 4.0"
+            )
+            assert place.endswith("/") or f'id="{practice_anchor(click.question)}" data-q' in page
+            copied[click.question] += 1
+    assert set(copied) == {question.id for question in daily.practice}
+    assert set(daily.questions) & set(copied) and set(copied.values()) == {1}
+
+
+def _place(path: str) -> str:
+    """Return what kind of page shows questions that can be copied, or an empty text."""
+    folders = path.split("/")[:-1]
+    if folders[:2] == ["questions", "all"]:
+        return "list" if len(folders) > 2 else ""
+    if folders[:1] == ["questions"]:
+        return "question" if len(folders) == 5 else ""
+    return "practice" if "practice" in folders else ""
+
+
+def test_the_questions_of_the_guide_can_be_copied_and_carry_their_licence(state: _State) -> None:
+    licence = '<a href="https://creativecommons.org/licenses/by/4.0/" rel="license noreferrer">'
+    conditions = " name the source, link to the licence and say whether {} changed anything."
+    named = f"under the {licence}licence CC BY 4.0</a>: you may reuse {{}} if you"
+    one = f"The question is {named.format('it')}{conditions.format('you')}"
+    several = f"The questions are {named.format('them')}{conditions.format('you')}"
+    states = {
+        "all": state,
+        "one": _answered(state, "", "r"),
+        "none answered": _answered(state, "", "", ""),
+    }
+    seen: set[tuple[str, bool]] = set()
+    for name, found in states.items():
+        for path, page in found.pages().items():
+            count = len(_holds(page))
+            assert bool(count) == bool(_place(path)), (name, path)
+            if count:
+                assert count == page.count('<div class="exercise">'), (name, path)
+                seen.add((_place(path), count == 1))
+            assert page.count(one) == (count == 1), (name, path)
+            assert page.count(several) == (count > 1), (name, path)
+            # The script of the button is where a button is, and so is its style.
+            assert page.count(COPY_SCRIPT) == (count > 0 or "data-copy=" in page), (name, path)
+            assert page.count(COPY_STYLE) == (count > 0), (name, path)
+            # A reader without scripts sees no button that does nothing.
+            assert "Copy the question" not in page.split("<script>")[0], (name, path)
+        # The page "Data and logs" names the same licence and the same conditions.
+        [page] = [page for path, page in found.pages().items() if path == "data/index.html"]
+        assert f"published under the {licence}Creative Commons" in page
+        assert f" if they{conditions.format('they')}" in page
+    assert seen == {
+        ("question", True),
+        *((kind, alone) for kind in ("list", "practice") for alone in (True, False)),
+    }
 
 
 def test_the_new_pages_say_that_results_are_simulated(state: _State) -> None:
