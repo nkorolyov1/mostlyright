@@ -370,7 +370,7 @@ def _read_items(
     if not strict:
         text = _TRAILING_APPROX.sub("", text)
         # "x in {1, 2}", "x = {1, 2}" and "(x, y) = (1, 2)": keep the list.
-        text = re.sub(r"^\s*[A-Za-z][A-Za-z0-9_']*\s*(?:in|=)\s*(?=[({\[])", "", text)
+        text = re.sub(r"^\s*[A-Za-z][A-Za-z0-9_']*(?:\s+in\b|\s*=)\s*(?=[({\[])", "", text)
         text = re.sub(r"^\s*\([^()=]*\)\s*=\s*(?=[({\[])", "", text)
     notes: list[str] = []
     items: list[_Item] = []

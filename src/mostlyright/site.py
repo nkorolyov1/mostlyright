@@ -196,7 +196,7 @@ class Change:
     day: str
     #: method or pages.
     part: str
-    #: The new version of the method; empty for the pages.
+    #: The version of the method that holds after the change; empty for the pages.
     version: str
     text: str
 
@@ -3290,12 +3290,12 @@ def _own_exercises(report: Report, code_link: str, *, questions: bool, courses: 
 
 
 def _since(version: str, part: str) -> str:
-    """Return the day of the change that brought a version, in words, or an empty text."""
-    day = next(
-        (change.day for change in changes() if change.part == part and change.version == version),
-        "",
-    )
-    return f", since {long_date(day)}" if day else ""
+    """Return the day of the change that brought a version, in words, or an empty text.
+
+    That is the first change that names it: a later one can correct the program and keep it.
+    """
+    days = [change.day for change in changes() if change.part == part and change.version == version]
+    return f", since {long_date(min(days))}" if days else ""
 
 
 #: The columns of the table of versions.

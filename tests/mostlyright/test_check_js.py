@@ -199,6 +199,8 @@ ROOT_THREE = AnswerSpec("number", "sqrt(3)/2", forbid=("sin", "cos", "tan"), poi
 LOG = AnswerSpec("number", "log(45/4)/log(3)", points_key="n")
 POINT = AnswerSpec("tuple", "(2, -1/3)", names=("x", "y"), points_key="t")
 ROOTS = AnswerSpec("set", "-2, 1/2, 5", points_key="s")
+SINES = AnswerSpec("set", "sin(1), cos(1)", points_key="s")
+CORNER = AnswerSpec("tuple", "(asin(1/3), 2)", points_key="t")
 LINE = AnswerSpec("expression", "2*x - 4", variables=("x",), names=("y",), points_key="l")
 DERIVATIVE = AnswerSpec(
     "expression", "3*x**2*exp(3*x) + 2*x*exp(3*x)", variables=("x",), points_key="d"
@@ -246,6 +248,15 @@ COMMON = [
     (ROOTS, "x = -2 or x = 1/2 or x = 5", "equal"),
     (ROOTS, "{-2, 1/2, 5}", "equal"),
     (ROOTS, "-2, 1/2", "different"),
+    # A list may begin with a sine: the end of that name is not the word "in".
+    (SINES, "sin(1), cos(1)", "equal"),
+    (SINES, "sin (1) or cos (1)", "equal"),
+    (SINES, "\\sin(1), \\cos(1)", "equal"),
+    (SINES, "sin(2), cos(1)", "different"),
+    (CORNER, "arcsin(1/3), 2", "equal"),
+    (CORNER, "x in (arcsin(1/3), 2)", "equal"),
+    (CORNER, "x in(arcsin(1/3), 2)", "equal"),
+    (CORNER, "x=(arcsin(1/3), 2)", "equal"),
     (LINE, "y = 2x - 4", "equal"),
     (LINE, "2x - y = 4", "equal"),
     (LINE, "2x - 4", "equal"),

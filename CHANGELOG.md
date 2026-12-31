@@ -18,6 +18,10 @@ on the guide's page Method.
   second time with a student's wrong answer, which the file may give with
   `student_answer` (version `every-1` of the wrong-suggestion test). Each
   course has a page of its own and is counted on its own.
+- Several values without brackets are read when the first one begins with the
+  name of a sine, as in `sin(1), cos(1)` or `arcsin(1/3), 2`. Before, the end of
+  the name was taken for the word "in" of `x in (1, 2)`, and the answer was
+  judged different from the right one. No verdict in the published logs changes.
 - `mostlyright recheck LOGS` judges every reply in a folder of logs again and
   compares the verdicts, the questions, the pictures and the short records
   with those in the logs. It says at its end what it could not compare.

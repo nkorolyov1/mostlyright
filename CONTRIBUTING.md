@@ -59,11 +59,13 @@ A few rules keep the results trustworthy:
 - A published edition is not changed either: a new question type goes into a
   new set ([docs/ADDING-A-QUESTION-TYPE.md](docs/ADDING-A-QUESTION-TYPE.md)).
 - A change to how answers are checked, or to a rule or a number of the
-  method, gets a new method version (`src/mostlyright/rules.py`). A change to
-  the wording sent to a model gets a new prompt version, and a change to how
-  questions are made a new generator version (`docs/METHOD.md`, section 7).
-  Each gets a note in `src/mostlyright/changes.toml`, and so does a change to
-  the pages.
+  method, gets a new method version (`src/mostlyright/rules.py`). Only a
+  correction that makes the program follow the method as it is written keeps
+  the version, and only when `mostlyright recheck` finds every published
+  verdict unchanged. A change to the wording sent to a model gets a new prompt
+  version, and a change to how questions are made a new generator version
+  (`docs/METHOD.md`, section 7). Each gets a note in
+  `src/mostlyright/changes.toml`, and so does a change to the pages.
 - New code comes with tests. The pages are written in plain words.
 
 Keep a pull request to one subject, with a subject line of 72 characters at

@@ -17,6 +17,7 @@ from inspect_ai import eval as run_eval
 from inspect_ai.model import get_model
 
 from mostlyright import fonts, icon, mostlyright
+from mostlyright import site as site_module
 from mostlyright.cli import main
 from mostlyright.daily import (
     GEOMETRY_SUBJECT_TEMPLATES,
@@ -100,6 +101,18 @@ def test_the_changes_are_dated_and_name_the_method_in_use() -> None:
         assert change.text and "  " not in change.text
     newest = next(change for change in found if change.part == "method")
     assert newest.version == METHOD_VERSION
+
+
+def test_a_correction_that_keeps_the_version_does_not_move_its_day() -> None:
+    """The page says since when a version holds, also after a note that keeps it."""
+    of_the_method = [change for change in changes() if change.part == "method"]
+    assert [(change.day, change.version) for change in of_the_method] == [
+        ("2026-12-31", "0.2"),
+        ("2026-12-21", "0.2"),
+    ]
+    assert "The version of the method stays 0.2" in of_the_method[0].text
+    assert site_module._since("0.2", "method") == ", since 21 December 2026"
+    assert not site_module._since("0.1", "method")
 
 
 def test_the_citation_file_gives_the_title_of_the_guide() -> None:

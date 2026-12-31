@@ -754,6 +754,16 @@ they are. Method 0.1 put a line break between them, and on the first day of
 real runs this cut an answer line in two: a correct answer of Gemini 3.5
 Flash-Lite was read as unreadable. No run of method 0.1 is used.
 
+A correction of the program that makes it follow the method where it did not
+keeps the version only when no published verdict changes. Before it is
+published, every published reply is judged again with the corrected program
+(`mostlyright recheck`). When a verdict changes, the method version changes and
+the runs are scored again. The checker has had one such correction, on 31
+December 2026, and no verdict changed. Before it, an answer with several values
+that was typed without brackets was read wrongly when it began with the name of
+a sine, as in `sin(1), cos(1)`: the end of the name was taken for the word "in"
+of `x in (1, 2)`, and the answer was judged different from the right one.
+
 The page Method of the guide lists the versions in use and every change of
 the method and the pages, dated, from `src/mostlyright/changes.toml`.
 

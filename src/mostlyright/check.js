@@ -910,7 +910,7 @@
   function itemsOf(text, data) {
     // "x = (1, 2)", "x in (1, 2)" and "(x, y) = (4, -4)": the values are on the right.
     text = trimmed(text)
-      .replace(/^\s*[A-Za-z][A-Za-z0-9_']*\s*(in|=)\s*(?=[(\[])/, "")
+      .replace(/^\s*[A-Za-z][A-Za-z0-9_']*(?:\s+in\b|\s*=)\s*(?=[(\[])/, "")
       .replace(/^\s*\([^()=]*\)\s*=\s*(?=[(\[])/, "");
     var list = text.replace(/\s+(and|or)\s+/gi, ",").replace(/,\s*,/g, ",");
     var parts = splitTop(unwrap(list), ",;");

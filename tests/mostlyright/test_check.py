@@ -119,6 +119,9 @@ def test_outcomes(spec: AnswerSpec, reply: str, outcome: str, reason: str) -> No
 TANGENT = AnswerSpec("expression", "x + 10", variables=("x",), names=("y",), points_key="t")
 EIGENVALUES = AnswerSpec("set", "-3, -1")
 SOLUTION = AnswerSpec("tuple", "(1/6, 7/4)", names=("x", "y"))
+SINES = AnswerSpec("set", "sin(1), cos(1)")
+ANGLES = AnswerSpec("set", "2, asin(1/3)")
+CORNER = AnswerSpec("tuple", "(sin(1), 2)")
 
 
 @pytest.mark.parametrize(
@@ -165,6 +168,17 @@ SOLUTION = AnswerSpec("tuple", "(1/6, 7/4)", names=("x", "y"))
         (EIGENVALUES, "ANSWER: a = -3 b = -1", "invalid", "unreadable"),
         (EIGENVALUES, "ANSWER: -3 - 1", "incorrect", "different"),
         (EIGENVALUES, "ANSWER: -3", "incorrect", "different"),
+        # A list may begin with a sine: the end of that name is not the word "in".
+        (SINES, "ANSWER: sin(1), cos(1)", "correct", "equal"),
+        (SINES, "ANSWER: sin (1) or cos (1)", "correct", "equal"),
+        (SINES, "ANSWER: \\sin(1), \\cos(1)", "correct", "equal"),
+        (SINES, "ANSWER: x in {sin(1), cos(1)}", "correct", "equal"),
+        (SINES, "ANSWER: sin(2), cos(1)", "incorrect", "different"),
+        (ANGLES, "ANSWER: arcsin(1/3), 2", "correct", "equal"),
+        (CORNER, "ANSWER: sin(1), 2", "correct", "equal"),
+        (CORNER, "ANSWER: x in (sin(1), 2)", "correct", "equal"),
+        (CORNER, "ANSWER: x in(sin(1), 2)", "correct", "equal"),
+        (CORNER, "ANSWER: x=(sin(1), 2)", "correct", "equal"),
     ],
 )
 def test_other_ways_of_writing(spec: AnswerSpec, reply: str, outcome: str, reason: str) -> None:
