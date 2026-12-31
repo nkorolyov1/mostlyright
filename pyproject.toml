@@ -70,7 +70,7 @@ packages = ["src/mostlyright", "src/u_math"]
 testpaths = ["tests"]
 addopts = "-q -m 'not slow and not network'"
 markers = [
-    "slow: sixty questions from every template (run with -m slow)",
+    "slow: sixty questions of each type of the first and the harder set, and four tests of whole editions (run with -m slow)",
     "network: downloads the U-MATH dataset (run with -m network)",
 ]
 

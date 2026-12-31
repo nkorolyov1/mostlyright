@@ -12,6 +12,12 @@ relied on.
 
 The guide made with this program is at <https://mostlyright.org/>.
 
+[The guide](https://mostlyright.org/) |
+[The method](docs/METHOD.md) |
+[Data and logs](https://mostlyright.org/data/) |
+[How to cite](https://mostlyright.org/cite/) |
+[Contribute](CONTRIBUTING.md)
+
 The program has the guide's name in one word, `mostlyright`: its package, its
 command, its Inspect tasks and its folders on a server. At first it had the
 project's working name, `knownanswer`, and the logs made then keep that name
@@ -38,6 +44,9 @@ framework of the UK AI Security Institute.
 | `mostlyright simulate` | Runs the whole pipeline on simulated models with planted error rates, without calling any model. |
 | `mostlyright import-edition` | Makes an edition from a question file: your own questions with your own answers, checked by the same checker ([below](#your-own-questions)). |
 | `mostlyright visits` | Counts the visits of a published guide by page, by country and by linking site from one day of the web server's notes, and deletes the notes: no address of a reader is kept ([deploy/README.md](deploy/README.md#counting-visits)). |
+| Check a verdict yourself | Each log on the guide's page [Data and logs](https://mostlyright.org/data/) holds the questions, the whole replies and the verdicts. `uv run inspect view --log-dir FOLDER` opens a folder of logs, `mostlyright check` judges one reply again, and `mostlyright verify-edition` computes every answer of an edition of the guide again ([below](#other-commands)). |
+| Use the data | The page [Data and logs](https://mostlyright.org/data/) also has the results as JSON and as text, and each edition as a file, with its answers. The licence is CC BY 4.0 ([what it covers](#licence-citation-and-credits)). In this repository the editions are in [src/mostlyright/editions](src/mostlyright/editions/README.md). |
+| Cite | The guide's page [Cite](https://mostlyright.org/cite/) says how to cite the guide, one question, the data and the program. [CITATION.cff](CITATION.cff) has the citation of the program. |
 
 The method is described in [docs/METHOD.md](docs/METHOD.md).
 
@@ -59,7 +68,7 @@ Version 0.1. What has been done and what has not:
   them, with planted shares of taking the student's answer, the report
   recovers every planted count, and the warning appears only for the model
   that was made to give in often. The guide asks it of each real model that
-  has finished its questions.
+  has answered the questions of the guide and the harder questions.
 - The picture test has been tried in the same way, with planted shares of
   misread pictures, and on 22 December 2026 with three Claude models through
   Claude Code. Every picture is counted again in its pixels before it is used.
@@ -473,8 +482,9 @@ on fewer than 100 such questions.
 
 The test is off unless the file of models says `suggestion_test = true`. A
 model then gets the questions of the test once it has answered every question
-of the guide, inside the same request and spending limits: about half as
-many requests again as the guide itself. To see it without calling any model:
+of the guide and, if they are asked, the harder questions, inside the same
+request and spending limits: about half as many requests again as the guide
+itself. To see it without calling any model:
 
 ```bash
 uv run mostlyright simulate --out out --suggestion-test
@@ -550,9 +560,9 @@ the answer once more from that. A model gets a warning when an exact test
 shows that more than 10% of its answers with a picture are wrong.
 
 The test is off unless the file of models says `graph_test = true`, and then
-asks only the models with `pictures = true`, once they have answered everything
-else, the picture test included: 240 more requests for each. To see it without
-calling any model:
+asks only the models with `pictures = true`, once they have answered the
+questions of the guide, the harder questions, the wrong-suggestion test and the
+picture test: 240 more requests for each. To see it without calling any model:
 
 ```bash
 uv run mostlyright simulate --out out --graph-test
@@ -821,7 +831,7 @@ subjects a model has finished, and the warnings given or withdrawn. The same
 list is in `feed.xml` beside the page, for a feed reader.
 
 ```bash
-uv run mostlyright report logs --out report --today 2027-01-05   # the page of another day
+uv run mostlyright report logs --out report --today 2027-01-05   # the question of another day
 ```
 
 `--every-day` adds that new answers come every day: use it only when a
@@ -962,25 +972,29 @@ uv run mostlyright build-edition hard-2027-02 --harder --per-template 40 --out h
 
 ## Limits
 
-The guide measures computational exercises with one exact answer, four
-question types per subject and five harder ones, in English, one run per model
-and effort. It does not measure proofs, explanations or teaching quality, and
-a subject here is not a whole course. The full list is in
+The guide measures computational exercises with one answer that a program can
+check, in English, one run per model and effort. It has few question types per
+subject: four in the first set, five in the harder one, ten in the physics and
+chemistry set, six in the geometry set and twelve in the probability and
+statistics set. It does not measure proofs, explanations or teaching quality,
+and a subject here is not a whole course. The full list is in
 [docs/METHOD.md](docs/METHOD.md#8-limits).
 
 ## Development
 
 ```bash
 uv run pytest                  # several minutes
-uv run pytest -m slow          # sixty questions from every template
+uv run pytest -m slow          # sixty questions of each type of the first and the harder set,
+                               # and four tests of whole editions
 uv run pytest -m network       # the pinned U-MATH dataset (downloads 8 MB)
 uv run ruff check src tests
 uv run inspect-evals-lint --all
 ```
 
-One test runs the task with Inspect's own mock model, which counts tokens
-with a tokenizer file that Inspect downloads once (about 4 MB). Everything
-else, also `mostlyright simulate`, works without a network.
+Where a test leaves the counting of tokens to Inspect, as the one with the
+replies of Inspect's own mock model does, Inspect first downloads a tokenizer
+file (about 4 MB). The other tests that `uv run pytest` runs, and
+`mostlyright simulate`, work without a network.
 
 The file `.python-version` makes uv build the environment with Python 3.14,
 the version the project is developed with. The package supports Python 3.11

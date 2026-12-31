@@ -51,7 +51,7 @@ from mostlyright.suggestion import (
 from mostlyright.tasks import mostlyright, mostlyright_suggestion
 
 from .test_readers import FIRST as BATCH
-from .test_readers import write_batch
+from .test_readers import mock_output, write_batch
 
 #: A course of five invented exercises, with every kind of answer.  Four of them come with a
 #: wrong answer of a student; the rule of the test makes one for the third.
@@ -160,7 +160,7 @@ def ask(
     def reply(answers: Mapping[str, str]) -> Any:
         def give(input: list[Any], tools: Any, tool_choice: Any, config: Any) -> ModelOutput:
             [answer] = [found for prompt, found in answers.items() if prompt in input[-1].text]
-            return ModelOutput.from_content("mockllm", f"ANSWER: {answer}")
+            return mock_output(f"ANSWER: {answer}")
 
         return give
 

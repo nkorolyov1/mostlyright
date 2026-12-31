@@ -1,8 +1,16 @@
 # The tests of the program, on every push and on every pull request.
 #
 # The environment is built from uv.lock, so a run tests the versions that the
-# guide runs with.  The second job runs the tests on the oldest Python that the
-# package supports.  The actions are pinned to a commit: a tag can be moved.
+# guide runs with.  The first job also runs the lint tool for Inspect evals
+# twice: with the layout that pyproject.toml names, several evals side by side,
+# and with the layout `single-eval`, by which the register of Inspect evals
+# reads a repository.  It has the whole history of the repository, because some
+# tests compare the commits that the program names with it: without the history
+# they are skipped.  The second job runs the tests on the oldest Python that the
+# package supports.  The third runs the slow tests: sixty questions of every type
+# of the first and the harder set, rewritten answers of two editions put to the
+# checker, and two editions made again.  The actions are pinned to a commit: a
+# tag can be moved.
 name: tests
 
 on:
@@ -24,6 +32,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the whole history, not only the last commit
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Build the environment from uv.lock
         run: uv sync --locked --extra dev
@@ -31,6 +41,10 @@ jobs:
         run: uv run ruff format --check src tests
       - name: Lint
         run: uv run ruff check src tests
+      - name: Lint for Inspect evals
+        run: uv run inspect-evals-lint --all
+      - name: Lint for Inspect evals, layout of the register
+        run: uv run inspect-evals-lint --preset single-eval --all
       - name: Tests
         run: uv run pytest
 
@@ -43,3 +57,15 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Tests on the oldest supported Python
         run: uv run --isolated --python 3.11 --extra dev pytest
+
+  slow-tests:
+    name: slow tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Build the environment from uv.lock
+        run: uv sync --locked --extra dev
+      - name: Slow tests, with what they counted
+        run: uv run pytest -m slow -rP

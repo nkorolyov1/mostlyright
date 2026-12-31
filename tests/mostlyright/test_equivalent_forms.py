@@ -10,6 +10,7 @@ changed value incorrect.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 import sympy as sp
@@ -18,6 +19,7 @@ from mostlyright.answers.check import check_answer
 from mostlyright.edition import load_edition
 from mostlyright.questions.base import Question
 
+ROOT = Path(__file__).resolve().parents[2]
 X = sp.Symbol("x", real=True)
 NAMES = {"x": X, "y": sp.Symbol("y", real=True), "z": sp.Symbol("z", real=True)}
 REWRITES: tuple[Callable[[sp.Expr], sp.Expr], ...] = (
@@ -97,25 +99,27 @@ def _values(question: Question) -> list[sp.Expr]:
     return [sp.sympify(part, locals=NAMES) for part in question.answer.split(",")]
 
 
-def check_edition(name: str) -> None:
-    judged = 0
+def check_edition(name: str) -> tuple[int, int]:
+    """Return how many rewritten forms and how many changed values of an edition were judged."""
+    forms = changed = decimals = 0
     for question in load_edition(name).questions:
         spec = question.spec()
         for reply in same_value(question):
             verdict = check_answer(f"ANSWER: {reply}", spec)
             assert verdict.outcome.value == "correct", (question.id, reply, verdict.detail)
-            judged += 1
+            forms += 1
         for reply in other_value(question):
             verdict = check_answer(f"ANSWER: {reply}", spec)
             assert verdict.outcome.value == "incorrect", (question.id, reply, verdict.detail)
-            judged += 1
+            changed += 1
         if question.kind == "number":
             # A decimal of the right value is never a wrong answer.
             decimal = str(sp.N(sp.sympify(question.answer), 7))
             verdict = check_answer(f"ANSWER: {decimal}", spec)
             assert verdict.outcome.value in ("correct", "invalid"), (question.id, decimal)
-            judged += 1
-    assert judged > 50 * len(load_edition(name).questions)
+            decimals += 1
+    assert forms + changed + decimals > 50 * len(load_edition(name).questions)
+    return forms, changed
 
 
 def test_forms_written_by_sympy_for_the_demo_edition() -> None:
@@ -124,7 +128,15 @@ def test_forms_written_by_sympy_for_the_demo_edition() -> None:
 
 @pytest.mark.slow
 def test_forms_written_by_sympy_for_the_pilot_edition() -> None:
-    check_edition("pilot")
+    """The counts are those that the readme states; `pytest -rP` prints them."""
+    forms, changed = check_edition("pilot")
+    print(f"{forms:,} rewritten forms judged correct, {changed:,} changed values judged incorrect")
+    assert (forms, changed) == (51_250, 22_502)
+    readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+    assert (
+        f"of {forms + changed:,} such replies, the checker judged each of the {forms:,} rewritten "
+        f"forms correct and each of the {changed:,} changed values incorrect." in readme
+    )
 
 
 @pytest.mark.slow

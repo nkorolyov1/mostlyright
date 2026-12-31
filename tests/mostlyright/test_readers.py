@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from inspect_ai import eval as run_eval
 from inspect_ai.log import read_eval_log
-from inspect_ai.model import ModelOutput, get_model
+from inspect_ai.model import ModelOutput, ModelUsage, get_model
 
 from mostlyright import runner
 from mostlyright.cli import main
@@ -151,6 +151,16 @@ def write_batch(folder: Path, text: str) -> Path:
     return edition
 
 
+def mock_output(reply: str) -> ModelOutput:
+    """Return what a mock model gives back: the reply, with a stand-in for its number of tokens.
+
+    Without that number Inspect counts the tokens with a file that it first downloads.
+    """
+    output = ModelOutput.from_content("mockllm", reply)
+    output.usage = ModelUsage(input_tokens=1, output_tokens=1, total_tokens=2)
+    return output
+
+
 def ask(logs: Path, source: str, model: str, replies: Mapping[int, str], **settings: Any) -> None:
     """Let a simulated model answer a batch: rightly, but for the numbers in `replies`."""
     batch = load_batch(source)
@@ -161,7 +171,7 @@ def ask(logs: Path, source: str, model: str, replies: Mapping[int, str], **setti
 
     def reply(input: list[Any], tools: Any, tool_choice: Any, config: Any) -> ModelOutput:
         [answer] = [found for prompt, found in answers.items() if prompt in input[-1].text]
-        return ModelOutput.from_content("mockllm", f"ANSWER: {answer}")
+        return mock_output(f"ANSWER: {answer}")
 
     [log] = run_eval(
         mostlyright(edition=batch.source),
@@ -585,7 +595,7 @@ def _failing(prompt: str) -> Callable[..., ModelOutput]:
     def reply(input: list[Any], tools: Any, tool_choice: Any, config: Any) -> ModelOutput:
         if prompt in input[-1].text:
             raise RuntimeError("no answer to this one")
-        return ModelOutput.from_content("mockllm", "ANSWER: UNKNOWN")
+        return mock_output("ANSWER: UNKNOWN")
 
     return reply
 

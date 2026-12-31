@@ -10,7 +10,14 @@ from typing import Any
 import pytest
 from inspect_ai import eval as run_eval
 from inspect_ai.dataset import MemoryDataset
-from inspect_ai.model import ChatMessageUser, ContentImage, ContentText, ModelOutput, get_model
+from inspect_ai.model import (
+    ChatMessageUser,
+    ContentImage,
+    ContentText,
+    ModelOutput,
+    ModelUsage,
+    get_model,
+)
 
 import u_math.tasks as port
 from u_math import u_math, u_math_judge
@@ -79,9 +86,19 @@ def local_dataset(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(port, "hf_dataset", fake_hf_dataset)
 
 
+def _output(model: str, reply: str) -> ModelOutput:
+    """Return what a mock model gives back: the reply, with a stand-in for its number of tokens.
+
+    Without that number Inspect counts the tokens with a file that it first downloads.
+    """
+    output = ModelOutput.from_content(model, reply)
+    output.usage = ModelUsage(input_tokens=1, output_tokens=1, total_tokens=2)
+    return output
+
+
 def _solver(reply: str = "Step by step... \\boxed{3}") -> Any:
     def respond(input: list[Any], tools: Any, tool_choice: Any, config: Any) -> ModelOutput:
-        return ModelOutput.from_content("mockllm/model", reply)
+        return _output("mockllm/model", reply)
 
     return get_model("mockllm/model", custom_outputs=respond)
 
@@ -93,11 +110,11 @@ def _grader(calls: list[str]) -> Any:
         if "Here goes your input:" in text:
             for judgment, label in EXTRACTIONS.items():
                 if judgment in text:
-                    return ModelOutput.from_content("mockllm/grader", label)
+                    return _output("mockllm/grader", label)
             raise AssertionError("an extraction prompt without a known judgment")
         for word, judgment in JUDGMENTS.items():
             if word in text:
-                return ModelOutput.from_content("mockllm/grader", judgment)
+                return _output("mockllm/grader", judgment)
         raise AssertionError("a judging prompt without a known problem")
 
     return get_model("mockllm/grader", custom_outputs=respond)

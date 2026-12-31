@@ -42,6 +42,7 @@ from .edition import (
     made_from_question_file,
     packaged_file,
     repeated,
+    template_order,
     write_edition,
 )
 from .questions import (
@@ -49,6 +50,7 @@ from .questions import (
     GEOMETRY_GENERATOR_VERSION,
     HARDER_GENERATOR_VERSION,
     STATISTICS_GENERATOR_VERSION,
+    TEMPLATE_SETS,
     UNITS_GENERATOR_VERSION,
 )
 from .rules import DEFAULT_RULES, decide_leading_group
@@ -195,7 +197,11 @@ def _older_latex(stored: Edition) -> str:
 
 
 def _verify_edition(args: argparse.Namespace) -> int:
-    stored = load_edition(args.edition)
+    try:
+        stored = load_edition(args.edition)
+    except (OSError, ValueError) as problem:
+        print(f"The edition cannot be read: {problem}", file=sys.stderr)
+        return 1
     print(f"Edition {stored.name}: {len(stored.questions)} questions, digest matches the file.")
     if is_readers_batch(stored.generator_version):
         from .readers import load_batch, recheck_batch
@@ -248,6 +254,14 @@ def _verify_edition(args: argparse.Namespace) -> int:
             "integrand, the others were not computed a second time."
         )
         return 0
+    if stored.generator_version not in TEMPLATE_SETS:
+        print(
+            "Its questions cannot be made again: they are of the set of question types "
+            f"{stored.generator_version}, which this version of the program does not have. It has "
+            f"these sets: {', '.join(TEMPLATE_SETS)}.",
+            file=sys.stderr,
+        )
+        return 1
     rebuilt = build_edition(
         stored.name,
         per_template=stored.per_template,
@@ -257,15 +271,42 @@ def _verify_edition(args: argparse.Namespace) -> int:
     if rebuilt.sha256 == stored.sha256:
         print("Generated again from its name and salt: identical. Every answer was recomputed.")
         return 0
-    different = sum(
-        1 for old, new in zip(stored.questions, rebuilt.questions, strict=False) if old != new
-    )
-    print(
-        f"Generated again from its name and salt: {different} questions differ. The file was "
-        "made with another version of the generator or of SymPy.",
-        file=sys.stderr,
-    )
+    for line in _differences(stored, rebuilt):
+        print(line, file=sys.stderr)
     return 1
+
+
+def _differences(stored: Edition, rebuilt: Edition) -> list[str]:
+    """Return sentences on how an edition differs from the one that the program makes again."""
+    made = {question.id: question for question in rebuilt.questions}
+    held = {(question.subject, question.template) for question in stored.questions}
+    order = template_order(stored.generator_version)
+    added = ["/".join(found) for found in order if found not in held]
+    different = sum(1 for question in stored.questions if made.get(question.id) != question)
+    again = "Generated again from its name and salt:"
+    said = []
+    if added:
+        said.append(
+            f"The program has {'a question type' if len(added) == 1 else 'question types'} that "
+            f"this edition does not have: {', '.join(added)}. A set of types is closed once an "
+            "edition of it is published: see docs/ADDING-A-QUESTION-TYPE.md."
+        )
+    if different:
+        said.append(
+            f"{again} {different} {'question differs' if different == 1 else 'questions differ'}. "
+            "The file was changed, or made with another version of the generator or of SymPy."
+        )
+    if said:
+        return said
+    absent = len(made.keys() - {question.id for question in stored.questions})
+    if absent:
+        return [
+            f"{again} the file lacks {absent} of the {len(made)} questions. The questions that it "
+            "holds are the same."
+        ]
+    if len(stored.questions) > len(made):
+        return [f"{again} the questions are the same, but the file holds some more than once."]
+    return [f"{again} the questions are the same, but their order is not."]
 
 
 #: The accounts of providers (see `published.ACCOUNT_ID`), in the bytes of a log.
@@ -1685,8 +1726,15 @@ def _edition_commands(commands: Any) -> None:
     """Add the commands that make and check an edition."""
     build = commands.add_parser("build-edition", help="generate an edition file")
     build.add_argument("name")
-    build.add_argument("--out", type=Path, required=True)
-    build.add_argument("--per-template", type=int, default=DEFAULT_PER_TEMPLATE)
+    build.add_argument(
+        "--out", type=Path, required=True, help="the file to write, with one question on a line"
+    )
+    build.add_argument(
+        "--per-template",
+        type=int,
+        default=DEFAULT_PER_TEMPLATE,
+        help=f"how many questions of each type (by default {DEFAULT_PER_TEMPLATE})",
+    )
     build.add_argument("--salt", default="", help="public random text that fixes the questions")
     build.add_argument(
         "--harder", action="store_true", help="draw from the harder set of question types"

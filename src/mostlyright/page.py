@@ -41,6 +41,7 @@ from typing import Any, TypeVar
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from . import fonts
+from .answers.check import Outcome
 from .answers.quantity import QUANTITY_TOLERANCE
 from .daily import (
     GEOMETRY_SUBJECT_TEMPLATES,
@@ -6174,19 +6175,20 @@ def practice_note(replies: Sequence[Reply]) -> str:
     for reply in replies:
         outcomes.setdefault(reply.model, set()).add(reply.outcome)
     replies = len(outcomes)
-    wrong = sum(1 for found in outcomes.values() if "incorrect" in found)
-    right = sum(1 for found in outcomes.values() if found == {"correct"})
+    correct, incorrect = Outcome.CORRECT.value, Outcome.INCORRECT.value
+    wrong = sum(1 for found in outcomes.values() if incorrect in found)
+    right = sum(1 for found in outcomes.values() if found == {correct})
     if replies == 1:
         one = "The one AI model that has answered it so far"
         (found,) = outcomes.values()
-        if wrong and "correct" in found:
+        if wrong and correct in found:
             return f"{one} was right at one effort and gave a wrong answer at another."
         if wrong:
             return f"{one} gave a wrong answer."
         if right:
             return f"{one} was right."
         unchecked = "gave no answer that could be checked"
-        if "correct" in found:
+        if correct in found:
             return f"{one} was right at one effort; at another it {unchecked}."
         return f"{one} {unchecked}."
     models = f"{number_word(replies)} AI models that answered it"

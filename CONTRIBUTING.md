@@ -24,7 +24,10 @@ If you teach a course and find that a type of question, a subject or a
 language is missing, open an issue and describe it: two or three example
 exercises with their
 answers help most. A question fits the guide when it has one exact answer that
-a program can compute and check.
+a program can compute and check. If you can write some Python, you can program
+the type yourself:
+[docs/ADDING-A-QUESTION-TYPE.md](docs/ADDING-A-QUESTION-TYPE.md) shows how,
+with an example to copy.
 
 ## Change the program
 
@@ -33,13 +36,21 @@ uv sync --extra dev
 uv run pytest                  # several minutes
 uv run ruff format src tests
 uv run ruff check src tests
+uv run inspect-evals-lint --all
 ```
+
+The same checks run on every pull request
+([tests.yml](.github/workflows/tests.yml)), with the slow tests
+(`uv run pytest -m slow`) and the tests on the oldest Python that the package
+supports.
 
 A few rules keep the results trustworthy:
 
 - Every reference answer is computed in two independent ways before a model is
   asked, and a program checks each reply. No AI model judges an answer.
 - A published log is a record of a run. It is never rewritten.
+- A published edition is not changed either: a new question type goes into a
+  new set ([docs/ADDING-A-QUESTION-TYPE.md](docs/ADDING-A-QUESTION-TYPE.md)).
 - A change to how answers are checked, or to a rule or a number of the
   method, gets a new method version (`src/mostlyright/rules.py`). A change to
   the wording sent to a model gets a new prompt version, and a change to how
