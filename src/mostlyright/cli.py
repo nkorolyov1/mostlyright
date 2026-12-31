@@ -38,6 +38,7 @@ from .edition import (
     load_second_edition,
     load_statistics_edition,
     load_units_edition,
+    made_by_first_reader,
     made_from_question_file,
     packaged_file,
     repeated,
@@ -99,8 +100,14 @@ def _build_edition(args: argparse.Namespace) -> int:
     return 0
 
 
+def _printable(text: str) -> str:
+    r"""Return a text on one line, each sign that has no picture as its escape, such as \x1b."""
+    return "".join(sign if sign.isprintable() else repr(sign)[1:-1] for sign in text)
+
+
 def _import_edition(args: argparse.Namespace) -> int:
-    """Make an edition from a question file, and show how every answer was read."""
+    """Make an edition from a question file, and show how every question was read."""
+    from .mathml import shown_as_written
     from .question_file import QuestionFileError, read_question_file
 
     try:
@@ -108,13 +115,18 @@ def _import_edition(args: argparse.Namespace) -> int:
     except QuestionFileError as error:
         print(f"{args.file} was not made into an edition:", file=sys.stderr)
         for problem in error.problems:
-            print(f"  {problem}", file=sys.stderr)
+            # A problem can name a part of the file, which a stranger may have written.
+            print(f"  {_printable(problem)}", file=sys.stderr)
         return 1
-    print("Every answer as the answer reader read it:")
+    print('Every answer as the answer reader read it, and after "| " the text of its question:')
     batch = is_readers_batch(edition.generator_version)
     course = is_course(edition.generator_version)
     for position, question in enumerate(edition.questions, start=1):
         print(f"  question {position} ({question.subject}, {question.kind}): {question.answer}")
+        # Each line of the text is marked: none of them can pass for a line of the program.
+        print("    | " + question.prompt.replace("\n", "\n    | "))
+        if raw := [" ".join(part.split()) for part in shown_as_written(question.prompt)]:
+            print(f"    the pages show this as it is written, not as a formula: {', '.join(raw)}")
         if batch or course:
             print(f"    {question.verified}")
         if question.student_answer:
@@ -171,6 +183,17 @@ def _second_asking(edition: Edition) -> None:
         )
 
 
+def _older_latex(stored: Edition) -> str:
+    """Say what the comparison of an edition of the first question file reader left out."""
+    if not made_by_first_reader(stored.generator_version):
+        return ""
+    return (
+        "The answers in LaTeX were left out of the comparison: an earlier version of the "
+        f"program wrote them ({stored.generator_version}). The answer checker marks each of "
+        "them correct. "
+    )
+
+
 def _verify_edition(args: argparse.Namespace) -> int:
     stored = load_edition(args.edition)
     print(f"Edition {stored.name}: {len(stored.questions)} questions, digest matches the file.")
@@ -186,6 +209,7 @@ def _verify_edition(args: argparse.Namespace) -> int:
         withdrawn = f" {count} {'question is' if count == 1 else 'questions are'} withdrawn."
         print(
             "A batch of readers' questions: made again from its question file, identical. "
+            f"{_older_latex(stored)}"
             "Every answer was computed again and agrees with the sender's."
             + (withdrawn if count else "")
         )
@@ -205,6 +229,7 @@ def _verify_edition(args: argparse.Namespace) -> int:
             withdrawn = " The course is withdrawn."
         print(
             "A course that was sent in: made again from the file of the course, identical. "
+            f"{_older_latex(stored)}"
             "Every answer was computed again and agrees with the sender's."
             + (withdrawn if count else "")
         )

@@ -35,8 +35,9 @@ body:
       label: The question
       description: >-
         As you would give it to a student, in English. Formulas in LaTeX between dollar signs
-        are welcome, for example $\int_0^1 x^2 \, dx$. If the answer has several values, say
-        in the question in which order to give them.
+        are welcome, for example `$\int_0^1 x^2 \, dx$`. A plain dollar sign starts a formula,
+        so write an amount of money as `\$20`. If the answer has several values, say in the
+        question in which order to give them.
     validations:
       required: true
   - type: dropdown

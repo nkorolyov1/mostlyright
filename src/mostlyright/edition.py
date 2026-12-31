@@ -35,32 +35,45 @@ DEFAULT_PER_TEMPLATE = 50
 
 #: The generator version of an edition made from a question file: its
 #: questions and answers were written by a person (see `question_file`).
-QUESTION_FILE_GENERATOR = "question-file-1"
+QUESTION_FILE_GENERATOR = "question-file-2"
 
 
 #: The generator version of a batch of questions that readers sent in, which is made from a
 #: question file too (see `readers`), and the names of such batches.
-READERS_GENERATOR = "question-file-readers-1"
+READERS_GENERATOR = "question-file-readers-2"
 READERS_NAME = re.compile(r"readers-[0-9]{4}")
 #: The generator version of a course that was sent in: the exercises of one course as one
 #: question file (see `courses`), and the names of such editions.
-COURSE_GENERATOR = "question-file-course-1"
+COURSE_GENERATOR = "question-file-course-2"
 COURSE_NAME = re.compile(r"course-[0-9]{4}")
+#: The first version of each of these three.  It wrote some answers in LaTeX in another way and
+#: took in some texts that are refused now.  An edition that it made does not change: it is still
+#: read, and checked as it was made (see `question_file`).
+FIRST_READER = {
+    QUESTION_FILE_GENERATOR: "question-file-1",
+    READERS_GENERATOR: "question-file-readers-1",
+    COURSE_GENERATOR: "question-file-course-1",
+}
 
 
 def is_readers_batch(generator_version: str) -> bool:
     """Tell by its generator version whether an edition is a batch of readers' questions."""
-    return generator_version == READERS_GENERATOR
+    return generator_version in (READERS_GENERATOR, FIRST_READER[READERS_GENERATOR])
 
 
 def is_course(generator_version: str) -> bool:
     """Tell by its generator version whether an edition is a course that was sent in."""
-    return generator_version == COURSE_GENERATOR
+    return generator_version in (COURSE_GENERATOR, FIRST_READER[COURSE_GENERATOR])
 
 
 def made_from_question_file(generator_version: str) -> bool:
     """Tell by its generator version whether an edition was made from a question file."""
     return generator_version.startswith("question-file-")
+
+
+def made_by_first_reader(generator_version: str) -> bool:
+    """Tell whether an edition was made by the first version of the question file reader."""
+    return generator_version in FIRST_READER.values()
 
 
 @dataclass(frozen=True, slots=True)

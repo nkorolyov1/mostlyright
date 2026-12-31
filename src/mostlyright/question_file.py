@@ -14,6 +14,18 @@ one ``[[question]]`` table for each question::
     integrand = "3x^2 + 2"
     answer = "x^3 + 2x"
 
+A text with a formula in LaTeX stands between three single quotes, where TOML takes
+it as it is typed, with its backslashes, its line breaks and a prime as in ``f'(x)``::
+
+    prompt = '''Let $f(x) = \\frac{x^3}{3}$. Find $f'(2)$.'''
+
+Only three primes in a row end the text there: a third derivative is written
+``f^{(3)}(x)``.  Between double quotes TOML reads the start of ``\\frac`` as a control
+sign, and the formula would be lost without a word: such a text is refused.  In the
+text of a question a formula stands between dollar signs, and an amount of money is
+written ``\\$20``.  A dollar sign that belongs to no formula is refused where the
+program can tell; ``import-edition`` prints every text, for a person to read.
+
 Mostly Right did not set these questions, so it cannot know that an answer is
 right.  It refuses what it can show to be unusable, and names every problem of
 the file at once: keys that it does not know, an answer that the answer reader
@@ -89,11 +101,12 @@ from .edition import (
     READERS_NAME,
     Edition,
     digest,
+    made_by_first_reader,
     packaged_editions,
 )
+from .mathml import in_formula, stray_dollar
 from .naming import NAME
 from .questions import Question, subjects_of
-from .questions.base import latex
 
 #: The template name of every question that comes from a question file.
 TEMPLATE = "question_file"
@@ -105,6 +118,7 @@ MAX_QUESTIONS = 10_000
 MAX_PROMPT = 5_000
 MAX_ANSWER = 500
 MAX_VALUES = 20
+_MAX_PLACE = 40
 _MAX_VARIABLES = 3
 MINIMUM_AGREEMENT = 4
 
@@ -126,6 +140,40 @@ _LABEL = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,7}")
 _FUNCTION_NAMES = frozenset(UNARY_FUNCTIONS | BINARY_FUNCTIONS)
 _READ_ERRORS = (ParseError, EvalError, TooComplex, ValueError)
 
+#: The keys of a question whose texts can hold LaTeX.
+_LATEX_KEYS = frozenset({"prompt", "answer", "integrand", "student_answer"})
+#: The parts of a TOML file that can hold a quotation mark: a comment, a text between three
+#: single quotes or one, and a text between three double quotes or one.
+_TOML_PART = re.compile(
+    r"#[^\n]*|'''.*?'''+|'[^'\n]*'"
+    r'|(?P<double>"""(?:\\.|[^\\])*?"""+|"(?:\\.|[^"\\\n])*")',
+    re.S,
+)
+#: A backslash and the sign after it.  Between double quotes TOML reads some of them as one
+#: control sign: a backspace, a tab, a line break, a form feed, a carriage return and, from
+#: TOML 1.1 on, an escape.
+_ESCAPE = re.compile(r"\\(?:(?P<control>[btnfre])|.)", re.S)
+_COMMAND = re.compile(r"\\(?:[A-Za-z]+|.?)")
+#: The LaTeX commands with a tab or a line break at their start that are looked for outside a
+#: formula too.  What is left of them after that sign is no word, but for the "an" of \tan.
+#: \nu is not among them: a line break before a u can be meant, as in "u = x^2 + 1".
+_COMMANDS_OUTSIDE = re.compile(
+    r"tag|tanh?|tau|tbinom|tfrac|therefore|theta|tilde|times|tiny|to|triangle"
+    r"|text(?:bf|it|rm|sf|sc|sl|tt|up|md|normal|style|color|degree|superscript|subscript)?"
+    r"|nabla|neq|newline|newpage|noindent|nonumber|normalsize|not|notag|notin"
+)
+#: Where the TOML reader stopped, as its message says it, and how the messages start that it
+#: gives for a sign after a backslash and for more text after the end of a value.
+_STOPPED = re.compile(r"\(at line (\d+), column (\d+)\)$")
+_BAD_ESCAPE = ("Unescaped '\\' in a string", "Invalid hex value", "Escaped character is not")
+_TEXT_GOES_ON = "Expected newline or end of document"
+_SINGLE_QUOTES = "three single quotes ('''...''')"
+#: What to do about a backslash between double quotes.
+_BACKSLASH_ADVICE = f"write the text between {_SINGLE_QUOTES}, or double every backslash in it"
+#: Signs that no text of a question needs: every control character but a tab and a line break, and
+#: the two separators of Unicode, at which the file of the edition would be cut when it is read.
+_CONTROL_CHARACTER = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]")
+
 
 class QuestionFileError(ValueError):
     """The question file cannot be made into an edition; ``problems`` says why."""
@@ -137,6 +185,16 @@ class QuestionFileError(ValueError):
 
 class Problem(ValueError):
     """One thing wrong with one question."""
+
+
+class _Text(str):
+    """A text of a question file in which TOML read a control sign at a backslash.
+
+    ``typed`` is the text as the file has it: with ``\\frac`` where the text that TOML read
+    has a form feed and ``rac``.
+    """
+
+    typed: str
 
 
 # --------------------------------------------------------------------------
@@ -162,10 +220,7 @@ def parse_question_file(text: str, source: str = "the question file") -> Edition
     from .courses import parse_course  # both need this module
     from .readers import parse_batch
 
-    try:
-        raw = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as error:
-        raise QuestionFileError([f"{source} is not valid TOML: {error}"]) from error
+    raw = _read_toml(text, source)
     name = raw.get("name")
     if isinstance(name, str) and READERS_NAME.fullmatch(name):
         return parse_batch(raw).edition
@@ -179,6 +234,70 @@ def parse_question_file(text: str, source: str = "the question file") -> Edition
     return edition_of(raw, QUESTION_FILE_GENERATOR)
 
 
+def _read_toml(text: str, source: str) -> dict[str, Any]:
+    """Return the content of a question file; a text that got a control sign is a `_Text`."""
+    try:
+        raw = tomllib.loads(text)
+        # With the backslash of each control sign doubled, TOML gives the texts as typed.
+        typed = tomllib.loads(_TOML_PART.sub(_doubled, text))
+    except tomllib.TOMLDecodeError as error:
+        problem = _toml_problem(text.replace("\r\n", "\n"), str(error))
+        raise QuestionFileError([f"{source} is not valid TOML: {problem}"]) from error
+    entries = raw.get("question")
+    if isinstance(entries, list):
+        for entry, as_typed in zip(entries, typed["question"], strict=True):
+            for key in _LATEX_KEYS & entry.keys() if isinstance(entry, dict) else ():
+                entry[key] = _with_typed(entry[key], as_typed[key])
+    return raw
+
+
+def _doubled(part: re.Match[str]) -> str:
+    """Return a part of a TOML file with each backslash doubled that starts a control sign."""
+    if part["double"] is None:
+        return part[0]
+    return _ESCAPE.sub(lambda sign: ("\\" if sign["control"] else "") + sign[0], part[0])
+
+
+def _with_typed(read: Any, typed: Any) -> Any:
+    """Return what TOML read, a text or a list, with each changed text as a `_Text`."""
+    if isinstance(read, list):
+        return [_with_typed(*pair) for pair in zip(read, typed, strict=True)]
+    if isinstance(read, str) and read != typed:
+        read = _Text(read)
+        read.typed = typed
+    return read
+
+
+def _toml_problem(text: str, error: str) -> str:
+    """Return why a text is not valid TOML, and what to do when a formula in it is the reason."""
+    stopped = _STOPPED.search(error)
+    if stopped is None:
+        return error
+    before = text.split("\n")[: int(stopped[1]) - 1]
+    at = sum(len(line) + 1 for line in before) + int(stopped[2]) - 1
+    if error.startswith(_BAD_ESCAPE):
+        start = text.rindex("\\", 0, at)
+        command = _COMMAND.match(text, start)[0]
+        return (
+            f"in line {text.count(chr(10), 0, start) + 1} a backslash stands between double "
+            f"quotes ({command}); {_BACKSLASH_ADVICE}"
+        )
+    ended = text[:at].rstrip(" \t")
+    if not error.startswith(_TEXT_GOES_ON):
+        return error
+    if ended.endswith("'''"):
+        return (
+            f"{error}; three single quotes in a row end a text there: write a third derivative "
+            "as f^{(3)}(x)"
+        )
+    if ended.endswith(("'", '"')) and not ended.endswith('"""'):
+        return (
+            f"{error}; a text that holds a quotation mark itself, or a prime as in f'(x), "
+            f"stands between {_SINGLE_QUOTES}"
+        )
+    return error
+
+
 def edition_of(
     raw: Mapping[str, Any],
     generator_version: str,
@@ -190,7 +309,8 @@ def edition_of(
 
     Args:
         raw: the content, with the keys of every question file only.
-        generator_version: the version that the edition gets.
+        generator_version: the version that the edition gets.  With that of the first reader
+            the texts are held to its rules only: it took in some that are refused now.
         confirm: a further check of a question, given with its place in the file; it
             returns the question to store.
         label: how a problem names the question at a place.
@@ -209,7 +329,13 @@ def edition_of(
                 problems.append(f"{label(position)}: it has the same text as question {first}")
                 continue
         try:
-            question = _question(entry, position, name, raw.get("subject"))
+            question = _question(
+                entry,
+                position,
+                name,
+                raw.get("subject"),
+                first=made_by_first_reader(generator_version),
+            )
             questions.append(confirm(question, position) if confirm is not None else question)
         except Problem as problem:
             problems.append(f"{label(position)}: {problem}")
@@ -256,7 +382,9 @@ def _file_problems(raw: Mapping[str, Any]) -> list[str]:
 # --------------------------------------------------------------------------
 
 
-def _question(entry: Any, position: int, edition: str, default_subject: str | None) -> Question:
+def _question(
+    entry: Any, position: int, edition: str, default_subject: str | None, *, first: bool
+) -> Question:
     if not isinstance(entry, dict):
         raise Problem("write each question as a [[question]] table")
     unknown = sorted(set(entry) - _QUESTION_KEYS)
@@ -269,7 +397,7 @@ def _question(entry: Any, position: int, edition: str, default_subject: str | No
         raise Problem("give its subject, or one subject for the whole file")
     if subject not in subjects_of():
         raise Problem(f"unknown subject {subject!r}; choose from {', '.join(subjects_of())}")
-    prompt = _prompt(entry.get("prompt"))
+    prompt = _prompt(entry.get("prompt"), first=first)
     kind = entry.get("kind")
     if kind not in FILE_KINDS:
         raise Problem(f"kind must be one of {', '.join(FILE_KINDS)}")
@@ -342,15 +470,71 @@ def _student_answer(raw: Any, question: Question) -> str:
     return written
 
 
-def _prompt(raw: Any) -> str:
+def _prompt(raw: Any, *, first: bool) -> str:
+    """Return the text of a question; refuse one that the pages could not show as it is meant.
+
+    `first` says that the edition was made by the first reader, which took every text without
+    a null character.
+    """
     if not isinstance(raw, str) or not raw.strip():
         raise Problem("it has no prompt: the text of the question")
     prompt = raw.strip()
     if len(prompt) > MAX_PROMPT:
         raise Problem(f"the prompt is longer than {MAX_PROMPT:,} characters")
-    if "\x00" in prompt:
-        raise Problem("the prompt holds a null character")
+    if first:
+        if "\x00" in prompt:
+            raise Problem("the prompt holds a null character")
+        return prompt
+    stray = " ".join(stray_dollar(prompt).split())
+    typed = raw.typed if isinstance(raw, _Text) else prompt
+    # Between two amounts of money a line break seems to be a lost command in a formula.  Then
+    # the dollar signs are what is wrong, and the text is refused for them.
+    if not (stray and stray_dollar(typed)):
+        _refuse_lost_command(raw, "prompt")
+    if stray:
+        shown = stray if len(stray) <= _MAX_PLACE else f"{stray[:_MAX_PLACE]}..."
+        raise Problem(
+            f'in the prompt a dollar sign belongs to no formula, at "{shown}"; write a dollar '
+            "sign of the text with a backslash, as in \\$20, and a formula as $x^2$, without a "
+            "space directly inside its dollar signs and without a digit directly after them"
+        )
+    if control := _CONTROL_CHARACTER.search(prompt):
+        raise Problem(f"the prompt holds a control character (U+{ord(control[0]):04X})")
     return prompt
+
+
+def _refuse_lost_command(raw: str, what: str) -> None:
+    """Refuse a text in which TOML took the start of a LaTeX command for a control sign."""
+    if command := _lost_command(raw):
+        meant = "; a line break that is meant is typed as one between three single quotes"
+        raise Problem(
+            f"in the {what} a backslash between double quotes was read as a control sign "
+            f"({command[:2]} in {command}); {_BACKSLASH_ADVICE}"
+            + (meant if command[1] == "n" else "")
+        )
+
+
+def _lost_command(raw: str) -> str:
+    """Return the first LaTeX command that TOML took for a control sign, or an empty text.
+
+    A tab or a line break before a letter can be meant.  It is taken for the start of a
+    command in a formula, and outside one only when the command is a well-known one.
+    """
+    if not isinstance(raw, _Text):
+        return ""
+    at = 0
+    for sign in raw:
+        if raw.typed[at] != sign:
+            command = _COMMAND.match(raw.typed, at)[0]
+            if len(command) > 2 and (
+                command[1] not in "tn"
+                or _COMMANDS_OUTSIDE.fullmatch(command[1:])
+                or in_formula(raw.typed, at)
+            ):
+                return command
+            at += 1
+        at += 1
+    return ""
 
 
 def _list(
@@ -418,6 +602,7 @@ def _text(raw: Any, what: str) -> str:
         return str(raw)
     if not isinstance(raw, str):
         raise Problem(f'the {what} must be a text, such as "3/4"')
+    _refuse_lost_command(raw, what)
     return raw
 
 
@@ -523,7 +708,9 @@ def _confirm(
     """
     spec = question.spec()
     points = reference_points(question)
-    forms = [question.answer, f"${question.answer_latex}$", _joined(written, question.kind)]
+    forms = [question.answer, _joined(written, question.kind)]
+    if question.answer_latex:
+        forms.append(f"${question.answer_latex}$")
     for form in forms:
         verdict = check_answer(f"ANSWER: {form}", spec)
         if verdict.outcome is Outcome.CORRECT:
@@ -597,17 +784,37 @@ def exact_number(expr: Any) -> complex | None:
 
 
 def _latex_form(question: Question, nodes: Sequence[Node]) -> str:
-    """Return the answer in LaTeX, or its plain form when the reader would not take it back."""
-    symbols = {name: sp.Symbol(name, real=True) for name in question.variables}
-    try:
-        shown = [latex(to_sympy(node, symbols)) for node in nodes]
-    except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
-        return question.answer
-    text = ", ".join(shown)
+    """Return the answer in LaTeX, or an empty text when the reader would not take it back.
+
+    Without a LaTeX form the pages show the plain one in code type.  The plain form itself
+    must not stand here: drawn as LaTeX, 2^10 is a 2 with a small 1, and then a 0.
+    """
+    text = ", ".join(latex_text(node) for node in nodes)
     if question.kind == "tuple":
-        text = r"\left(" + text + r"\right)"
+        text = rf"\left({text}\right)"
     verdict = check_answer(f"ANSWER: ${text}$", question.spec())
-    return text if verdict.outcome is Outcome.CORRECT else question.answer
+    return text if verdict.outcome is Outcome.CORRECT else ""
+
+
+def same_edition(again: Edition, stored: Edition) -> bool:
+    """Tell whether an edition made again from its question file is the one that is stored.
+
+    The first reader wrote some answers in LaTeX in another way.  In an edition that it made,
+    the LaTeX form of an answer is not compared; the answer checker has to mark it correct.
+    """
+    if not made_by_first_reader(stored.generator_version):
+        return again == stored
+    if len(again.questions) != len(stored.questions):
+        return False
+    questions = tuple(
+        replace(question, answer_latex=older.answer_latex)
+        for question, older in zip(again.questions, stored.questions, strict=True)
+    )
+    return replace(again, questions=questions, sha256=digest(questions)) == stored and all(
+        check_answer(f"ANSWER: ${question.answer_latex}$", question.spec()).outcome
+        is Outcome.CORRECT
+        for question in questions
+    )
 
 
 def recheck(edition: Edition) -> list[str]:
@@ -660,7 +867,7 @@ def _student_again(question: Question) -> list[str]:
 
 
 # --------------------------------------------------------------------------
-# Writing an expression in the reader's own syntax, and in SymPy
+# Writing an expression in the reader's own syntax, in LaTeX and in SymPy
 # --------------------------------------------------------------------------
 
 _SUM, _PRODUCT, _NEGATION, _POWER, _ATOM = range(1, 6)
@@ -707,6 +914,99 @@ def _shown(node: Node) -> tuple[str, int]:
     raise Problem(f"{node} cannot be written as an answer")
 
 
+#: How tightly a fraction binds in LaTeX, where a negation binds as a sum does.
+_FRACTION = _NEGATION
+#: The functions that LaTeX writes with a sign, not with a name.
+_LATEX_SIGNS = {
+    "sqrt": r"\sqrt{{{0}}}",
+    "cbrt": r"\sqrt[3]{{{0}}}",
+    "root": r"\sqrt[{1}]{{{0}}}",
+    "abs": r"\left|{{{0}}}\right|",
+    "exp": "e^{{{0}}}",
+}
+#: The functions whose name in LaTeX is not a backslash and the name that the reader gives them.
+_LATEX_NAMES = {
+    "log10": r"\log_{10}",
+    "log2": r"\log_{2}",
+    "asin": r"\arcsin",
+    "acos": r"\arccos",
+    "atan": r"\arctan",
+    "asinh": r"\operatorname{arcsinh}",
+    "acosh": r"\operatorname{arccosh}",
+    "atanh": r"\operatorname{arctanh}",
+}
+
+
+def latex_text(node: Node) -> str:
+    """Write an expression in LaTeX, with its parts in the order in which they were written."""
+    return _drawn(node)[0]
+
+
+def _bracketed(node: Node, needed: int) -> str:
+    text, level = _drawn(node)
+    return rf"\left({text}\right)" if level < needed else text
+
+
+def _drawn(node: Node) -> tuple[str, int]:
+    match node:
+        case Num(value=value) if value.denominator == 1:
+            return str(value.numerator), _ATOM
+        case Num(value=value):
+            return rf"\frac{{{value.numerator}}}{{{value.denominator}}}", _FRACTION
+        case Sym(name=name):
+            return name, _ATOM
+        case Const(name=name):
+            return r"\pi" if name == "pi" else name, _ATOM
+        case Neg(arg=Num(value=value)) if value.denominator == 1:
+            return f"-{value.numerator}", _SUM
+        case Neg(arg=arg):
+            return "- " + _bracketed(arg, _PRODUCT), _SUM
+        case Fact(arg=arg):
+            return _bracketed(arg, _ATOM) + "!", _POWER
+        case Call(name=name, args=args) if name in _LATEX_SIGNS:
+            shown = _LATEX_SIGNS[name].format(*map(latex_text, args))
+            return shown, _POWER if name == "exp" else _ATOM
+        case Call():
+            return _named(node), _POWER
+        case Bin(op="^", left=left, right=right):
+            power = f"^{{{latex_text(right)}}}"
+            if isinstance(left, Call) and left.name not in _LATEX_SIGNS and isinstance(right, Num):
+                return _named(left, power), _POWER
+            return _bracketed(left, _ATOM) + power, _POWER
+        case Bin(op="+" | "-", left=left, right=right):
+            return f"{latex_text(left)} {node.op} {_bracketed(right, _PRODUCT)}", _SUM
+        case Bin(op=op, left=left, right=right):
+            # The reader binds a leading minus to the first factor.  A person writes it in
+            # front of the whole: a minus and a fraction, not a fraction with a minus in it.
+            rest = _without_minus(node)
+            if rest is not None:
+                return "- " + _bracketed(rest, _PRODUCT), _SUM
+            if op == "/":
+                return rf"\frac{{{latex_text(left)}}}{{{latex_text(right)}}}", _FRACTION
+            # A number or a fraction gets a dot: "2 1/x" would look like two and one over x.
+            factor = _bracketed(right, _FRACTION)
+            dot = r"\cdot " if factor[0].isdigit() or factor.startswith(r"\frac") else ""
+            return f"{_bracketed(left, _PRODUCT)} {dot}{factor}", _PRODUCT
+    raise Problem(f"{node} cannot be written as an answer")
+
+
+def _named(call: Call, power: str = "") -> str:
+    """Write a function with its name; a power of it stands at the name, as in sin^2(x)."""
+    *base, argument = map(latex_text, call.args)
+    name = rf"\log_{{{base[0]}}}" if base else _LATEX_NAMES.get(call.name, f"\\{call.name}")
+    return rf"{name}{power}{{\left({argument} \right)}}"
+
+
+def _without_minus(node: Node) -> Node | None:
+    """Return a product or a quotient without the minus of its first factor, if it has one."""
+    if isinstance(node, Neg):
+        return node.arg
+    if isinstance(node, Bin) and node.op in ("*", "/"):
+        left = _without_minus(node.left)
+        return Bin(node.op, left, node.right) if left is not None else None
+    return None
+
+
 def _parts(node: Node) -> Iterator[Node]:
     yield node
     if isinstance(node, (Neg, Fact)):
@@ -745,7 +1045,7 @@ def to_sympy(node: Node, symbols: Mapping[str, Any]) -> Any:
     """Return the SymPy form of an expression, unevaluated, as it was written.
 
     The tree comes from the answer reader, so no text is evaluated here.  It
-    is used to write the answer in LaTeX and to differentiate it.
+    is used to differentiate an answer and to compute it a second time.
     """
     match node:
         case Num(value=value):

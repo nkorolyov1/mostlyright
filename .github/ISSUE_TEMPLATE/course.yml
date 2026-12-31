@@ -32,12 +32,17 @@ body:
       label: The question file
       description: >-
         One entry for each exercise: its subject, the exercise as you would give it to a
-        student, the kind of its answer and the right answer. Answers are exact, never a
-        rounded decimal: 7/3, sqrt(2), pi/4, e^2 - 1 or ln(5). If you know a wrong answer
-        that your students typically give to an exercise, add it as student_answer. The
-        example file of the guide, examples/question-file.toml, shows every kind of answer.
-        About 200 exercises fit into one entry: send a longer course in parts, for example
-        one for each chapter.
+        student, the kind of its answer and the right answer. Write the text of an exercise
+        between three single quotes, with its formulas in LaTeX between dollar signs, without a
+        space directly inside them: `prompt = '''Let $f(x) = \frac{x^2}{4}$. Find $f'(3)$.'''`.
+        Only three primes in a row would end the text: write a third derivative as `f^{(3)}(x)`.
+        A plain dollar sign starts a formula, so write an amount of money as `\$20`. Answers are
+        exact, never a decimal: 7/3, sqrt(2), pi/4, e^2 - 1 or ln(5). If you know a wrong answer
+        that your students typically give to an exercise, add it as student_answer. The example
+        file of the guide,
+        [examples/question-file.toml](https://github.com/nkorolyov1/mostlyright/blob/HEAD/examples/question-file.toml),
+        shows every kind of answer. About 200 exercises fit into one entry: send a longer
+        course in parts, for example one for each chapter.
       render: toml
     validations:
       required: true

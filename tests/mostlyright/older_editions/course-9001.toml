@@ -1,0 +1,39 @@
+# Invented for the tests: no teacher sent this course in.  The edition beside this file was made
+# from it by the first version of the reader of question files.  Do not make it again.
+name = "course-9001"
+title = "Invented exercises"
+added = 2027-01-20
+entry = "https://github.com/example/guide/issues/31"
+sent_by = "teacher"
+subject = "differential_calc"
+
+[[question]]
+prompt = "Divide $x^3 - 1$ by $x - 1$."
+subject = "algebra"
+kind = "expression"
+variables = ["x"]
+answer = "x^2 + x + 1"
+student_answer = "x^2 - x + 1"
+computation = "factor(x**3 - 1)/(x - 1)"
+
+[[question]]
+prompt = "Let $ f(x) = x^2 \\sin x $. Find $f'(x)$."
+kind = "expression"
+variables = ["x"]
+answer = "2x sin(x) + x^2 cos(x)"
+computation = "diff(x**2*sin(x), x)"
+
+[[question]]
+prompt = "Find the slope of $y = x^3$ at $x = 2$. A ticket costs $5: that number is not needed."
+kind = "number"
+answer = "12"
+computation = "diff(x**3, x).subs(x, 2)"
+
+[[question]]
+# The first reader left this answer in plain form where it writes the LaTeX one.
+prompt = "Find the antiderivative of $\\frac{1}{\\sqrt{1 + x^2}}$ that is $0$ at $x = 0$."
+subject = "integral_calc"
+kind = "expression"
+variables = ["x"]
+answer = "asinh(x)"
+computation = "integrate(1/sqrt(1 + x**2), x)"

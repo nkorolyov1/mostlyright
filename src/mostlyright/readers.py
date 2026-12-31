@@ -72,6 +72,7 @@ from .question_file import (
     edition_of,
     exact_number,
     reference_points,
+    same_edition,
     sympy_at,
     to_sympy,
 )
@@ -137,11 +138,14 @@ class Batch:
 # --------------------------------------------------------------------------
 
 
-def parse_batch(raw: Mapping[str, Any], *, packaged: bool = False) -> Batch:
+def parse_batch(
+    raw: Mapping[str, Any], *, packaged: bool = False, version: str = READERS_GENERATOR
+) -> Batch:
     """Make a batch from the content of its question file; every answer is computed again.
 
     A packaged batch does not change, so its name is refused unless `packaged` says that
-    this is the file of the packaged batch itself.
+    this is the file of the packaged batch itself.  `version` is the generator version of the
+    edition: a batch that was taken in before is made again with its own.
 
     Raises:
         QuestionFileError: the file has problems; all of them are named.
@@ -168,9 +172,7 @@ def parse_batch(raw: Mapping[str, Any], *, packaged: bool = False) -> Batch:
             for entry in entries
         ]
     try:
-        edition = edition_of(
-            plain, READERS_GENERATOR, confirm=confirm, label=lambda at: _label(entries, at)
-        )
+        edition = edition_of(plain, version, confirm=confirm, label=lambda at: _label(entries, at))
     except QuestionFileError as error:
         raise QuestionFileError([*problems, *error.problems]) from error
     if problems:
@@ -347,10 +349,10 @@ def recheck_batch(name_or_path: str) -> list[str]:
     """
     edition, raw, _ = _found(name_or_path)
     try:
-        again = parse_batch(raw, packaged=True).edition
+        again = parse_batch(raw, packaged=True, version=edition.generator_version).edition
     except QuestionFileError as error:
         return list(error.problems)
-    if again != edition:
+    if not same_edition(again, edition):
         return [f"{edition.name}: its question file gives another edition than the one stored"]
     return []
 

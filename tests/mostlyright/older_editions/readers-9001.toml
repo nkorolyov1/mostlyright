@@ -1,0 +1,35 @@
+# Invented for the tests: no reader sent these questions in.  The edition beside this file was
+# made from it by the first version of the reader of question files.  Do not make it again.
+name = "readers-9001"
+added = 2027-01-15
+
+[[question]]
+number = 9001
+entry = "https://github.com/example/guide/issues/11"
+sent_by = "teacher"
+subject = "precalculus_review"
+prompt = "Find the exact value of $\\cos\\left(\\frac{5\\pi}{6}\\right)$."
+kind = "number"
+answer = "-sqrt(3)/2"
+computation = "cos(5*pi/6)"
+
+[[question]]
+number = 9002
+entry = "https://github.com/example/guide/issues/12"
+sent_by = "student"
+subject = "algebra"
+prompt = "A pen costs $2 and a book costs $11. What do 3 pens and 2 books cost, in dollars?"
+kind = "number"
+answer = "28"
+computation = "3*2 + 2*11"
+
+[[question]]
+number = 9003
+entry = "https://github.com/example/guide/issues/13"
+sent_by = "reader"
+subject = "algebra"
+# TOML reads the backslash and the f as a form feed.
+prompt = "Compute $\frac{1}{2} + \frac{1}{3}$."
+kind = "number"
+answer = "5/6"
+computation = "Rational(1, 2) + Rational(1, 3)"

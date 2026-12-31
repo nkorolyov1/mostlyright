@@ -1029,6 +1029,7 @@ def _courses(report: Report, *, site: Site, code_link: str | None) -> _Page:
         )
         parts += [
             _Part("How it works", body=f'<ol class="steps">{_listed(COURSE_STEPS)}</ol>'),
+            _question_file(code_link),
             _Part(
                 "What can be sent",
                 body=f'<ul class="rules">{_listed([*COURSE_RULES, *([single] if single else [])])}'
@@ -1045,6 +1046,30 @@ def _courses(report: Report, *, site: Site, code_link: str | None) -> _Page:
         _Part("Withdrawing", body=f'<ul class="rules">{withdrawing}</ul>'),
     ]
     return _Page("Courses", "questions/", "../", "questions", inner, _parts(parts), within=True)
+
+
+def _question_file(code_link: str | None) -> _Part:
+    """Return the part with a question file to copy, and with how such a file is written."""
+    longer = ""
+    if code_link:
+        shown = "examples/question-file.toml"
+        # At GitHub the address of a file follows from that of the repository; elsewhere it differs.
+        if code_link.startswith("https://github.com/"):
+            address = escape(f"{code_link.rstrip('/')}/blob/HEAD/{shown}", quote=True)
+            shown = f'<a href="{address}">{shown}</a>'
+        longer = (
+            f"<p>A longer example, with every kind of answer, comes with the program: {shown}.</p>"
+        )
+    return _Part(
+        "The question file",
+        body=(
+            "<p>A question file is plain text. This one holds two exercises: copy it, and put "
+            "your own in their place.</p>"
+            f'<pre class="prompt-words" id="course-file">{escape(COURSE_FILE)}</pre>'
+            '<button type="button" data-copy="course-file" hidden>Copy the file</button>'
+            f'<ul class="rules">{_listed(COURSE_FILE_RULES)}</ul>{longer}'
+        ),
+    )
 
 
 def _course_replies(exercise: CourseExercise) -> tuple[Reply, ...]:
@@ -4703,6 +4728,47 @@ COURSE_STEPS = (
     "answers of each model were right and wrong in each subject, how often a model took the "
     "student’s wrong answer, and the final answer of each model to each exercise. You get the "
     "link at GitHub.",
+)
+
+#: A question file with two exercises.  The tests read it as the guide reads what is sent in.
+COURSE_FILE = r"""name = "calculus-1-week-3"
+subject = "differential_calc"
+
+[[question]]
+prompt = '''Let $f(x) = x^2 \sin x$. Find $f'(x)$.'''
+kind = "expression"
+variables = ["x"]
+answer = "2x sin(x) + x^2 cos(x)"
+student_answer = "2x cos(x)"
+
+[[question]]
+prompt = '''Let $g(x) = \frac{x^2}{4}$. Find $g'(3)$.'''
+kind = "number"
+answer = "3/2"
+"""
+
+#: How to write a question file, as HTML.  The lists of kinds and of subjects are complete.
+COURSE_FILE_RULES = (
+    "Give the file a name of up to 40 small letters, digits and hyphens. Some names belong to the "
+    "guide itself, such as <code>pilot</code>, or <code>course-</code> with four digits. The "
+    "subject in the next line holds for every exercise that names no other.",
+    "Each exercise is one block that begins with <code>[[question]]</code>.",
+    "Write the text of an exercise between three single quotes. A formula is then taken as you "
+    "type it, also with a backslash and with a prime as in <code>f'(x)</code>. Only three primes "
+    "in a row would end the text: write a third derivative as <code>f^{(3)}(x)</code>. A line "
+    "break outside a formula stays one on the page.",
+    "Put a formula between dollar signs, without a space directly inside them. Write an amount "
+    "of money with a backslash: <code>\\$20</code>.",
+    "Write the answer as an exact value, such as 1/2, sqrt(2) or pi/4, never as a decimal.",
+    "<code>student_answer</code> is a wrong answer that your students typically give. Leave the "
+    "line out where you know none.",
+    "The kinds of answer are <code>number</code>, <code>expression</code> (a formula, with its "
+    "<code>variables</code>), <code>antiderivative</code> (with its <code>variables</code> and "
+    "its <code>integrand</code>), <code>tuple</code> (several values in a fixed order) and "
+    "<code>set</code> (all the values, in any order).",
+    "The subjects are <code>precalculus_review</code>, <code>algebra</code>, "
+    "<code>differential_calc</code>, <code>integral_calc</code>, "
+    "<code>multivariable_calculus</code> and <code>sequences_series</code>.",
 )
 
 #: What a teacher can send in; the form asks for the same (`.github/ISSUE_TEMPLATE/course.yml`).

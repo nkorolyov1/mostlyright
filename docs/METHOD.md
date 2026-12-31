@@ -302,7 +302,7 @@ the one kind that is checked against something else: the checker
 differentiates it and compares it with the integrand, and SymPy does the same
 on its own.
 
-Such an edition has the generator version `question-file-1`, its questions
+Such an edition has the generator version `question-file-2`, its questions
 the template `question_file` and the level 0, and its page says that the
 questions come from a question file. `mostlyright verify-edition` checks
 each answer again in the same way. The two rules apply unchanged, so a
@@ -1473,7 +1473,7 @@ leading group, are not applied to them.
 
 A person takes the questions in, in batches. Each batch is an edition made
 from a question file (section 2), with the generator version
-`question-file-readers-1` and a digest of its own, and it does not change
+`question-file-readers-2` and a digest of its own, and it does not change
 after that. A question is used when it has one exact answer of a kind that a
 question file can hold, in one of the six subjects.
 
@@ -1747,7 +1747,7 @@ An answer to its exercises is checked as section 4 says.
 ### Taking in
 
 A person takes a course in. It is an edition made from a question file
-(section 2), with the generator version `question-file-course-1`, a name made
+(section 2), with the generator version `question-file-course-2`, a name made
 of `course-` and four digits, and a digest of its own, and it does not change
 after that. An exercise is used when it has one exact answer of a kind that a
 question file can hold, in one of the six subjects. A course holds at most

@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from html import escape
+from html import escape, unescape
 from pathlib import Path
 
 import pytest
@@ -20,7 +21,15 @@ from mostlyright.cli import main
 from mostlyright.courses import load_courses
 from mostlyright.daily import Daily, Reply, build_daily
 from mostlyright.edition import load_edition
+from mostlyright.mathml import text_with_math
 from mostlyright.page import Site, banner, render_page
+from mostlyright.question_file import (
+    FILE_KINDS,
+    QuestionFileError,
+    parse_question_file,
+    read_question_file,
+)
+from mostlyright.questions import subjects_of
 from mostlyright.report import (
     CourseSecond,
     ReadersAnswer,
@@ -32,6 +41,8 @@ from mostlyright.report import (
     utc_day,
 )
 from mostlyright.site import (
+    COURSE_FILE,
+    COURSE_FILE_RULES,
     COURSE_PRIVATE,
     COURSE_RULES,
     COURSE_SHOW,
@@ -246,6 +257,7 @@ def test_the_page_asks_for_courses_and_leads_to_the_form(taken: dict[str, _Taken
     assert '<a href="../questions/" aria-current="true">Questions</a>' in page
     titles = [
         "How it works",
+        "The question file",
         "What can be sent",
         "If the exercises must stay private",
         "What a course page shows",
@@ -272,6 +284,111 @@ def test_the_page_asks_for_courses_and_leads_to_the_form(taken: dict[str, _Taken
     both = replace(WITH, question_link=QUESTION_FORM)
     single = '<li>For a single question, use <a href="../readers/">Readers’ questions</a>.</li>'
     assert single in taken["no course"].pages(both)[PAGE] and single not in page
+
+
+def test_the_question_file_of_the_page_is_read_as_it_is_shown(taken: dict[str, _Taken]) -> None:
+    for name in ("no course", "answered"):
+        shown = _part(taken[name].pages()[PAGE], "The question file")
+        [file] = re.findall(r'<pre class="prompt-words" id="course-file">(.*?)</pre>', shown, re.S)
+        assert unescape(file) == COURSE_FILE, name
+        assert shown.count('<button type="button" data-copy="course-file" hidden>') == 1, name
+    questions = parse_question_file(unescape(file)).questions
+    # A teacher finds here what goes wrong between double quotes: a backslash and a prime.
+    assert [question.prompt for question in questions] == [
+        r"Let $f(x) = x^2 \sin x$. Find $f'(x)$.",
+        r"Let $g(x) = \frac{x^2}{4}$. Find $g'(3)$.",
+    ]
+    assert [
+        (question.kind, question.answer, question.student_answer) for question in questions
+    ] == [
+        ("expression", "2*x*sin(x) + x^2*cos(x)", "2*x*cos(x)"),
+        ("number", "3/2", ""),
+    ]
+    for question in questions:
+        assert "<code>" not in text_with_math(question.prompt)
+
+
+def test_the_page_says_how_a_question_file_is_written(taken: dict[str, _Taken]) -> None:
+    shown = _part(taken["no course"].pages()[PAGE], "The question file")
+    rules = "".join(f"<li>{item}</li>" for item in COURSE_FILE_RULES)
+    assert f'<ul class="rules">{rules}</ul>' in shown
+    codes = [set(re.findall(r"<code>([a-z_]+)</code>", rule)) for rule in COURSE_FILE_RULES]
+    # Every kind of answer and every subject is named, with the keys that a kind needs.
+    assert codes[-2] - {"variables", "integrand"} == set(FILE_KINDS)
+    assert codes[-1] == set(subjects_of())
+    # What the page says of money and of a prime is what the pages of the exercises draw.
+    assert "<code>\\$20</code>" in shown and "<code>f'(x)</code>" in shown
+    [question] = parse_question_file(
+        'name = "trial"\nsubject = "algebra"\n[[question]]\n'
+        "prompt = '''A hat costs \\$20. Find $f'(1)$.'''\n"
+        'kind = "number"\nanswer = "sqrt(2)"\n'
+    ).questions
+    drawn = text_with_math(question.prompt)
+    assert drawn.startswith("A hat costs $20. Find <math>") and "<code>" not in drawn
+
+
+NAMED, ASKED = "calculus-1-week-3", "Find $g'(3)$."
+
+
+@pytest.mark.parametrize(
+    ("rule", "here", "instead", "problem"),
+    [
+        ("up to 40 small letters, digits and hyphens", NAMED, "a-1" + "b" * 37, ""),
+        ("up to 40 small letters, digits and hyphens", NAMED, "a-1" + "b" * 38, "up to 40 small"),
+        ("Some names belong to the guide itself", NAMED, "pilot", "belongs to an edition of"),
+        ("<code>course-</code> with four digits", NAMED, "course-2027", "title must be the title"),
+        ("<code>course-</code> with four digits", NAMED, "course-3", ""),
+        ("Only three primes in a row would end the text", ASKED, "Find $g'''(3)$.", "f^{(3)}(x)"),
+        ("Only three primes in a row would end the text", ASKED, "Find $g''(3)$.", ""),
+        ("write a third derivative as <code>f^{(3)}(x)</code>", ASKED, "Find $g^{(3)}(3)$.", ""),
+        ("A line break outside a formula stays one", ASKED, "Find\n$g'(3)$.", ""),
+        ("without a space directly inside them", ASKED, "Find $ g'(3) $.", "without a space"),
+        ("money with a backslash", ASKED, "It costs \\$20. Find $g'(3)$.", ""),
+        ("money with a backslash", ASKED, "It costs $20. Find $g'(3)$.", "as in \\$20"),
+        ("never as a decimal", '"3/2"', '"1.5"', "has a decimal"),
+        ("never as a decimal", '"3/2"', "1.5", "write the answer as an exact value"),
+        ("such as 1/2, sqrt(2) or pi/4", '"3/2"', '"sqrt(2)"', ""),
+    ],
+)
+def test_the_program_does_what_a_rule_of_the_page_says(
+    rule: str, here: str, instead: str, problem: str
+) -> None:
+    """The file of the page with one thing changed: it is taken, or refused, as the rule has it."""
+    assert sum(rule in shown for shown in COURSE_FILE_RULES) == 1
+    assert COURSE_FILE.count(here) == 1
+    text = COURSE_FILE.replace(here, instead)
+    if problem:
+        with pytest.raises(QuestionFileError) as caught:
+            parse_question_file(text)
+        assert problem in caught.value.problems[0]
+        return
+    question = parse_question_file(text).questions[1]
+    drawn = text_with_math(question.prompt)
+    assert "<code>" not in drawn
+    assert drawn.count("<br>") == instead.count("\n")
+
+
+def test_the_page_leads_to_the_longer_example(taken: dict[str, _Taken]) -> None:
+    path = "examples/question-file.toml"
+    said = "A longer example, with every kind of answer, comes with the program: "
+    for code_link, shown in (
+        (CODE, f"<p>{said}{path}.</p>"),
+        (
+            "https://github.com/example/guide",
+            f'<a href="https://github.com/example/guide/blob/HEAD/{path}">{path}</a>.</p>',
+        ),
+        (
+            "https://github.com/example/guide/",
+            f'<a href="https://github.com/example/guide/blob/HEAD/{path}">{path}</a>.</p>',
+        ),
+    ):
+        part = _part(taken["no course"].pages(code_link=code_link)[PAGE], "The question file")
+        assert shown in part and part.count(said) == 1, code_link
+    # A reader who is not told where the program is, is not sent to look into it.
+    part = _part(taken["no course"].pages(code_link=None)[PAGE], "The question file")
+    assert path not in part and said not in part
+    kinds = {question.kind for question in read_question_file(ROOT / path).questions}
+    assert kinds == set(FILE_KINDS)
 
 
 def test_the_number_of_exercises_is_that_of_the_rules(taken: dict[str, _Taken]) -> None:
@@ -323,6 +440,42 @@ def test_the_form_asks_for_what_the_page_says() -> None:
     ):
         assert words in plain, words
     assert "every second" not in plain and "makers of" not in plain
+
+
+def test_the_forms_say_how_to_write_a_formula_and_an_amount_of_money() -> None:
+    forms = ROOT / ".github" / "ISSUE_TEMPLATE"
+    course, question = (
+        " ".join((forms / name).read_text(encoding="utf-8").split())
+        for name in ("course.yml", "question.yml")
+    )
+    money = "A plain dollar sign starts a formula, so write an amount of money as `\\$20`."
+    assert course.count(money) == question.count(money) == 1
+    # Where a formula or an answer would go wrong otherwise, the form and the example file say
+    # what the page says.
+    lines = (ROOT / "examples" / "question-file.toml").read_text(encoding="utf-8").splitlines()
+    example = " ".join(" ".join(line.removeprefix("#") for line in lines).split())
+    page = re.sub(r"</?code>", "", " ".join(COURSE_FILE_RULES))
+    for words in (
+        "without a space directly inside them",
+        "three primes in a row would end the text: write a third derivative as",
+    ):
+        assert words in course and words in example and words in page, words
+    for shown in (course, example, page):
+        assert "f^{(3)}(x)" in shown and re.search(r"never (as )?a decimal", shown)
+    # The line that the form of a course shows is read, and its formulas are drawn.
+    assert "between three single quotes" in course
+    [line] = re.findall(r"`(prompt = '''.*?''')`", course)
+    [read] = parse_question_file(
+        'name = "trial"\nsubject = "differential_calc"\n[[question]]\n'
+        f'{line}\nkind = "number"\nanswer = "3/2"\n'
+    ).questions
+    assert "\\frac" in read.prompt and "f'(3)" in read.prompt
+    assert "<code>" not in text_with_math(read.prompt)
+    # The example file is named with its address, and it is there.
+    [(name, address)] = re.findall(r"\[([^\]]+)\]\((https://[^)]+)\)", course)
+    assert (ROOT / name).is_file()
+    code = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert address == f"{code['project']['urls']['Repository']}/blob/HEAD/{name}"
 
 
 def test_the_services_name_the_form() -> None:

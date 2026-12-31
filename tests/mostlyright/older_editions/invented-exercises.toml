@@ -1,0 +1,29 @@
+# Invented for the tests: nobody sent these exercises in.  The edition beside this file was made
+# from it by the first version of the reader of question files.  Do not make it again.
+name = "invented-exercises"
+subject = "algebra"
+
+[[question]]
+prompt = "Divide $x^3 - 1$ by $x - 1$."
+kind = "expression"
+variables = ["x"]
+answer = "x^2 + x + 1"
+student_answer = "x^2 - x + 1"
+
+[[question]]
+prompt = "A pen costs $2 and a book costs $11. Give the two prices in dollars, the pen first."
+kind = "tuple"
+answer = ["2", "11"]
+
+[[question]]
+prompt = "Find all real solutions of $4x^2 = 3$."
+kind = "set"
+answer = ["sqrt(3)/2", "-sqrt(3)/2"]
+
+[[question]]
+prompt = "Find the indefinite integral of $3x^2 + 2$ with respect to $x$."
+subject = "integral_calc"
+kind = "antiderivative"
+variables = ["x"]
+integrand = "3x^2 + 2"
+answer = "x^3 + 2x"

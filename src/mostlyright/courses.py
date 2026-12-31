@@ -64,7 +64,7 @@ from .edition import (
     load_edition,
     packaged_editions,
 )
-from .question_file import QuestionFileError, edition_of
+from .question_file import QuestionFileError, edition_of, same_edition
 from .questions import Question
 from .readers import (
     _ENTRY,
@@ -145,11 +145,14 @@ def course_number(name: str) -> int:
 # --------------------------------------------------------------------------
 
 
-def parse_course(raw: Mapping[str, Any], *, packaged: bool = False) -> Course:
+def parse_course(
+    raw: Mapping[str, Any], *, packaged: bool = False, version: str = COURSE_GENERATOR
+) -> Course:
     """Make a course from the content of its file; every answer is computed again.
 
     A packaged course does not change, so its name is refused unless `packaged` says that
-    this is the file of the packaged course itself.
+    this is the file of the packaged course itself.  `version` is the generator version of the
+    edition: a course that was taken in before is made again with its own.
 
     Raises:
         QuestionFileError: the file has problems; all of them are named.
@@ -179,7 +182,7 @@ def parse_course(raw: Mapping[str, Any], *, packaged: bool = False) -> Course:
             for entry in entries
         ]
     try:
-        edition = edition_of(plain, COURSE_GENERATOR, confirm=confirm, label="exercise {}".format)
+        edition = edition_of(plain, version, confirm=confirm, label="exercise {}".format)
     except QuestionFileError as error:
         raise QuestionFileError([*problems, *error.problems]) from error
     if problems:
@@ -355,9 +358,9 @@ def recheck_course(name_or_path: str) -> list[str]:
     """
     edition, raw, _ = _found(name_or_path)
     try:
-        again = parse_course(raw, packaged=True).edition
+        again = parse_course(raw, packaged=True, version=edition.generator_version).edition
     except QuestionFileError as error:
         return list(error.problems)
-    if again != edition:
+    if not same_edition(again, edition):
         return [f"{edition.name}: the file of the course gives another edition than the one stored"]
     return []
