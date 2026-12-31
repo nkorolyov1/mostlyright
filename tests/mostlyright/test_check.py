@@ -196,6 +196,25 @@ def test_reply_cut_off_is_not_a_wrong_answer() -> None:
     assert (verdict.outcome, verdict.reason) == (Outcome.INVALID, "truncated")
 
 
+@pytest.mark.parametrize(
+    ("reply", "reference", "notes"),
+    [
+        ("First, a rough guess.\nAnswer: 5\nBut let me check this more carefully, since", "7", ()),
+        ("The intermediate value is \\boxed{5}. Now the second step gives", "7", ("boxed",)),
+        # The reply ends while its answer line is being written.
+        ("Adding the two parts gives the sum.\nANSWER: 12", "127", ()),
+    ],
+    ids=["a first guess", "a box in the middle", "inside the answer line"],
+)
+def test_a_reply_cut_off_after_an_answer_line_or_a_box_is_judged_by_it(
+    reply: str, reference: str, notes: tuple[str, ...]
+) -> None:
+    """The check of method 0.2: a reply counts as cut off only when it has neither of the two."""
+    verdict = check_answer(reply, AnswerSpec("number", reference), stop_reason="max_tokens")
+    assert (verdict.outcome, verdict.reason) == (Outcome.INCORRECT, "different")
+    assert verdict.notes == notes
+
+
 def test_reply_stopped_by_the_provider_is_declined() -> None:
     verdict = check_answer("", SEVEN_THIRDS, stop_reason="content_filter")
     assert (verdict.outcome, verdict.reason) == (Outcome.DECLINED, "provider_refusal")

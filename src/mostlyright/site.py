@@ -21,8 +21,9 @@ from __future__ import annotations
 import hashlib
 import re
 import tomllib
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from html import escape, unescape
 from importlib import resources
 from typing import Any
@@ -104,6 +105,7 @@ from .page import (
     long_date,
     mail_link,
     marks,
+    measured_labels,
     menu,
     method_rules,
     names_list,
@@ -159,6 +161,7 @@ from .report import (
     Agreement,
     CourseExercise,
     CourseReport,
+    Part,
     ReadersQuestion,
     ReadersReport,
     Report,
@@ -247,6 +250,76 @@ def plan() -> list[Step]:
         Step(when=" ".join(str(item["when"]).split()), text=" ".join(str(item["text"]).split()))
         for item in data.get("step", [])
     ]
+
+
+@dataclass(frozen=True, slots=True)
+class Fixed:
+    """The commit with which question types and rules were in the program (see `commits.toml`)."""
+
+    #: The first characters of its hash, and the time that it carries.
+    commit: str
+    time: datetime
+    #: The same for question types that were in the program before their set had a table.
+    types: tuple[str, datetime] | None = None
+
+
+def fixed_by() -> dict[tuple[str, str, str], Fixed]:
+    """Return when the question types and the rules of each set and test came into the program.
+
+    The key is the part of the report, the version of the question types or of the test, and
+    the version of the method.
+    """
+    return {
+        (str(item["part"]), str(item["version"]), str(item["method"])): Fixed(
+            str(item["commit"]),
+            item["time"],
+            (str(item["types"]["commit"]), item["types"]["time"]) if "types" in item else None,
+        )
+        for item in _commits()["fixed"]
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class Extended:
+    """A later commit that extended the rules of a version of the method (see `commits.toml`)."""
+
+    #: The version of the method.
+    method: str
+    #: The first characters of the hash of the commit, and the time that it carries.
+    commit: str
+    time: datetime
+    #: How the rules were extended, as a sentence without its point.
+    what: str
+
+
+def extended_by() -> list[Extended]:
+    """Return the commits that extended the rules after they had come into the program."""
+    return [
+        Extended(
+            str(item["method"]),
+            str(item["commit"]),
+            item["time"],
+            " ".join(str(item["what"]).split()),
+        )
+        for item in _commits().get("extended", [])
+    ]
+
+
+def random_values() -> dict[str, tuple[int, datetime] | None]:
+    """Return the public random value from which each edition was drawn, by its digest.
+
+    It is the number of the pulse and its time, and None for an edition with an empty salt.
+    """
+    return {
+        str(item["sha256"]): (int(item["pulse"]), item["time"]) if "pulse" in item else None
+        for item in _commits()["edition"]
+    }
+
+
+def _commits() -> dict[str, Any]:
+    return tomllib.loads(
+        (resources.files("mostlyright") / "commits.toml").read_text(encoding="utf-8")
+    )
 
 
 _LEAD = re.compile(r'<p class="lead">(.*?)</p>', re.DOTALL)
@@ -3187,6 +3260,298 @@ def _versions(report: Report) -> _Part:
     )
 
 
+#: The columns of the table of what was fixed before what.
+_FIXED_COLUMNS = ("Set or test", "Question types and rules", "Public random value", "First run")
+
+#: What a cell of that table says when neither the program nor a log has the time.
+_NOT_RECORDED = "Not recorded"
+
+#: What its cell on the public random value says when the questions were drawn without one.
+_NO_VALUE = "None"
+
+
+def first_runs(
+    report: Report, parts: Sequence[Part], tests: Mapping[str, Sequence[Part]]
+) -> dict[str, datetime]:
+    """Return when the first run of each set of questions and of each test began.
+
+    The key is the part of the report, as in `commits.toml`.  The first run is the one with
+    the earliest log that holds a scored answer to the same questions, under the same version
+    of the method and of the test, whether the report shows this run or not: a newer run can
+    have taken its place.  A set or a test without such a log is left out.
+
+    Args:
+        report: the report.
+        parts: the logs of the questions of the guide and of its other editions.
+        tests: the logs of each further test, by the name of its part of the report.
+    """
+    found = {
+        part: _started(log for log in parts if _answers(log, shown))
+        for part, shown in (("guide", report), *editions(report))
+    }
+    # A further test takes its questions from the edition of the guide.
+    for part, test in (
+        ("suggestion", report.suggestion),
+        ("pictures", report.pictures),
+        ("graphs", report.graphs),
+    ):
+        if test is not None:
+            found[part] = _started(
+                log
+                for log in tests.get(part, ())
+                if _answers(log, report) and log.test_version == test.version
+            )
+    return {part: time for part, time in found.items() if time is not None}
+
+
+def _answers(log: Part, report: Report) -> bool:
+    """Tell whether a log is of the questions of a report, under its version of the method."""
+    mine, theirs = log.condition, report.condition
+    return (mine.edition_sha256, mine.method_version) == (
+        theirs.edition_sha256,
+        theirs.method_version,
+    )
+
+
+def _started(logs: Iterable[Part]) -> datetime | None:
+    """Return the start of the earliest of these logs that holds a scored answer, or None."""
+    times = []
+    for log in logs:
+        if not log.scored:
+            continue
+        try:
+            time = datetime.fromisoformat(log.created)
+        except ValueError:
+            continue
+        times.append(time if time.tzinfo is not None else time.replace(tzinfo=UTC))
+    return min(times, default=None)
+
+
+def _minute(time: datetime) -> str:
+    """Return a moment in UTC as a day and a time, such as 21 December 2026, 10:56."""
+    time = time.astimezone(UTC)
+    return f"{long_date(time.date().isoformat())}, {time:%H:%M}"
+
+
+#: The address of a repository on GitHub, without the end that it can have for git.
+_ON_GITHUB = re.compile(r"(https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?")
+
+
+def _in_repository(code_link: str | None, path: str, words: str) -> str:
+    """Return words, as a link to a place in the repository when its address is known.
+
+    On GitHub the address of a commit or of a file follows from that of the repository;
+    elsewhere it differs, and without the address of the code there is none.
+
+    Args:
+        code_link: the address of the code of the guide, when it is given.
+        path: the way to the place, such as `commit/2ff761d`.
+        words: what the link says, as HTML.
+    """
+    found = _ON_GITHUB.fullmatch(code_link or "")
+    if found is None:
+        return words
+    return f'<a href="{escape(f"{found.group(1)}/{path}", quote=True)}">{words}</a>'
+
+
+def _committed(commit: str, time: datetime, code_link: str | None) -> str:
+    """Return the time of a commit, and the commit itself: a link where it can be one."""
+    named = _in_repository(code_link, f"commit/{commit}", f"<code>{escape(commit)}</code>")
+    return f"{_minute(time)} (commit&nbsp;{named})"
+
+
+@dataclass(frozen=True, slots=True)
+class _Compared:
+    """A set of questions or a test: what was fixed, and when its first run began."""
+
+    title: str
+    #: Its name in a sentence.
+    named: str
+    fixed: Fixed | None
+    #: The cell on the public random value from which its questions were drawn.
+    value: str
+    #: The start of its first run (see `first_runs`).
+    first: datetime | None
+
+    @property
+    def came_first(self) -> bool | None:
+        """Return whether the commit carries an earlier time than the run; None if unknown."""
+        if self.fixed is None or self.first is None:
+            return None
+        return self.fixed.time < self.first
+
+    @property
+    def types_came_first(self) -> bool:
+        """Return whether its question types came before the run, and its own table after it."""
+        if self.fixed is None or self.first is None or self.fixed.types is None:
+            return False
+        return self.fixed.types[1] < self.first < self.fixed.time
+
+    def cells(self, code_link: str | None) -> tuple[str, str, str]:
+        """Return the cells of its row, after its name; the commits are links to the code."""
+        first = _minute(self.first) if self.first is not None else _NOT_RECORDED
+        if self.fixed is None:
+            return _NOT_RECORDED, self.value, first
+        came_in = _committed(self.fixed.commit, self.fixed.time, code_link)
+        if self.fixed.types is not None:
+            came_in += f"; question types since {_committed(*self.fixed.types, code_link)}"
+        return came_in, self.value, first
+
+
+def _compared(report: Report, began: Mapping[str, datetime]) -> list[_Compared]:
+    """Return the sets and the tests of a report, with what the program records of each.
+
+    `began` holds the start of their first runs (see `first_runs`).
+    """
+    guide, known, values = report.condition, fixed_by(), random_values()
+    shown = [("guide", "Questions of the guide", guide.generator_version, guide)]
+    shown += [
+        (part, OTHERS[part].title, other.condition.generator_version, other.condition)
+        for part, other in editions(report)
+    ]
+    # A further test takes its questions from the edition of the guide.
+    shown += [
+        (part, title, test.version, guide)
+        for part, title, test in (
+            ("suggestion", "Wrong-suggestion test", report.suggestion),
+            ("pictures", "Picture test", report.pictures),
+            ("graphs", "Graph test", report.graphs),
+        )
+        if test is not None
+    ]
+    rows = []
+    for part, title, version, condition in shown:
+        value = values.get(condition.edition_sha256)
+        if value is not None:
+            pulse, time = value
+            drawn_from = f"{_minute(time)} (pulse&nbsp;{pulse})"
+        else:
+            drawn_from = _NO_VALUE if condition.edition_sha256 in values else _NOT_RECORDED
+        rows.append(
+            _Compared(
+                title=title,
+                named=OTHERS[part].named
+                if part in OTHERS
+                else f"the {title[0].lower()}{title[1:]}",
+                fixed=known.get((part, version, condition.method_version)),
+                value=drawn_from,
+                first=began.get(part),
+            )
+        )
+    return rows
+
+
+def _order_of(rows: Sequence[_Compared]) -> str:
+    """Return the sentences on which of the commits came before the first run of their row.
+
+    They follow from comparing the times; empty when no row has both.
+    """
+    before = [row.named for row in rows if row.came_first]
+    partly = [row.named for row in rows if row.types_came_first]
+    after = [row.named for row in rows if row.came_first is False and not row.types_came_first]
+    said = []
+    if before:
+        said.append(
+            f"The commit carries an earlier time than the first run for {names_list(before)}."
+        )
+    if after:
+        start = "It does not" if before else "The commit carries no earlier time than the first run"
+        said.append(
+            f"{start} for {names_list(after)}: there, the history of the program does not show "
+            "that the rules were fixed when the first run began."
+        )
+    if partly:
+        said.append(
+            f"For {names_list(partly)}, the question types were in the program before the first "
+            "run; the commit that brought a separate table, with its own number of pairs, came "
+            "after that run had begun."
+        )
+    return " ".join(said)
+
+
+def _fixed_before(
+    report: Report, began: Mapping[str, datetime], code_link: str | None = None
+) -> list[_Part]:
+    """Return what was fixed before what as a part, when the program has something to compare.
+
+    The commits and the random values come from `commits.toml` and the starts of the first
+    runs, `began`, from the logs (see `first_runs`); every sentence on their order comes from
+    comparing the two.
+    """
+    rows = _compared(report, began)
+    order = _order_of(rows)
+    if not order:
+        return []
+    extended = ""
+    for later in extended_by():
+        begun = [row.named for row in rows if row.first is not None and row.first < later.time]
+        if begun and later.method == report.condition.method_version:
+            extended += (
+                f"<p>On {_committed(later.commit, later.time, code_link)}, {escape(later.what)}. "
+                f"For {names_list(begun)} this came after the first run had begun.</p>"
+            )
+    beacon = (
+        " The time of a random value is set by a public beacon, the NIST Randomness Beacon, which "
+        "gives out a new value every minute: the questions drawn from a value could not be known "
+        "before that minute."
+        if any("pulse" in row.value for row in rows)
+        else ""
+    )
+    none = (
+        f" {_NO_VALUE} means that no public random value was used to draw the questions."
+        if any(row.value == _NO_VALUE for row in rows)
+        else ""
+    )
+    unknown = (
+        f" Where the table says {_NOT_RECORDED}, neither the program nor a log gives the time."
+        if any(_NOT_RECORDED in row.cells(code_link) for row in rows)
+        else ""
+    )
+    more = _in_repository(
+        code_link,
+        "blob/HEAD/docs/METHOD.md#what-was-fixed-before-what",
+        "Section 7 of the method document",
+    )
+    head = "".join(f'<th scope="col">{column}</th>' for column in _FIXED_COLUMNS)
+    body = "".join(
+        f'<tr><th scope="row">{row.title}</th>'
+        + "".join(
+            f'<td{column_label(column)} class="text">{cell}</td>'
+            for column, cell in zip(_FIXED_COLUMNS[1:], row.cells(code_link), strict=True)
+        )
+        + "</tr>"
+        for row in rows
+    )
+    return [
+        _Part(
+            "What was fixed before what",
+            "fixed",
+            body=(
+                "<p>The program is kept in a repository, in which every saved state, a commit, "
+                "carries a time. For each of the guide\u2019s own sets of questions and tests that "
+                "has results, the table sets three times beside each other: that of the commit "
+                "with which the question types and the rules were in the program, that of the "
+                "public random value from which the questions were drawn, and the start of the "
+                "first run. The first run is the one with the earliest log at hand that holds a "
+                "scored answer, whether the tables of results still show this run or not; runs "
+                "under another version of the method or of a test are left out. All times are in "
+                "UTC.</p>"
+                f"<p>{order}</p>{extended}"
+                "<p>The time of a commit is set by the computer on which it is made, and it is not "
+                "the time at which others could first read it. The time of a run is its start, as "
+                f"its log gives it, not its first answer.{beacon}{none}{unknown} {more}, which is "
+                "kept with the program, says more.</p>"
+            ),
+            wide=(
+                '<div class="scroll stacks"><table class="versions">'
+                f"<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>"
+            ),
+            on_heading=True,
+            short="What came first",
+        )
+    ]
+
+
 def _changes() -> _Part:
     """Return what changed in the guide, by day, the newest first; each day is shown once."""
     items, last, same = "", "", '<li class="same-day">'
@@ -3263,9 +3628,18 @@ def _in_groups(groups: Sequence[tuple[str, str]]) -> str:
 
 
 def _method_page(
-    report: Report, *, report_link: str | None = None, contact: str | None = None
+    report: Report,
+    *,
+    report_link: str | None = None,
+    contact: str | None = None,
+    code_link: str | None = None,
+    began: Mapping[str, datetime] | None = None,
 ) -> _Page:
-    """Return the method, the rule of the question of the day, and the versions."""
+    """Return the method, the rule of the question of the day, and the versions.
+
+    With `began`, the starts of the first runs (see `first_runs`), it says what was fixed
+    before what.
+    """
     inner = (
         "<h1>Method</h1>"
         '<p class="lead">How the questions are made, how an answer is checked, when a warning '
@@ -3288,6 +3662,8 @@ def _method_page(
         settings='listed under <a href="../data/#runs">Runs</a>',
         plan=with_plan(report.labels.values()),
         efforts=efforts_shown(report),
+        models=measured_labels(report),
+        described='on the <a href="../">main page</a>',
     )
     harder = (
         "<li>The harder question of the day is chosen in the same way among the harder questions. "
@@ -3323,6 +3699,7 @@ def _method_page(
         _Part("The question of the day", "day", body=daily),
         *_mistakes(report_link, contact),
         _versions(report),
+        *(_fixed_before(report, began, code_link) if began else []),
         _changes(),
     ]
     return _Page("Method", "method/", "../", "method", inner, _parts(parts), bar=_bar(parts))
@@ -4561,6 +4938,7 @@ def render_site(
     site: Site,
     author: str | None = None,
     code_link: str | None = None,
+    began: Mapping[str, datetime] | None = None,
     logs: bool = False,
     edition_files: Collection[str] = (),
     published: Published | None = None,
@@ -4576,6 +4954,8 @@ def render_site(
             far gets a page.
         site: the public address of the main page, for the citations.
         author, code_link: as for `page.render_page`.
+        began: when the first run of each set of questions and of each test began (see
+            `first_runs`); without it the page Method does not say what was fixed before what.
         logs: the logs are published in the folder `logs` beside the main page.
         edition_files: the editions whose files are written into the folder `editions`
             beside the main page, by the names of their parts of the report; empty for the
@@ -4587,7 +4967,11 @@ def render_site(
         "use/index.html": _use(report, daily, site=site, code_link=code_link),
         f"{VERIFY_ADDRESS}index.html": _check(),
         "method/index.html": _method_page(
-            report, report_link=site.report_link, contact=site.contact
+            report,
+            report_link=site.report_link,
+            contact=site.contact,
+            code_link=code_link,
+            began=began,
         ),
         "data/index.html": _data(
             report,

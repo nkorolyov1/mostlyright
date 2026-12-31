@@ -29,9 +29,10 @@ import json
 import re
 import uuid
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from fractions import Fraction
 from html import escape
 from importlib import resources
 from itertools import combinations
@@ -117,6 +118,7 @@ from .report import (
     unfinished_note,
     warning_needs,
 )
+from .stats import binomial_upper_tail, smallest_count_with_tail_below, wilson_interval
 from .suggestion import EVERY_QUESTION_VERSION
 
 _MONTHS = (
@@ -5227,6 +5229,18 @@ def with_plan(labels: Iterable[Mapping[str, Any]]) -> bool:
     return any(label.get("cost") == "plan" for label in labels)
 
 
+def measured_labels(report: Report) -> list[Mapping[str, Any]]:
+    """Return the label of every model with a counted answer; an unknown model has an empty one."""
+    courses = [course.results for course in report.courses or () if course.results is not None]
+    tables = (report, *(other for _, other in editions(report)), *courses)
+    measured = {result.model for table in tables for result in table.models}
+    for test in (report.pictures, report.graphs):
+        measured |= {result.model for result in test.models} if test is not None else set()
+    if report.readers is not None:
+        measured |= {run.model for run in report.readers.runs}
+    return [report.labels.get(model, {}) for model in sorted(measured)]
+
+
 @dataclass(frozen=True, slots=True)
 class MethodRules:
     """The method in brief, and what the guide does not show."""
@@ -5277,6 +5291,89 @@ COURSES_METHOD = (
 )
 
 
+def _measured_limit(models: Collection[Mapping[str, Any]], where: str) -> str:
+    """Return the limit on the models without a result, as an item of a list.
+
+    `models` holds the label of each model that has one: while none has, the item is empty,
+    because the tables can name a model that is still to be asked.  `where` says where the
+    page describes the models.  How the ones with results are asked is said only when each
+    label bears it out.
+    """
+    if not models:
+        return ""
+    described = f" (see Models in this guide {where})" if any(models) else ""
+    free = all(label.get("cost") in ("free", "plan") for label in models)
+    asked = (
+        f" The model{'s' * (len(models) != 1)} with results so far can be asked without paying "
+        "for each answer."
+        if free
+        else ""
+    )
+    return (
+        f"<li>The guide has results only for models that its tables name{described}.{asked} A "
+        "model that the tables do not name has no result here, whatever chat app it is "
+        "behind.</li>"
+    )
+
+
+def _needed_wrong(rules: Mapping[str, Any], questions: int, pairs: int) -> str:
+    """Return how the count of wrong answers that a warning needs grows with the pairs tested.
+
+    It gives the count that holds for so many pairs and the next one, each with all the
+    numbers of pairs for which it holds; empty when no such count exists.
+    """
+    threshold = Fraction(str(rules["warning_threshold"]))
+    level = Fraction(str(rules["family_alpha"]))
+    needed = smallest_count_with_tail_below(questions, threshold, level / pairs)
+    if not needed or needed >= questions:
+        return ""
+    # So many wrong answers are enough as long as the level, divided by the pairs, is not
+    # below their p-value.
+    before, last, further = (
+        int(level / binomial_upper_tail(count, questions, threshold))
+        for count in (needed - 1, needed, needed + 1)
+    )
+    return (
+        f": with {questions} questions in a subject, {needed} wrong answers while {before + 1} to "
+        f"{last} pairs are tested, and {needed + 1} while {last + 1} to {further} are"
+    )
+
+
+def _reading_limits(rules: Mapping[str, Any]) -> str:
+    """Return what the tables, the warnings and the leading groups cannot show, as items of a list.
+
+    Their numbers follow from the rules, apart from the share of equal models that are told
+    apart: `mostlyright power --leading` simulates it, and a test holds the words to it.
+    """
+    confidence = rules["interval_confidence"]
+    few, many = (percent(wilson_interval(0, asked, confidence)[1]) for asked in (200, 1200))
+    level = percent(rules["family_alpha"], 0)
+    return (
+        "<li>A set of questions can hold answers from the models of one maker only; its table "
+        "names them. Such a set says nothing about other models.</li>"
+        "<li>Where every model answers nearly every question of a set correctly, the set cannot "
+        "rank these models, and none comes near the "
+        f"{percent(rules['warning_threshold'], 0)} of the warning. A count of 0 wrong answers "
+        f"leaves room for a true share of up to {few} with 200 questions and {many} with 1,200 "
+        f"({percent(confidence, 0)} interval). Such a table gives a bound, not a difference.</li>"
+        f"<li>The level of {level} holds for the warnings of one set of questions or one test in "
+        "one report. It does not hold for all sets and tests together, nor for the reports of many "
+        "days. The number of pairs grows as runs finish, and with it the count that a warning "
+        f"needs{_needed_wrong(rules, 200, 60)}. A warning at that boundary can disappear without "
+        "a new answer of that model.</li>"
+        "<li>The leading group is not a ranking test. The top model is chosen from the same "
+        "answers on which it is then compared. Among models that are in truth equal, one can "
+        "therefore be put outside the group more often than its level suggests. For models that "
+        "each answer every question right with the same chance, independently of each other, this "
+        "happens in about one subject in ten with ten models, 200 questions and 90% right, and "
+        "rarely when nearly all answers are right. A place outside the group is a pointer, not a "
+        "finding.</li>"
+        "<li>A question whose request failed can be asked again, while a scored answer is never "
+        "replaced by a later one of the same run. If failures depend on the question, the answers "
+        "that count are not a random draw of what the model would say.</li>"
+    )
+
+
 def method_rules(
     rules: Mapping[str, Any],
     pairs: int | None,
@@ -5295,6 +5392,8 @@ def method_rules(
     settings: str = "listed above",
     plan: bool = False,
     efforts: bool = False,
+    models: Collection[Mapping[str, Any]] = (),
+    described: str = "above",
 ) -> MethodRules:
     """Return the method and its limits; pairs is None or 0 when nothing was tested yet.
 
@@ -5302,7 +5401,8 @@ def method_rules(
     it has courses that were sent in; settings, where
     the settings of the runs are listed, as HTML; plan, whether a
     model is asked with a subscription; efforts, whether the tables show at which
-    effort each run was made.
+    effort each run was made; models, the label of each model that was measured (see
+    `measured_labels`), and described, where the page has the table of them, as HTML.
     """
     asked = (
         f"<li>{escape(PLAN_NOTE)}</li><li>When a reply of such a model is cut off, the program "
@@ -5329,6 +5429,7 @@ def method_rules(
         else f"Every question is put to a model once{each}."
     )
     threshold = percent(rules["warning_threshold"], 0)
+    level = percent(rules["family_alpha"], 0)
     tested = (
         "the number of pairs of model and subject that are tested"
         if not pairs
@@ -5351,10 +5452,14 @@ def method_rules(
         "reference by exact arithmetic and 40-digit evaluation. No model takes part in the "
         "check.</li>"
     )
-    warnings = (
+    decisions = (
         f"<li>A warning is given when an exact one-sided binomial test shows a share of wrong "
-        f"answers above {threshold}. The test level is {percent(rules['family_alpha'], 0)} "
-        f"divided by {tested}.</li>"
+        f"answers above {threshold}. The test level is {level} divided by {tested}.</li>"
+        "<li>The leading group of a subject is the model with the most right answers and every "
+        "model that an exact paired test on the same questions does not show to be worse; the "
+        f"level is {level} divided by the number of comparisons in the subject. A model with more "
+        f"than {percent(rules['maximum_invalid_share'], 0)} unreadable replies in the subject "
+        "takes no part.</li>"
         f"<li>No decision is made on fewer than {rules['minimum_questions']} questions in a "
         "subject, or on a run that does not cover every question of the subject.</li>"
     )
@@ -5367,18 +5472,19 @@ def method_rules(
         "proofs, explanations, essays or the quality of teaching.</li>"
         "<li>A subject here is a set of question types, not a whole course. A low share of "
         "wrong answers does not mean that a model is right elsewhere.</li>"
+        f"{_measured_limit(models, described)}"
         f"<li>Models were run once{' at each effort shown' if efforts else ''}, through "
         "their programming interface or, where the table of "
         f"models says so, through a program of their maker, with the settings {settings}. A chat "
         "product built on the same model may behave differently.</li>"
         "<li>The option to answer UNKNOWN changes behaviour. Results with and without it are "
-        "not compared with each other.</li>"
+        f"not compared with each other.</li>{_reading_limits(rules)}"
     )
     return MethodRules(
         groups=(
             ("" if question_file else "The check", origin),
             ("The check", check),
-            ("Warnings", warnings),
+            ("Warnings and leading groups", decisions),
             ("Runs and efforts", runs),
             ("Models marked Subscription", asked),
             *((group, method) for group, (method, _) in further),
@@ -6804,6 +6910,7 @@ def render_page(
         graphs=report.graphs,
         plan=with_plan(report.labels.values()),
         efforts=efforts_shown(report),
+        models=measured_labels(report),
     )
     # Warnings come right after the table; when there is none, the sentence that
     # says so goes with the details.

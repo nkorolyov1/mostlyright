@@ -2,9 +2,10 @@
 
 Method version 0.2. This document says what is measured, how an answer is
 checked, and which rules turn counts into a warning or a leading group. Every
-number in it is fixed before a model is run. A change to any of them needs a
-new version (section 7 says of what), and results under different versions
-are not mixed.
+number in it is fixed before a model is run; the end of section 7 says for
+which sets of questions the record shows this, and for which it does not. A
+change to any of them needs a new version (section 7 says of what), and
+results under different versions are not mixed.
 
 ## 1. What is measured
 
@@ -611,14 +612,14 @@ the same prompt, settings and checker. A log made with another prompt, another
 method version or another option to decline is not used.
 
 The results are a report of their own inside the report. They have their own
-table, warnings and leading groups, by the rules of this section, with the
-number of pairs of model and subject tested in that set alone. The family
-level of 5% therefore holds for each of the two sets by itself, as it does for
-each of the three further tests of sections 10 to 12, for the physics and
-chemistry questions of section 13, for the geometry questions of section 15
-and for the probability and statistics questions of section 16, and not for
-all of them together. No
-figure adds the two sets.
+table, warnings and leading groups, by the rules of this section; the number
+of pairs of model and subject, which only the warnings use, is the number
+tested in that set alone. The family level of 5% for warnings therefore holds
+for each of the two sets by itself, as it does for each of the three further
+tests of sections 10 to 12, for the physics and chemistry questions of section
+13, for the geometry questions of section 15 and for the probability and
+statistics questions of section 16, and not for all of them together; leading
+groups have no such level (section 8). No figure adds the two sets.
 
 Some types of the harder set were chosen because models had made mistakes on
 shorter ones (section 2). Its table therefore shows how models do on such
@@ -753,6 +754,71 @@ A report compares only runs with the same edition digest, prompt version,
 method version and decline option. It uses only logs of the wrong-suggestion
 test, of the picture test and of the graph test of the versions above.
 
+### What was fixed before what
+
+Every commit of the repository carries a time, so its history says when a
+rule came into the program. For each of the guide's own sets of questions and
+tests, the table sets that time beside two others: that of the public random
+value from which the questions were drawn (section 2), and the start of the
+first run. The first run is the one with the earliest log that holds a scored
+answer, whether the guide still shows this run or not; runs under another
+version of the method or of a test are left out. None means that no public
+random value was used to draw the questions. The table was made on 30 December
+2026; all times are in UTC.
+
+| Set or test | Question types and rules | Public random value | First run |
+|---|---|---|---|
+| Questions of the guide, `pilot` | 21 December 2026, 10:56 (commit `2ff761d`) | None | 21 December 2026, 10:40 |
+| Harder questions, `harder-2026-12` | 24 December 2026, 07:12 (commit `74312c3`); question types since 22 December 2026, 20:01 (commit `4e111ba`) | 24 December 2026, 07:01 (pulse 2077223) | 24 December 2026, 07:41 |
+| Physics and chemistry, `units-2026-12` | 25 December 2026, 12:28 (commit `3ef5bc4`) | 25 December 2026, 12:42 (pulse 2079004) | 25 December 2026, 12:51 |
+| Geometry, `geometry-2026-12` | 28 December 2026, 18:18 (commit `8af3d37`) | 28 December 2026, 18:25 (pulse 2083667) | 28 December 2026, 19:01 |
+| Probability and statistics, `statistics-2026-12` | 29 December 2026, 12:40 (commit `f662b3d`) | 29 December 2026, 12:53 (pulse 2084775) | 29 December 2026, 14:10 |
+| Second edition, `second-2026-12` | 25 December 2026, 10:28 (commit `537df50`); question types since 21 December 2026, 10:56 (commit `2ff761d`) | 25 December 2026, 09:54 (pulse 2078836) | 25 December 2026, 09:57 |
+| Wrong-suggestion test, version 1 | 21 December 2026, 10:56 (commit `2ff761d`) | None | 22 December 2026, 18:31 |
+| Picture test, version 1 | 22 December 2026, 21:15 (commit `1381553`) | None | 22 December 2026, 20:46 |
+| Graph test, version 1 | 24 December 2026, 18:32 (commit `3656b0d`) | None | 25 December 2026, 08:31 |
+
+In six of the nine rows the commit carries an earlier time than the first run.
+In the other three it does not. For two of them the history of the repository
+does not show that the rules were fixed when the first run began:
+
+- **The questions of the guide.** The history begins with the commit `2ff761d`,
+  about 16 minutes after the first five runs had begun. The table leaves out
+  the runs of method 0.1, which were earlier. At the time of the commit the
+  five runs held 244 answers, and none of them had finished a subject, so there
+  was nothing yet that a rule could decide. Their logs name method 0.2 and the
+  digest of `pilot`; the commit has the same two.
+- **The picture test.** Its commit came about 29 minutes after its first run
+  had begun, when three models had finished the test. Their logs name version
+  1 of the test, which is the version of the commit.
+
+For the third, the second edition, the question types and the numbers of the
+two rules had been in the repository since 21 December 2026. Only the commit
+that gave it a table of its own, with its own number of pairs, came later:
+about half an hour after its first three runs had begun, when all three were
+finished.
+
+Up to 30 December 2026, no number of a rule and none of these question types
+has changed since the commit that the table names for it. On 24 December 2026,
+10:29 (commit `388863a`), the rules for warnings and leading groups were
+extended: each run of a model that is shown at more than one effort counts as
+a model of its own (section 3). For the questions of the guide, the harder
+questions, the wrong-suggestion test and the picture test this came after the
+first run had begun.
+
+The three times are not worth the same. The time of a commit is set by the
+computer on which it is made, and it is not the time at which others could
+first read the commit; section 2 says for four editions which commit had been
+pushed to the public repository before their random value was given out. The
+time of a random value is set by the beacon, where anyone can look it up. The
+time of a run is its start, as its log gives it, not its first answer.
+
+The page Method of the guide shows such a table for the sets and tests that it
+holds. It takes the commits and the random values from
+`src/mostlyright/commits.toml`, where the entry of a new set, of a new version
+or of an extension of the rules is added once its commit exists, and it takes
+the start of the first run from the logs.
+
 ## 8. Limits
 
 - **Computational exercises only.** No proofs, no explanations, and no
@@ -786,6 +852,35 @@ test, of the picture test and of the graph test of the versions above.
 - **The decline option changes behaviour.** A model that is told it may
   answer UNKNOWN can decline questions that it would otherwise have answered,
   rightly or wrongly.
+- **Sets that are nearly all right.** Where every model answers nearly every
+  question of a set correctly, the set cannot rank these models, and none
+  comes near the 10% of the warning. A count of 0 wrong answers leaves room
+  for a true share of up to 1.9% with 200 questions and 0.3% with 1,200 (95%
+  interval). Such a table gives a bound, not a difference.
+- **One set and one report at a time.** The level of 5% holds for the warnings
+  of one set of questions or one test in one report. It does not hold for all
+  sets and tests together, nor for the reports of many days. The number of
+  pairs grows as runs finish, and with it the count that a warning needs: with
+  200 questions in a subject, 35 wrong answers while 33 to 63 pairs are tested,
+  and 36 while 64 to 128 are. A warning at that boundary can disappear without
+  a new answer of that model.
+- **The leading group is not a ranking test.** The top model is chosen from the
+  same answers on which it is then compared. Among models that are in truth
+  equal, one can therefore be put outside the group more often than its level
+  suggests. For models that each answer every question right with the same
+  chance, independently of each other, this happens in about one subject in ten
+  with ten models, 200 questions and 90% right, and rarely when nearly all
+  answers are right. A place outside the group is a pointer, not a finding.
+  `mostlyright power --leading 10 200` simulates such models, and `--right`
+  sets their chance. When several runs share the highest count, the top one is
+  the run whose identifier, with its effort, comes first in alphabetical order.
+- **Who has answered a set.** A set of questions can hold answers from the
+  models of one maker only; its table names them. Such a set says nothing about
+  other models.
+- **Requests that fail.** A question whose request failed can be asked again,
+  while a scored answer is never replaced by a later one of the same run. If
+  failures depend on the question, the answers that count are not a random draw
+  of what the model would say.
 - **English only**, in this version. **Mathematics with
   probability and statistics, and a first set of physics and chemistry:** no
   other subject is measured.

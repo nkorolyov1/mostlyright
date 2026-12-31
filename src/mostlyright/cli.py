@@ -9,13 +9,14 @@ import errno
 import gzip
 import io
 import os
+import random
 import re
 import shutil
 import sys
 import tempfile
 import zipfile
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, date, datetime
 from fractions import Fraction
 from functools import cache
@@ -49,8 +50,8 @@ from .questions import (
     STATISTICS_GENERATOR_VERSION,
     UNITS_GENERATOR_VERSION,
 )
-from .rules import DEFAULT_RULES
-from .stats import binomial_upper_tail, smallest_count_with_tail_below
+from .rules import DEFAULT_RULES, decide_leading_group
+from .stats import binomial_upper_tail, mcnemar_exact, smallest_count_with_tail_below
 
 if TYPE_CHECKING:
     from .courses import Course
@@ -61,6 +62,14 @@ if TYPE_CHECKING:
 
 _TRUE_SHARES = (Fraction(5, 100), Fraction(10, 100), Fraction(15, 100), Fraction(20, 100),
                 Fraction(25, 100), Fraction(30, 100))  # fmt: skip
+
+#: What `power` takes for the numbers that are not given: the questions of a subject, the
+#: pairs tested, and with --leading the chance that a model answers a question right.
+_QUESTIONS, _PAIRS, _RIGHT = 200, 60, Fraction(9, 10)
+
+#: How many subjects `power --leading` simulates, and the seed of their random numbers.
+_SIMULATED_SUBJECTS = 4000
+_SIMULATION_SEED = 20261230
 
 
 def _build_edition(args: argparse.Namespace) -> int:
@@ -533,6 +542,17 @@ def _past_day(text: str) -> str:
     return day
 
 
+def _chance(text: str) -> Fraction:
+    """Accept a chance, a number from 0 to 1, as a decimal or as a fraction."""
+    try:
+        chance = Fraction(text)
+    except (ValueError, ZeroDivisionError):
+        chance = Fraction(-1)
+    if not 0 <= chance <= 1:
+        raise argparse.ArgumentTypeError("give a number from 0 to 1, such as 0.9")
+    return chance
+
+
 def _write(path: Path, content: str | bytes) -> None:
     """Write a file whole: a reader sees the old file or the new one, never a part.
 
@@ -625,6 +645,27 @@ def _no_report(
     elif not every:
         why = no_log(log_dir, every, unread)
     return f"No report from the logs begun by the end of {until} (UTC): {why}"
+
+
+def _first_runs(
+    report: Report, parts: Sequence[Part], test_parts: Callable[[str], Sequence[Part]]
+) -> dict[str, datetime]:
+    """Return when the first run of each set and of each test began (see `site.first_runs`).
+
+    The report may no longer show that run, so it is looked for in all the logs: `parts` are
+    those of the questions, and `test_parts` returns those of a further test, by its task.
+    """
+    from .report import GRAPH_TASK_NAME, PICTURE_TASK_NAME, SUGGESTION_TASK_NAME
+    from .site import first_runs
+
+    tests = (
+        ("suggestion", report.suggestion, SUGGESTION_TASK_NAME),
+        ("pictures", report.pictures, PICTURE_TASK_NAME),
+        ("graphs", report.graphs, GRAPH_TASK_NAME),
+    )
+    return first_runs(
+        report, parts, {part: test_parts(task) for part, test, task in tests if test is not None}
+    )
 
 
 def write_report(
@@ -819,6 +860,7 @@ def write_report(
             site=site,
             author=author,
             code_link=code_link,
+            began=_first_runs(report, parts[0], lambda task: read_parts(log_dir, task)[0]),
             logs=publish_logs,
             edition_files=edition_files,
             published=behind,
@@ -1195,24 +1237,105 @@ def _check(args: argparse.Namespace) -> int:
     return 0
 
 
-def _power(args: argparse.Namespace) -> int:
-    threshold = Fraction(args.threshold).limit_denominator(1000)
-    level = DEFAULT_RULES.family_alpha / args.pairs
-    needed = smallest_count_with_tail_below(args.questions, threshold, level)
+def _left_out(models: int, questions: int, right: Fraction) -> float:
+    """Return how often the leading group leaves out a model when all models are equal.
+
+    Each simulated model answers every question right with the same chance, independently
+    of the other models and of the other questions.  The rule of the guide decides on each
+    simulated subject, and the result is the share of the subjects in which it leaves out
+    at least one model.  The seed is fixed: the same command prints the same share.
+    """
+    # For one seed, random() gives the same numbers in every version of Python.
+    draw = random.Random(_SIMULATION_SEED).random
+    chance = float(right)
+    asked = [str(question) for question in range(questions)]
+    names = [str(model) for model in range(models)]
+    subjects = 0
+    for _ in range(_SIMULATED_SUBJECTS):
+        correct = {name: {question: draw() < chance for question in asked} for name in names}
+        subjects += any(not found.leading for found in decide_leading_group(correct).values())
+    return subjects / _SIMULATED_SUBJECTS
+
+
+def _power_of_leading(models: int, questions: int, right: Fraction) -> int:
+    """Print from which split on the leading group leaves a model out, and how often by chance."""
+    if models < 2:
+        print("A leading group compares at least two models.")
+        return 2
+    if questions < DEFAULT_RULES.minimum_questions:
+        print(
+            f"No leading group is decided on fewer than {DEFAULT_RULES.minimum_questions} "
+            "questions: ask more questions."
+        )
+        return 0
+    level = float(DEFAULT_RULES.family_alpha / (models - 1))
     print(
-        f"{args.questions} questions, threshold {float(threshold):.0%}, {args.pairs} pairs "
-        f"tested, level {float(level):.5f} for each pair."
+        f"{questions} questions, {models} models, level {level:.5f} for each comparison with "
+        "the top model."
+    )
+    split = 1
+    while mcnemar_exact(split, 0) > level:
+        split += 1
+    print(
+        f"The smallest split that puts a model outside the leading group is {split} to 0: "
+        f"{split} questions that the top model answered correctly and this model did not, and "
+        "none the other way round."
+    )
+    print(
+        f"Equal models, each right with a chance of {100 * float(right):g}% on every question, "
+        "independently of each other:"
+    )
+    print(
+        f"  at least one is put outside in {_left_out(models, questions, right):.1%} of "
+        f"{_SIMULATED_SUBJECTS:,} simulated subjects."
+    )
+    return 0
+
+
+def _power(args: argparse.Namespace) -> int:
+    """Print what the warning rule can tell, or with --leading the rule of the leading group."""
+    of_warnings = [
+        f"--{name}"
+        for name in ("questions", "pairs", "threshold")
+        if getattr(args, name) is not None
+    ]
+    if args.leading is not None:
+        if of_warnings:
+            print(
+                f"The option --leading does not go with {' or '.join(of_warnings)}: it takes the "
+                "number of models and the number of questions itself, as in --leading 10 200.",
+                file=sys.stderr,
+            )
+            return 2
+        right = args.right if args.right is not None else _RIGHT
+        return _power_of_leading(*args.leading, right)
+    if args.right is not None:
+        print(
+            "The option --right goes only with --leading, as in --leading 10 200 --right 0.9: the "
+            "warning rule does not use it.",
+            file=sys.stderr,
+        )
+        return 2
+    questions = args.questions if args.questions is not None else _QUESTIONS
+    pairs = args.pairs if args.pairs is not None else _PAIRS
+    given = args.threshold if args.threshold is not None else DEFAULT_RULES.warning_threshold
+    threshold = Fraction(given).limit_denominator(1000)
+    level = DEFAULT_RULES.family_alpha / pairs
+    needed = smallest_count_with_tail_below(questions, threshold, level)
+    print(
+        f"{questions} questions, threshold {float(threshold):.0%}, {pairs} pairs tested, level "
+        f"{float(level):.5f} for each pair."
     )
     if needed is None:
         print("No number of wrong answers is enough for a warning: ask more questions.")
         return 0
     print(
-        f"A warning needs at least {needed} wrong answers ({needed / args.questions:.1%} of "
-        "the questions)."
+        f"A warning needs at least {needed} wrong answers ({needed / questions:.1%} of the "
+        "questions)."
     )
     print("True share of wrong answers -> chance of a warning:")
     for share in _TRUE_SHARES:
-        chance = float(binomial_upper_tail(needed, args.questions, share))
+        chance = float(binomial_upper_tail(needed, questions, share))
         print(f"  {float(share):>4.0%} -> {chance:6.1%}")
     return 0
 
@@ -1721,6 +1844,40 @@ def _visits_command(commands: Any) -> None:
     counted.set_defaults(run=_visits)
 
 
+def _power_command(commands: Any) -> None:
+    power = commands.add_parser("power", help="show what the two rules can tell")
+    power.add_argument(
+        "--questions",
+        type=int,
+        help=f"for the warning rule: how many questions a subject has (by default {_QUESTIONS})",
+    )
+    power.add_argument(
+        "--pairs",
+        type=int,
+        help=f"for the warning rule: how many pairs are tested (by default {_PAIRS})",
+    )
+    power.add_argument(
+        "--threshold",
+        help="for the warning rule: the share of wrong answers that must be exceeded (by default "
+        f"{DEFAULT_RULES.warning_threshold})",
+    )
+    power.add_argument(
+        "--leading",
+        nargs=2,
+        type=int,
+        metavar=("MODELS", "QUESTIONS"),
+        help="show the leading group instead of the warning rule: the smallest split that "
+        "puts a model outside it, and how often it leaves out one of so many equal models",
+    )
+    power.add_argument(
+        "--right",
+        type=_chance,
+        help="with --leading: the chance that each model answers a question right (by default "
+        f"{float(_RIGHT):g})",
+    )
+    power.set_defaults(run=_power)
+
+
 def _simulate_command(commands: Any) -> None:
     """Add the command that runs simulated models."""
     simulate = commands.add_parser("simulate", help="run simulated models and build a report")
@@ -1897,12 +2054,7 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("--integrand")
     check.set_defaults(run=_check)
 
-    power = commands.add_parser("power", help="show what the warning rule can detect")
-    power.add_argument("--questions", type=int, default=200)
-    power.add_argument("--pairs", type=int, default=60)
-    power.add_argument("--threshold", default=str(DEFAULT_RULES.warning_threshold))
-    power.set_defaults(run=_power)
-
+    _power_command(commands)
     _visits_command(commands)
     return parser
 

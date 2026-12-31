@@ -1,14 +1,16 @@
-"""The rules of the guide, fixed before any model is run.
+"""The rules of the guide and their fixed numbers.
 
 Two rules turn counts into statements about a model in a subject:
 
 * a **warning**, when the share of wrong answers is shown to be above a
-  threshold that was fixed in advance;
+  fixed threshold;
 * the **leading group**, the models that cannot be told apart from the model
   with the most correct answers.
 
 The numbers below are part of the method.  A report records the method
-version, and a change to any of these numbers needs a new version.
+version, and a change to any of these numbers needs a new version.  Section 7
+of docs/METHOD.md says when they came into the program, and when the first
+runs began.
 
 The wrong-suggestion test has a rule of its own, a warning when a model is
 shown to take a student's wrong answer too often.  Its numbers belong to the
@@ -32,8 +34,12 @@ class Rules:
 
     #: A warning needs evidence that more than this share of answers is wrong.
     warning_threshold: Fraction = Fraction(1, 10)
-    #: The chance, over one whole report, of even one warning (or one
-    #: exclusion from a leading group) that the true shares do not justify.
+    #: The most that the chance can be of even one warning that the true shares do
+    #: not justify, for one set of questions or one test in one report.  It is no
+    #: bound for all sets and tests together, or for the reports of many days.  The
+    #: leading group divides the same number by its comparisons in one subject, but
+    #: that does not bound how often it leaves out a model by chance: its top model
+    #: is chosen from the same answers (docs/METHOD.md, section 8).
     family_alpha: Fraction = Fraction(1, 20)
     #: The confidence of the intervals shown next to every share.
     interval_confidence: float = 0.95

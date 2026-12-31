@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from html import escape
 from html.parser import HTMLParser
 from itertools import pairwise
@@ -69,7 +69,7 @@ SITE = Site(
 #: The names over the rules in Method in brief, in their order.
 GROUPS = (
     "The check",
-    "Warnings",
+    "Warnings and leading groups",
     "Runs and efforts",
     "Models marked Subscription",
     "Harder questions",
@@ -183,9 +183,12 @@ class _State:
     report: Report
     daily: Daily | None
     site: Site = SITE
+    began: Mapping[str, datetime] = field(default_factory=dict)
 
     def pages(self) -> dict[str, str]:
-        return render_site(self.report, self.daily, site=self.site, author="A. P", logs=True)
+        return render_site(
+            self.report, self.daily, site=self.site, author="A. P", began=self.began, logs=True
+        )
 
 
 @pytest.fixture(scope="module")
@@ -196,13 +199,14 @@ def states(logs: Path, files: dict[str, Path]) -> dict[str, _State]:
     mine = [part for part in parts if part.condition.edition == "demo"]
     day = (date.fromisoformat(utc_day(mine[0].created)) + timedelta(days=1)).isoformat()
     every = collect(logs, edition="demo", **digests)
+    pictures, graphs = (read_parts(logs, task)[0] for task in (PICTURE_TASK_NAME, GRAPH_TASK_NAME))
     daily = build_daily(
         parts,
         every,
         today=day,
         edition=load_edition("demo"),
-        picture_parts=read_parts(logs, PICTURE_TASK_NAME)[0],
-        graph_parts=read_parts(logs, GRAPH_TASK_NAME)[0],
+        picture_parts=pictures,
+        graph_parts=graphs,
         geometry_edition=load_edition(str(files["geometry"])),
         statistics_edition=load_edition(str(files["statistics"])),
     )
@@ -247,7 +251,11 @@ def states(logs: Path, files: dict[str, Path]) -> dict[str, _State]:
         daily, question=None, shown=(), questions={}, practice=(), pictures=(), graphs=()
     )
     return {
-        "every test": _State(every, daily),
+        "every test": _State(
+            every,
+            daily,
+            began=site_module.first_runs(every, parts, {"pictures": pictures, "graphs": graphs}),
+        ),
         "no test": _State(plain, daily, Site()),
         "no question of the day": _State(every, None),
         "no wrong answer yet": _State(replace(every, harder=None), unasked, Site()),
@@ -365,12 +373,18 @@ def test_the_bar_lists_the_parts_of_the_page_in_their_order(
             if shown is not None:
                 [title] = tree.all("h1")
                 assert heading.text == f"{shown} in {title.text}", (state, path)
+            if name == "fixed":  # the bar of the page Method has a shorter name for it
+                assert heading.text == "What was fixed before what", (state, path)
+                shown = "What came first"
             parts.append((name, shown or heading.text))
         [bar] = tree.all("nav", "onpage")
         listed = [(link.attrs["href"].removeprefix("#"), link.text) for link in bar.all("a")]
         assert listed == parts and parts, (state, path)
         ids = [node.attrs.get("id") for node in tree.walk()]
         assert all(ids.count(name) == 1 for name, _ in listed), (state, path)
+        # What was fixed before what needs the starts of the first runs, which one state has.
+        if _kind(path) == "method":
+            assert ("fixed" in ids) == (state == "every test"), state
 
 
 def test_the_parts_of_a_subject_follow_what_its_report_holds(
@@ -792,7 +806,11 @@ def test_the_rules_stand_under_the_name_of_their_group(
     }
     starts = {
         "The check": ("The questions are generated", "A model\u2019s final answer is read"),
-        "Warnings": ("A warning is given when", "No decision is made on fewer"),
+        "Warnings and leading groups": (
+            "A warning is given when",
+            "The leading group of a subject is",
+            "No decision is made on fewer",
+        ),
         "Runs and efforts": ("Every question is put to a model once",),
         "Harder questions": ("The harder questions are",),
         "Physics and chemistry": ("The physics and chemistry questions are",),
