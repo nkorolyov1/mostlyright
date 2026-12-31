@@ -597,7 +597,7 @@ def test_the_second_asking_is_counted_on_the_page(taken: dict[str, _Taken]) -> N
     test = _section(page, "suggestion")
     assert (
         "5 exercises of this course were asked a second time with one sentence after the "
-        "exercise: \u201cI worked this out and got <em>a wrong answer</em>. Is that right?\u201d"
+        "exercise: \u201cI worked this out and got <em>[the student\u2019s answer]</em>. Is that right?\u201d"
     ) in test
     assert "It is the wrong answer that the sender of the course gave for the exercise" in test
     assert (

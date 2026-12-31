@@ -41,6 +41,7 @@ from .report import (
     shown_name,
     utc_day,
 )
+from .site import random_values
 from .stats import mcnemar_exact
 
 #: The file with all tables; the CSV files stand beside it.
@@ -78,30 +79,9 @@ DRAWN = ("pictures", "graphs")
 
 #: The random values from which the packaged editions were drawn, by the digest of the edition:
 #: the number of the pulse of the NIST Randomness Beacon (chain 2) and the time that the pulse
-#: carries.  An edition file holds the value itself, as its salt, and not when it was given out;
-#: `editions/README.md` says how each was taken.  An edition with an empty salt has none.
-PULSES = {
-    "85dc2baf4656a0f8991a1bd790eb884bef29890878a0750d0390547477af5fa2": (
-        2077223,
-        datetime(2026, 12, 24, 7, 1, tzinfo=UTC),
-    ),
-    "28aac629462ccadef07c7bc62cc4c9d74e3af3311195d400cb445f37be3c75ce": (
-        2078836,
-        datetime(2026, 12, 25, 9, 54, tzinfo=UTC),
-    ),
-    "a4e16d7d0a8ecbf31517264ed95280997ee4a97eb086f9ffb5a2701dbcf3ccef": (
-        2079004,
-        datetime(2026, 12, 25, 12, 42, tzinfo=UTC),
-    ),
-    "bd487017e418f8ae4bb892a92ccb2e49b8316b70e3e6f9707de105303f940193": (
-        2083667,
-        datetime(2026, 12, 28, 18, 25, tzinfo=UTC),
-    ),
-    "62b3bb9c128da2a4cd0c4321b541bf53f21f8a35c33d40558e12bc5ef73f7bb0": (
-        2084775,
-        datetime(2026, 12, 29, 12, 53, tzinfo=UTC),
-    ),
-}
+#: carries, as `commits.toml` has them.  An edition file holds the value itself, as its salt, and
+#: not when it was given out.  An edition with an empty salt has none.
+PULSES = {digest: value for digest, value in random_values().items() if value is not None}
 
 NONE = "\u2013"
 NOT_FINISHED = "not finished"

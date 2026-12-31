@@ -410,8 +410,9 @@ def test_the_overview_counts_the_questions_of_every_set(
     for (part, edition), (_, _, body) in zip(given.items(), sections, strict=False):
         subjects = edition.by_subject()
         total = len(edition.questions)
+        which = "Edition" if part else "The main set, edition"
         assert (
-            f"<p>Edition {edition.name}: {total} questions in {len(subjects)} subjects.</p>"
+            f"<p>{which} {edition.name}: {total} questions in {len(subjects)} subjects.</p>"
         ) in body
         rows = re.findall(r"<tr><th scope=\"row\">(.*?)</tr>", body)
         assert len(rows) == len(subjects)
@@ -484,9 +485,15 @@ def test_the_overview_names_only_what_the_site_has(state: _State) -> None:
 
 
 def test_one_question_in_one_subject_is_counted_as_one(state: _State) -> None:
-    page = _answered(state, "", "").pages()[LISTS]
-    assert "<p>Edition demo: 1 question in 1 subject.</p>" in page
+    one = _answered(state, "", "")
+    page = one.pages()[LISTS]
+    assert "<p>The main set, edition demo: 1 question in 1 subject.</p>" in page
     assert "Determinants (1)</a>" in page
+    # A guide with one set of questions has no main one.
+    assert one.daily is not None
+    asked = {"": one.daily.all_questions[""]}
+    alone = replace(one, daily=replace(one.daily, all_questions=asked)).pages()[LISTS]
+    assert "<p>Edition demo: 1 question in 1 subject.</p>" in alone
 
 
 # The list pages.
@@ -663,7 +670,7 @@ def test_a_level_is_named_only_when_the_subject_has_several(state: _State) -> No
     daily = state.daily
     assert daily is not None
 
-    def levels(*given_levels: int) -> list[str]:
+    def shown_page(*given_levels: int) -> str:
         found = _answered(state, "", *["r"] * len(given_levels))
         assert found.daily is not None
         questions = tuple(
@@ -671,15 +678,27 @@ def test_a_level_is_named_only_when_the_subject_has_several(state: _State) -> No
             for question, level in zip(found.daily.all_questions[""], given_levels, strict=True)
         )
         shown = replace(found.daily, all_questions={"": questions})
-        page = render_site(replace(found.report, harder=None), shown, site=SITE)[
+        return render_site(replace(found.report, harder=None), shown, site=SITE)[
             "questions/all/demo/algebra/index.html"
         ]
+
+    def levels(*given_levels: int) -> list[str]:
+        page = shown_page(*given_levels)
         return re.findall(r'<p class="practice-note">(?:Level (\d+)\. )?The', page)
+
+    def note(*given_levels: int) -> list[str]:
+        return re.findall(r"The levels, .*? on students\.", shown_page(*given_levels))
 
     assert levels(1, 3) == ["1", "3"]
     assert levels(2, 2) == ["", ""]
     assert levels(0, 1) == ["", "1"]
     assert levels(0, 0) == ["", ""]
+    # What the levels are is said once, where they tell questions apart.
+    assert note(3, 1, 2) == [
+        "The levels, from 1 to 3, are the author\u2019s ordering by difficulty. They have not been "
+        "tested on students."
+    ]
+    assert note(2, 2) == note(0, 1) == note(0, 0) == []
 
 
 def test_a_question_of_the_day_leads_to_its_own_page(state: _State) -> None:
@@ -924,7 +943,9 @@ def test_an_edition_from_a_question_file_has_no_types(
         in (page)
     )
     assert page.count(", as the question file gives it.</p>") == count == len(_items(page))
-    assert "independent ways" not in page and "Level " not in page
+    assert "independent ways" not in page and "Level " not in page and "The levels" not in page
+    # Nor does the guide say of the answers of another author what is left out of them.
+    assert "constant of integration" not in text(f"questions/all/{mine.name}/integral_calc")
     overview = text("questions/all")
     assert "Every question that the models of this guide are asked, by set and subject. Open" in (
         overview
@@ -1187,13 +1208,13 @@ def test_a_subject_page_leads_to_its_lists_and_practice_pages(state: _State) -> 
     ) in page
     harder = page.split('id="harder"', 1)[1].split("</section>", 1)[0]
     assert (
-        '<p><a href="../../subjects/algebra/practice/harder/">Practice with the 10 harder '
+        '<p><a href="../../subjects/algebra/practice/harder/">Practise with the 10 harder '
         'questions answered so far</a>.</p><p><a href="../../questions/all/harder-small/algebra/">'
         "All 10 harder questions of this subject</a>.</p>"
     ) in harder
     second = page.split('id="second"', 1)[1].split("</section>", 1)[0]
     assert (
-        '<p><a href="../../subjects/algebra/practice/second/">Practice with the 8 questions '
+        '<p><a href="../../subjects/algebra/practice/second/">Practise with the 8 questions '
         'answered so far</a>.</p><p><a href="../../questions/all/demo-second/algebra/">All 8 '
         "questions of this subject in the second edition</a>.</p>"
     ) in second
@@ -1202,7 +1223,7 @@ def test_a_subject_page_leads_to_its_lists_and_practice_pages(state: _State) -> 
         '<a href="../../questions/all/units-small/physics/">All 10 questions of this subject</a>'
     ) in physics
     one = _answered(state, "harder", "r", "").pages()["subjects/algebra/index.html"]
-    assert "Practice with the harder question answered so far</a>." in one
+    assert "Practise with the harder question answered so far</a>." in one
 
 
 def test_a_page_with_answers_says_once_what_command_line_after_a_name_means(

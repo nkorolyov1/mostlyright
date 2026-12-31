@@ -1197,13 +1197,16 @@ def test_the_questions_are_added_up_over_every_set() -> None:
         return references_sentence(replace(report, references=found))
 
     three = {"guide": some(1200, 7), "pictures": some(120, 4), "graphs": some(120, 3)}
+    once = "counts once, whether a model answered it with the picture or in words."
     assert said(**three) == (
         "In the results, each of the 1,440 questions answered so far, those of the picture test "
         "and the graph test among them, has been answered as its reference says by at least three "
-        "models."
+        f"models. A question of the picture test or the graph test {once}"
     )
     del three["pictures"]
     assert "answered so far, those of the graph test among them, has been" in said(**three)
+    assert said(**three).endswith(f" A question of the graph test {once}")
+    assert once not in said(guide=some(5, 2))
     # A maker that is not known in one set is not known for the whole.
     assert "maker" not in said(guide=some(5, 2, 0), harder=some(5, 2, None))
     assert "for four of them all" in said(guide=some(5, 2, 1), harder=some(5, 2, 3))

@@ -514,7 +514,7 @@ def test_every_page_of_the_site_leads_to_physics_and_chemistry(
         algebra = text("subjects/algebra").split("<h2>Other subjects</h2>", 1)[1]
         assert f'href="../../subjects/{subject}/"' in algebra
         # Its answered questions can be practised, and each shows the answer as it is asked.
-        assert '<a href="practice/">Practice with the 10 questions answered so far</a>' in page
+        assert '<a href="practice/">Practise with the 10 questions answered so far</a>' in page
         practice = text(f"subjects/{subject}/practice")
         assert f"<h1>Practice questions in {name}</h1>" in practice
         assert practice.count('<article class="practice-item"') == 10

@@ -364,7 +364,8 @@ def test_the_pages_link_to_each_other_and_to_nothing_missing(
         assert f'<a href="../../../subjects/{subject}/">How each model did in ' in listed
         topic = out / "questions" / edition / subject / template / "index.html"
         assert f'<a href="../../../../questions/{key}/">' in topic.read_text(encoding="utf-8")
-        assert f'<p class="by-subject">By subject: <a href="{edition}/{subject}/">' in archive
+        said = '<p class="by-subject">The questions of the day so far, by subject: '
+        assert f'{said}<a href="{edition}/{subject}/">' in archive
     # Every subject has its own page, which the list at the top of the main page leads to.
     for subject in SUBJECT_TEMPLATES:
         assert (out / "subjects" / subject / "index.html").is_file(), subject
@@ -439,11 +440,11 @@ def test_each_answered_subject_has_its_practice_questions(site_logs: Path, tmp_p
     assert "data-check" not in method and CHECK_SCRIPT not in method
     # The subject page, the question of the day and its page lead to the practice questions.
     subject = (out / "subjects" / "integral_calc" / "index.html").read_text(encoding="utf-8")
-    assert f'<a href="practice/">Practice with the {len(integral)} questions answered so far' in (
+    assert f'<a href="practice/">Practise with the {len(integral)} questions answered so far' in (
         subject
     )
     main_page = (out / "index.html").read_text(encoding="utf-8")
-    assert '<a href="subjects/integral_calc/practice/">Practice with more questions in ' in (
+    assert '<a href="subjects/integral_calc/practice/">Practise with more questions in ' in (
         main_page
     )
     assert '<a href="use/#own">See how the results can help with it</a>' in main_page
@@ -454,7 +455,7 @@ def test_each_answered_subject_has_its_practice_questions(site_logs: Path, tmp_p
     for question in out.glob("questions/*/*/*/*/index.html"):
         text = question.read_text(encoding="utf-8")
         assert _named_boxes(text) == ["try-question"]
-        assert 'subjects/integral_calc/practice/">Practice with more questions in ' in text
+        assert 'subjects/integral_calc/practice/">Practise with more questions in ' in text
     # The page on how to use the guide shows what to ask about a question of one's own.
     use = (out / "use" / "index.html").read_text(encoding="utf-8")
     assert '<h2 id="own">Your own question</h2>' in use

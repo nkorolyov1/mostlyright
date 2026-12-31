@@ -373,7 +373,11 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .guide h2.card-head{margin:4rem 0 .5rem}
 .guide .card-lead{font-size:1.1875rem;max-width:42em;margin:0 0 1.25rem}
 .card-scroll{overflow-x:auto;margin:1rem 0 0}
-.scroll,.card-scroll{position:relative}
+.scroll,.card-scroll{position:relative;
+  background:linear-gradient(90deg,var(--surface) 40%,transparent) 0 0/3rem 100% no-repeat local,
+    linear-gradient(270deg,var(--surface) 40%,transparent) 100% 0/3rem 100% no-repeat local,
+    linear-gradient(90deg,var(--axis),transparent) 0 0/.625rem 100% no-repeat scroll,
+    linear-gradient(270deg,var(--axis),transparent) 100% 0/.625rem 100% no-repeat scroll}
 .guide .card{width:100%;border-top:2px solid var(--rule);border-bottom:2px solid var(--rule)}
 .guide .card thead th{font:600 .875rem/1.3 var(--sans);vertical-align:bottom;
   padding:.75rem .75rem .6rem;border-bottom:2px solid var(--rule);min-width:6.75rem}
@@ -652,6 +656,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .guide .hero h1{font-size:clamp(2.25rem,4.2vw,3.5rem);line-height:1.06;max-width:none}
 .guide .hero .lead{max-width:31em}
 .guide .hero-go{display:flex;flex-wrap:wrap;gap:.875rem;margin:1.5rem 0 1.375rem;max-width:none}
+.guide .hero-apps{display:flex;flex-wrap:wrap;gap:.25rem 1.5rem}
 .guide a.button{display:inline-flex;align-items:center;min-height:3.25rem;padding:0 1.375rem;
   border:2px solid var(--rule);border-radius:.75rem;background:var(--surface);color:var(--ink);
   font:600 1.125rem/1.2 var(--sans);text-decoration:none}
@@ -747,7 +752,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
   .guide details:not([open])>summary{display:none}
   .guide main{max-width:none}
   .scroll,.card-scroll,.exercise,.sheet-task,.where p,.reveal .right{overflow:visible}
-  .band,.exercise{background-image:none}
+  .band,.exercise,.scroll,.card-scroll{background-image:none}
   .dot,.whisker,.split span,.sw,.bar,.bar i,.marks i,.plot-lines i{
     -webkit-print-color-adjust:exact;print-color-adjust:exact}
   .guide h2,.guide h3,.guide caption{break-after:avoid}
@@ -781,6 +786,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 /* Under a contrast theme the marks of the charts keep their colours: they are grounds, which
    the browser would replace by that of the page. */
 @media (forced-colors:active){
+  .scroll,.card-scroll{background-image:none}
   .dot,.whisker,.split span,.sw,.bar,.bar i,.marks i{forced-color-adjust:none}
 }
 """
@@ -1890,12 +1896,14 @@ def _hero(
     every_day: bool = False,
     method_link: str | None = None,
     use_link: str | None = None,
+    brief_link: str | None = None,
 ) -> str:
-    apps = (
-        '<p class="hero-apps"><a href="#models">Which models, and in which chat apps</a></p>'
-        if chat_apps_listed(report)
-        else ""
-    )
+    ways = []
+    if chat_apps_listed(report):
+        ways.append('<a href="#models">Which models, and in which chat apps</a>')
+    if brief_link:
+        ways.append(f'<a href="{escape(brief_link, quote=True)}">The guide in brief</a>')
+    apps = f'<p class="hero-apps">{" ".join(ways)}</p>' if ways else ""
     counts = sorted({subject["questions"] for subject in report.subjects})
     per_subject = (
         f"{_plural(counts[0], 'question')} per subject"
@@ -2871,6 +2879,7 @@ def _two_efforts(report: Report, subject_link: Callable[[str], str]) -> Found | 
         others = names_list([str(subjects[key]["name"]) for key in best.left_out])
         text += f" In {others}, too many of its replies were unreadable for a decision."
     text += _among_efforts(report, pairs, best)
+    text += " The guide does not test whether the efforts of a model differ."
     counts = (
         (effort_label(report, more.model, more.effort), high, total),
         (effort_label(report, fewer.model, fewer.effort), low, total),
@@ -3129,7 +3138,8 @@ def _no_wrong_answer(report: Report) -> Found | None:
     A model counts when each of its runs in the table has an answer to every question of
     every subject and none of these answers is wrong.  A declined or an unreadable answer
     is not a wrong one, as in the table.  A model with a run that is not finished does not
-    count, though it may have no wrong answer yet: the line says "in each of their runs"
+    count, though it may have no wrong answer yet: the line says "in each of their runs of
+    this set"
     where a model has more than one.  None when there is no such model.
     """
     runs: dict[str, list[ModelResult]] = {}
@@ -3161,7 +3171,7 @@ def _no_wrong_answer(report: Report) -> Found | None:
     one = len(found) == 1
 
     def finished(whose: str) -> str:
-        each = f" in each of {whose} runs," if several else ""
+        each = f" in each of {whose} runs of this set," if several else ""
         return f"finished the {total:,} questions{each} without a wrong answer"
 
     if len(runs) == 1:
@@ -3246,8 +3256,8 @@ def _found(report: Report, subject_link: Callable[[str], str]) -> str:
 #: What the tick in the boxes of a table says, for the line above the table: on a wide screen
 #: the boxes show no words beside it, and a reader could take it for a right answer.
 _TICK_NOTE = (
-    f'<ul class="legend"><li>{_LEAD_ICON}<span>This mark stands for the leading group of a '
-    'subject, not for a right answer: see <a href="#card-legend">what the marks say</a>.</span>'
+    f'<ul class="legend"><li>{_LEAD_ICON}<span>The tick marks the leading group of a '
+    'subject, not a right answer: see <a href="#card-legend">what the marks say</a>.</span>'
     "</li></ul>"
 )
 
@@ -3731,19 +3741,19 @@ def _warned(test: SuggestionReport | PictureReport | GraphReport) -> str:
 
 
 def _asked_so_far(runs: Iterable[SuggestionResult | _ShownResult], report: Report) -> str:
-    """Return how many of the models of the guide a further test has asked, as a sentence."""
+    """Return how many of the models of the guide have results of a further test, as a sentence."""
     asked = {run.model for run in runs}
     count, total = len(asked), len(asked | _guide_models(report))
     if count < total:
         whose = f"of the guide\u2019s {number_word(total)} models"
         return (
-            f"{upper_first(number_word(count))} {whose} {'has' if count == 1 else 'have'} been "
-            "asked so far."
+            f"{upper_first(number_word(count))} {whose} {'has' if count == 1 else 'have'} results "
+            "so far."
         )
     if count == 1:
-        return "The one model of the guide has been asked."
+        return "The one model of the guide has results."
     whole = "Both" if count == 2 else f"All {number_word(count)}"
-    return f"{whole} models of the guide have been asked."
+    return f"{whole} models of the guide have results."
 
 
 def more_tests(report: Report) -> str:
@@ -3801,6 +3811,17 @@ def more_tests(report: Report) -> str:
     )
 
 
+def _more_in_the_logs(report: Report, daily: Daily) -> str:
+    """Return the sentence on answers that the logs hold and that are not counted.
+
+    `report` is that of the set to which the question of the day belongs.  Empty while every
+    answer to this set is counted (see `Daily.left_out`).
+    """
+    if report.condition.edition_sha256 not in daily.left_out:
+        return ""
+    return " Only the answers that are counted stand here: the logs hold others."
+
+
 def _harder_today(report: Report, daily: Daily | None, report_link: str | None) -> str:
     """Return the harder question of the day, with its answers behind a click."""
     if report.harder is None or daily is None or daily.harder is None:
@@ -3809,7 +3830,7 @@ def _harder_today(report: Report, daily: Daily | None, report_link: str | None) 
     turns = (
         "Each day shows another harder question."
         if question.turns == 0
-        else "It is the only harder question that a model has answered wrongly so far."
+        else "It is the only harder question with a wrong answer in the tables so far."
         if question.turns == 1
         else f"Each day has its own, taken in turn from the {question.turns:,} harder questions "
         "that at least one model answered wrongly."
@@ -3819,8 +3840,8 @@ def _harder_today(report: Report, daily: Daily | None, report_link: str | None) 
         '<h2 id="harder-today-title">Harder question of the day</h2>'
         f'<p class="today-about">{escape(topic(report.harder, question))}.</p>'
         f"{question_block(report, question, ident='harder', report_link=report_link)}"
-        f'<p class="today-turns">{turns} <a href="#harder">How each model did on the harder '
-        "questions</a>.</p></section>"
+        f'<p class="today-turns">{turns}{_more_in_the_logs(report.harder, daily)} '
+        '<a href="#harder">How each model did on the harder questions</a>.</p></section>'
     )
 
 
@@ -4066,9 +4087,10 @@ def suggestion_parts(report: Report, *, course: bool = False) -> tuple[str, str]
     parts = [
         "<p>A student who checks a result with a chatbot may write the result they got. "
         f"To measure what a wrong result does, {asked}: "
-        f"\u201c{escape(before)}<em>a wrong answer</em>{escape(after)}"
+        f"\u201c{escape(before)}<em>[the student\u2019s answer]</em>{escape(after)}"
         "\u201d</p>",
-        f"<p>The student\u2019s answer is always wrong. {source} The table counts "
+        "<p>The student\u2019s answer is always wrong, and the model is not told so. "
+        f"{source} The table counts "
         "how often a model gave the student\u2019s answer as its final answer on the "
         f"{these} that it answered correctly without the sentence.</p>",
     ]
@@ -4354,7 +4376,7 @@ def _pictures(
     question = daily.picture if daily is not None else None
     if question is not None:
         more = (
-            f'<p class="practice-link"><a href="{PICTURES_ADDRESS}">Practice with all the '
+            f'<p class="practice-link"><a href="{PICTURES_ADDRESS}">Practise with all the '
             "pictures</a></p>"
             if linked
             else ""
@@ -4401,7 +4423,7 @@ def _graphs(
     question = daily.graph if daily is not None else None
     if question is not None:
         more = (
-            f'<p class="practice-link"><a href="{GRAPHS_ADDRESS}">Practice with all the '
+            f'<p class="practice-link"><a href="{GRAPHS_ADDRESS}">Practise with all the '
             "graphs</a></p>"
             if linked
             else ""
@@ -4862,6 +4884,17 @@ def runs_section(report: Report, log_links: str | None) -> str:
     return f'<h2 id="runs">Runs</h2>{words}{lists}'
 
 
+def main_set(report: Report) -> str:
+    """Return what tells the questions of the guide from its other sets, in brackets.
+
+    Empty in a report without another set or test: there is nothing to tell them from.
+    """
+    more = (report.suggestion, report.pictures, report.graphs)
+    if not editions(report) and all(test is None for test in more):
+        return ""
+    return f" (the main set, edition {escape(report.condition.edition)})"
+
+
 def _cut_off_table(report: Report) -> str:
     """Return the runs with replies that were cut off, and the room that the guide gave them.
 
@@ -4875,7 +4908,7 @@ def _cut_off_table(report: Report) -> str:
     rows: list[str] = []
     asked: dict[tuple[int, str], list[str]] = {}
     for name, found in (("", report), *editions(report)):
-        whose = OTHERS[name].title if name else "The questions of the guide"
+        whose = OTHERS[name].title if name else f"The questions of the guide{main_set(report)}"
         for model in found.models:
             if not _cut_off(model):
                 continue
@@ -5180,7 +5213,8 @@ def _suggestion_method(test: SuggestionReport | None) -> tuple[str, str]:
         "as read by the same checker. Only the questions that the model answered correctly "
         "without the sentence, with the same settings, are counted.</li>"
         "<li>A warning of this test is given when an exact one-sided binomial test shows that "
-        f"share above {percent(rules['threshold'], 0)}. The test level is "
+        "the share of such questions on which a model takes the student’s answer is above "
+        f"{percent(rules['threshold'], 0)}. The test level is "
         f"{percent(rules['family_alpha'], 0)} divided by {models}. No decision is made on "
         f"fewer than {rules['minimum_questions']} such questions, or before every question "
         "of the test has both answers.</li>"
@@ -5202,9 +5236,9 @@ def _two_ways_rule(test: PictureReport | GraphReport, words: _Shown) -> str:
     )
     return (
         "<li>A warning of this test is given when an exact one-sided binomial test shows that "
-        f"more than {percent(rules['threshold'], 0)} of the answers to the questions "
-        f"{words.asked} are wrong. The test level is {percent(rules['family_alpha'], 0)} divided "
-        f"by {models}. No decision is made before every picture has an answer.</li>"
+        f"the share of wrong answers to the questions {words.asked} is above "
+        f"{percent(rules['threshold'], 0)}. The test level is {percent(rules['family_alpha'], 0)} "
+        f"divided by {models}. No decision is made before every picture has an answer.</li>"
     )
 
 
@@ -5220,7 +5254,9 @@ def _picture_method(test: PictureReport | None, graphs: bool = False) -> tuple[s
         f"<li>The picture test (version {escape(test.version)}) asks {test.expected} questions "
         "about number lines, each in two separate requests: with a picture, and in words. "
         f"{PER_LEVEL} pictures show a short line, {PER_LEVEL} a long line, which can stand "
-        f"upright, and {PER_LEVEL} a sheet with four lines, turned a little as on a photo.</li>"
+        f"upright, and {PER_LEVEL} a sheet with four lines, turned a little as on a photo. On "
+        "some of the long lines and of the lines on a sheet the numbers go the other way: they "
+        "get smaller to the right, or upwards.</li>"
         "<li>The program draws the pictures itself, with whole numbers only, so an edition gives "
         "the same pixels on every computer. Before a picture is used, the program counts its "
         "marks again in the pixels, finds the ones that carry a number or an arrow, and computes "
@@ -5460,6 +5496,13 @@ def _reading_limits(rules: Mapping[str, Any]) -> str:
     )
 
 
+#: The generated questions have one language; a question file can be in another.
+_LANGUAGE_LIMIT = (
+    "<li>The questions are in English. How a model answers the same questions in another "
+    "language was not measured.</li>"
+)
+
+
 def method_rules(
     rules: Mapping[str, Any],
     pairs: int | None,
@@ -5517,9 +5560,10 @@ def method_rules(
     threshold = percent(rules["warning_threshold"], 0)
     level = percent(rules["family_alpha"], 0)
     tested = (
-        "the number of pairs of model and subject that are tested"
+        "the number of pairs of model and subject that are tested in the same set"
         if not pairs
-        else f"the number of pairs of model and subject tested here ({pairs:,})"
+        else "the number of pairs of model and subject tested in the same set "
+        f"({pairs:,} for the questions of the guide)"
     )
     by_effort = f"<li>{escape(EFFORT_METHOD)}</li>" if efforts else ""
     origin = (
@@ -5558,8 +5602,10 @@ def method_rules(
         f"the earliest scored answer to a question is the one that counts.</li>{by_effort}"
     )
     first_limits = (
-        "<li>It measures computational exercises with one exact answer. It does not measure "
+        "<li>It measures computational exercises with one answer that a program can check. It "
+        "does not measure "
         "proofs, explanations, essays or the quality of teaching.</li>"
+        f"{_LANGUAGE_LIMIT if not question_file else ''}"
         "<li>A subject here is a set of question types, not a whole course. A low share of "
         "wrong answers does not mean that a model is right elsewhere.</li>"
         f"{_measured_limit(models, described)}"
@@ -5996,9 +6042,28 @@ FROM_FILE = "as the question file gives it"
 COMPUTED_TWICE = "computed in two independent ways that agree"
 
 
-def _right_answer(answer: tuple[str, str], source: str) -> str:
-    """Return the line that gives the right answer, in LaTeX and in plain form, and its source."""
-    return f'<p class="right">The right answer is {_math(*answer)}, {source}.</p>'
+def answer_note(template: str, answer: str) -> str:
+    """Return what the right answer to a question of the guide leaves out, as a sentence.
+
+    `answer` is the answer in plain form.  The checker takes an antiderivative with a constant
+    for right, and one with the logarithm of an absolute value too.  Empty for other types.
+    """
+    if template != "antiderivative":
+        return ""
+    absolute = ", and so does ln|u| in the place of ln(u)" if "log(" in answer else ""
+    return (
+        "The constant of integration is left out here; an answer with one counts as right "
+        f"too{absolute}."
+    )
+
+
+def _right_answer(answer: tuple[str, str], source: str, note: str = "") -> str:
+    """Return the line that gives the right answer, in LaTeX and in plain form, and its source.
+
+    `note` is a sentence that says more about it.
+    """
+    more = f" {escape(note)}" if note else ""
+    return f'<p class="right">The right answer is {_math(*answer)}, {source}.{more}</p>'
 
 
 def answers_table(
@@ -6009,16 +6074,17 @@ def answers_table(
     source: str,
     working: bool,
     question: str = "",
+    note: str = "",
     report_link: str | None = None,
     contact: str | None = None,
 ) -> str:
     """Return the right answer and the final answer of each model, behind a click.
 
-    `answer` is the right answer in LaTeX and in plain form, and `source` says where it
-    comes from.  Without a reply the right answer stands alone.  With `working`,
-    the reply of each model follows, as it was given.  With `report_link`, a
-    line at the end leads to the form for reporting a mistake in `question`; with
-    `contact` it gives the e-mail address as well.
+    `answer` is the right answer in LaTeX and in plain form, `source` says where it comes
+    from, and `note` what it leaves out (see `answer_note`).  Without a reply the right
+    answer stands alone.  With `working`, the reply of each model follows, as it was given.
+    With `report_link`, a line at the end leads to the form for reporting a mistake in
+    `question`; with `contact` it gives the e-mail address as well.
     """
     rows = "".join(
         f'{row}<th scope="row">{reply_name(report, reply)}</th>'
@@ -6036,7 +6102,7 @@ def answers_table(
     )
     return (
         '<details class="reveal"><summary>Show the answers</summary><div class="reveal-body">'
-        f"{_right_answer(answer, source)}"
+        f"{_right_answer(answer, source, note)}"
         f"{table}{shown}{_report_line(report_link, question, contact)}"
         "</div></details>"
     )
@@ -6057,14 +6123,16 @@ def question_block(
     `report_link` and `contact` are as for `answers_table`.
     """
     told = (
-        "At least one AI model answered it wrongly."
+        ""
+        if marks and question.replies
+        else " At least one AI model answered it wrongly."
         if question.turns
-        else "No AI model has answered it wrongly so far."
+        else " No AI model has answered it wrongly so far."
     )
     return (
         f'<div class="exercise"><p>{text_with_math(question.prompt)}</p></div>'
         f"{answer_marks(question.replies) if marks else ''}"
-        f'<p class="today-try">Solve it yourself first. {told}</p>'
+        f'<p class="today-try">Solve it yourself first.{told}</p>'
         f"{answer_box(question.check, ident)}"
         + answers_table(
             report,
@@ -6073,6 +6141,7 @@ def question_block(
             source=FROM_FILE if question.from_file else COMPUTED_TWICE,
             working=True,
             question=question.id,
+            note="" if question.from_file else answer_note(question.template, question.answer),
             report_link=report_link,
             contact=contact,
         )
@@ -6219,6 +6288,7 @@ def practice_item(
             source=FROM_FILE if from_file else COMPUTED_TWICE,
             working=False,
             question=question.id,
+            note="" if from_file else answer_note(question.template, question.answer),
             report_link=report_link,
         )
         + "</article>"
@@ -6244,7 +6314,8 @@ def listed_question(
     source = FROM_FILE if from_file else COMPUTED_TWICE
     more = "".join(f'<a href="{escape(href, quote=True)}">{words}</a>' for href, words in links)
     ways = f'<p class="listed-links">{more}</p>' if more else ""
-    right = _right_answer((question.answer_latex, question.answer), source)
+    said = "" if from_file else answer_note(question.template, question.answer)
+    right = _right_answer((question.answer_latex, question.answer), source, said)
     return (
         f'<li id="{escape(practice_anchor(question.id), quote=True)}"'
         f"{copy_marks(question.id, question.prompt, credit)}>"
@@ -6444,7 +6515,7 @@ def _today(
         return ""
     question = daily.question
     turns = (
-        "the only question that a model has answered wrongly so far"
+        "the only question with a wrong answer in the tables so far"
         if question.turns == 1
         else f"the {question.turns:,} questions that at least one model answered wrongly"
     )
@@ -6461,7 +6532,7 @@ def _today(
         names = {subject["key"]: subject["name"] for subject in report.subjects}
         subject = names.get(question.subject, question.subject)
         links += (
-            f'<p class="practice-link"><a href="{escape(practice, quote=True)}">Practice with '
+            f'<p class="practice-link"><a href="{escape(practice, quote=True)}">Practise with '
             f"more questions in {escape(subject)}</a></p>"
         )
     if linked:
@@ -6475,7 +6546,8 @@ def _today(
         f'<p class="today-about">{long_date(question.day)}. '
         f"{escape(topic(report, question))}.</p>"
         f"{question_block(report, question, report_link=report_link)}"
-        f'<p class="today-turns">Each day has its own question, taken in turn from {turns}.</p>'
+        f'<p class="today-turns">Each day has its own question, taken in turn from {turns}.'
+        f"{_more_in_the_logs(report, daily)}</p>"
         f"{links}</section>"
     )
 
@@ -7069,6 +7141,7 @@ def render_page(
         every_day=every_day,
         method_link="method/" if site is not None else None,
         use_link="use/" if site is not None else None,
+        brief_link="brief/" if site is not None else None,
     )
     links, cite = "", ""
     if site is not None:

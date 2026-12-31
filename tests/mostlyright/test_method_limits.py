@@ -559,7 +559,8 @@ def test_a_model_that_answered_another_edition_only_has_no_result_here(
     for page in (render_page(report), render_site(report, None, site=Site())["method/index.html"]):
         text = _flat(page)
         assert "A model that the tables do not name has no result here, whatever chat app" in text
-        assert "has measured only" not in text and "was not measured" not in text
+        assert "has measured only" not in text
+        assert text.count("was not measured") == text.count("another language was not measured")
 
 
 def test_a_model_counts_as_measured_wherever_it_has_an_answer(
@@ -849,7 +850,8 @@ def test_a_written_page_takes_the_first_runs_from_all_the_logs(
     page = (out / "method" / "index.html").read_text(encoding="utf-8")
     text = _flat(page)
     came_in = "21 December 2026, 10:56 (commit 2ff761d) None"
-    assert f"Questions of the guide {came_in} 21 December 2026, 10:40 " in text
+    main = "Questions of the guide (the main set, edition demo)"
+    assert f"{main} {came_in} 21 December 2026, 10:40 " in text
     assert f"Wrong-suggestion test {came_in} 22 December 2026, 09:00 " in text
     assert (
         f"{EARLIER}the wrong-suggestion test. It does not for the questions of the guide{NOT_SHOWN}"
@@ -949,9 +951,11 @@ def test_the_page_and_the_document_have_the_same_table(published: Shown) -> None
     head, *rows = _table(published)
     assert head == ["Set or test", "Question types and rules", "Public random value", "First run"]
     assert [row[1:] for row in rows] == [row[1:] for row in document]
-    # The document adds the edition of a set, or the version of a test, to its name.
+    # The document adds the edition of a set, or the version of a test, to its name; the page
+    # says of the first one which of the sets it is.
+    assert rows[0][0] == "Questions of the guide (the main set, edition pilot)"
     for row, shown in zip(document, rows, strict=True):
-        assert row[0].startswith(f"{shown[0]}, ")
+        assert row[0].startswith(f"{shown[0].partition(' (')[0]}, ")
 
 
 def test_the_sentences_on_the_order_follow_the_table(published: Shown) -> None:
@@ -984,6 +988,29 @@ def test_the_sentences_on_the_order_follow_the_table(published: Shown) -> None:
         "of its own, with its own number of pairs, came later: about half an hour after its first "
         "three runs had begun"
     ) in text
+
+
+def test_the_page_names_the_sets_whose_commit_came_after_their_random_value(
+    published: Shown,
+) -> None:
+    said = (
+        "For the harder questions and the second edition, the commit came after that value; the "
+        "question types were in the program before it."
+    )
+    assert f"could not be known before that minute. {said} None means" in _said(published)[-1]
+    # The names follow from the table of the document, which says the same in its own words.
+    later = []
+    for title, commit, value, _ in _document_rows():
+        if value != "None" and _time(value) < _time(commit):
+            later.append(title.split(",")[0])
+            types = commit.partition("question types since ")[2]
+            assert _time(types) < _time(value), title
+    assert later == ["Harder questions", "Second edition"]
+    assert (
+        "Two of the five sets that were drawn from a public random value have a commit that is "
+        "later than this value: the harder questions, by eleven minutes, and the second edition, "
+        "by about half an hour."
+    ) in _section(7)
 
 
 def test_types_that_came_before_the_first_run_are_told_apart_from_their_table(

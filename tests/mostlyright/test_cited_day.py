@@ -265,7 +265,8 @@ def test_the_citation_names_the_day_of_the_results(logs: Path, tmp_path: Path) -
 
 CITED_DAY = (
     "The results of a cited day can be built from the logs: with the option --until and that day, "
-    "the program takes the logs that were begun by the end of the day, in UTC. Its readme says how."
+    "the program takes the logs that were begun by the end of the day, in UTC, each with every "
+    "answer in it. Its readme says how."
 )
 
 

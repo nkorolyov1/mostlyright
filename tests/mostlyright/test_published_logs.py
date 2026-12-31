@@ -331,7 +331,7 @@ def test_a_log_stays_published_when_a_newer_run_takes_its_place(tmp_path: Path) 
     assert set(before) == {earlier} and "not_in_the_tables" not in before[earlier]
     page = data_page(out)
     # Nothing about earlier runs where there is none.
-    assert not part(page, "other-logs") and "stays published" not in page
+    assert not part(page, "other-logs") and "published log is not" not in page
     assert "Other logs" not in page
 
     [later] = ask(folder, "steady", limit=5, max_tokens=900)
@@ -347,7 +347,7 @@ def test_a_log_stays_published_when_a_newer_run_takes_its_place(tmp_path: Path) 
     assert "The tables have no answer from this log, for the reason that stands beside it:" in told
     assert f'<a href="../logs/{earlier}">' in told and f": {why}.</li>" in told
     assert later not in told
-    assert told.index("stays published") > told.index(why)
+    assert told.index("published log is not removed") > told.index(why)
     # The part is the place where the page names the log: not among the unused ones again.
     assert page.count(f"{why}.") == 1
     assert "logs in the folder were not used" not in page

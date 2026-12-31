@@ -1096,7 +1096,11 @@ def test_the_page_of_the_data_lists_the_replies_that_were_cut_off(tmp_path: Path
     _, after = page.split("Replies cut off, by set of questions:")
     [table] = _tables(after, "versions versions-wide")
     assert _rows(table) == {
-        "Model B": ["The questions of the guide", "11 of 200 replies", "6,000 tokens"],
+        "Model B": [
+            "The questions of the guide (the main set, edition pilot)",
+            "11 of 200 replies",
+            "6,000 tokens",
+        ],
         "Model C": ["Harder questions", "1 of 100 replies", "none set"],
     }
     assert f"{WHOSE} Such a reply counts as unreadable, not as wrong." in _text(page)

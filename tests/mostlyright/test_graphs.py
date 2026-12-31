@@ -933,7 +933,7 @@ def test_tiles_lead_to_the_further_tests(report: Report) -> None:
     assert f"{drawn.expected:,} questions about functions given by their graph, each asked" in tiles
     # A model that has answered this test alone is one of the guide too.
     assert (len(alone.models), len({result.model for result in drawn.models})) == (2, 3)
-    asked = "All three models of the guide have been asked."
+    asked = "All three models of the guide have results."
 
     def state(**changes: object) -> str:
         found = more_tests(replace(alone, graphs=replace(drawn, **changes)))
@@ -1043,10 +1043,11 @@ def test_the_method_names_each_test_with_pictures_beside_the_other() -> None:
     for part in re.findall(r"<li>.*?</li>", lines_only):
         assert part in rest
     assert both.index("The picture test (version 1)") < both.index("The graph test (version 1)")
-    assert both.count("more than 10% of the answers to the questions with a picture") == 1
+    share = "shows that the share of wrong answers to the questions with"
+    assert both.count(f"{share} a picture is above 10%.") == 1
     assert (
-        "more than 10% of the answers to the questions with the picture of a graph are wrong. "
-        "The test level is 5% divided by the number of models tested."
+        f"{share} the picture of a graph is above 10%. The test level is 5% divided by the "
+        "number of models tested."
     ) in both
     alone = shown(graphs=graphs)
     assert "number lines" not in alone and "The graph test (version 1)" in alone

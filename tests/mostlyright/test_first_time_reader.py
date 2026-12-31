@@ -676,10 +676,7 @@ def test_a_tile_does_not_say_that_a_model_has_finished_while_a_run_of_it_has_not
 
 # What the marks of a table say, and the words after a name.
 
-TICK = (
-    "This mark stands for the leading group of a subject, not for a right answer: see what the "
-    "marks say."
-)
+TICK = "The tick marks the leading group of a subject, not a right answer: see what the marks say."
 COMMAND = (
     "(command line) after a name: the guide asked the model through the command-line program of "
     "its maker. A chat app with the same model may answer differently."
@@ -707,10 +704,10 @@ def test_a_line_above_each_table_with_a_tick_says_what_the_tick_is_not(tmp_path:
     assert _text(page).replace(" .", ".").count(TICK) == 2
     assert '<a href="#card-legend">what the marks say</a>' in page and 'id="card-legend"' in page
     # On the page of a subject the words of the mark stand in its box on every screen.
-    assert "This mark stands for" not in pages[ALGEBRA]
+    assert "The tick marks" not in pages[ALGEBRA]
     # Without a group there is no tick: one model alone, and subjects with few questions.
     for parts in (_whole("google/a"), _runs([{"right": 40}] * 2, each=40)):
-        assert "This mark stands for" not in _site(_report(tmp_path, *parts))["index.html"]
+        assert "The tick marks" not in _site(_report(tmp_path, *parts))["index.html"]
 
 
 def test_the_key_says_how_many_unreadable_replies_a_leading_group_allows(tmp_path: Path) -> None:
@@ -805,13 +802,13 @@ def test_the_key_of_a_small_table_says_why_it_gives_counts(
 @pytest.mark.parametrize(
     ("guide", "asked", "words"),
     [
-        ("abc", "a", "One of the guide’s three models has been asked so far."),
-        ("abc", "ab", "Two of the guide’s three models have been asked so far."),
-        ("abc", "abc", "All three models of the guide have been asked."),
-        ("ab", "ab", "Both models of the guide have been asked."),
-        ("a", "a", "The one model of the guide has been asked."),
+        ("abc", "a", "One of the guide’s three models has results so far."),
+        ("abc", "ab", "Two of the guide’s three models have results so far."),
+        ("abc", "abc", "All three models of the guide have results."),
+        ("ab", "ab", "Both models of the guide have results."),
+        ("a", "a", "The one model of the guide has results."),
         # A model that has answered this test alone is one of the guide too.
-        ("a", "ab", "Both models of the guide have been asked."),
+        ("a", "ab", "Both models of the guide have results."),
     ],
 )
 def test_the_tile_of_a_further_test_counts_the_models_of_the_guide(

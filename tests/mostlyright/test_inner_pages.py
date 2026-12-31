@@ -754,8 +754,8 @@ def test_the_rule_gives_the_number_of_tested_pairs_only_when_some_are_tested() -
 
     # An edition too small for any decision tests no pair: the rule then names no number.
     assert level(0) == level(None)
-    assert "(0)" not in level(0) and level(0).endswith("that are tested.</li>")
-    assert level(3).endswith("tested here (3).</li>")
+    assert "(0)" not in level(0) and level(0).endswith("that are tested in the same set.</li>")
+    assert level(3).endswith("tested in the same set (3 for the questions of the guide).</li>")
 
 
 def test_each_rule_of_the_method_stands_once_and_in_its_order(states: dict[str, _State]) -> None:

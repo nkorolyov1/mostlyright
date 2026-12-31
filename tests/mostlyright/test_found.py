@@ -129,10 +129,18 @@ def _report(tmp_path: Path, *runs: list[Part], labels: dict[str, Any] | None = N
     return collect(tmp_path, parts=(parts, []), labels=LABELS if labels is None else labels)
 
 
+#: What the line on the efforts of a model ends with, whatever its counts are.
+UNTESTED = " The guide does not test whether the efforts of a model differ."
+
+
 def _line(report: Report, title: str) -> Found | None:
+    """Return the line with a title; that on efforts without its last sentence, `UNTESTED`."""
     found = [line for line in found_lines(report, _link) if line.title == title]
     assert len(found) <= 1
-    return found[0] if found else None
+    if not found or title != EFFORTS:
+        return found[0] if found else None
+    assert found[0].text.endswith(UNTESTED)
+    return replace(found[0], text=found[0].text.removesuffix(UNTESTED))
 
 
 EFFORTS, PICTURE, SUGGESTED, CLEAN = (
@@ -1026,7 +1034,7 @@ def test_two_models_with_one_name_are_two_models_in_every_line(tmp_path: Path) -
     assert line is not None and line.text.endswith(" The two runs are of two models.")
     # The tile further down counts them in the same way.
     asked = _with_suggestions(report, _asked_again("groq/x"), _asked_again("other/x"))
-    counted = "Two of the guide\u2019s four models have been asked so far."
+    counted = "Two of the guide\u2019s four models have results so far."
     assert counted in pages.more_tests(asked)
     clean = _line(report, CLEAN)
     assert clean is not None and clean.text == (
@@ -1047,7 +1055,7 @@ def test_the_models_without_a_wrong_answer_are_named(tmp_path: Path) -> None:
     )
     assert _line(report, CLEAN) == Found(
         CLEAN,
-        "Three of the five models have finished the 240 questions in each of their runs, "
+        "Three of the five models have finished the 240 questions in each of their runs of this set, "
         "without a wrong answer: Model C, and two that are free of charge, Model A and Model B.",
         (("Each of the three", 0, 240),),
         ("#results", "The table of all models"),
@@ -1090,12 +1098,12 @@ def test_every_model_or_no_model_without_a_wrong_answer(tmp_path: Path) -> None:
     assert said(_run("groq/b", algebra=1)) is None
     assert said(_run("groq/b", algebra=1), _run("plan/c", integral=1)) is None
     # Where a model has two runs, the line says that each of them counts.
-    both = "finished the 240 questions in each of its runs, without a wrong answer"
+    both = "finished the 240 questions in each of its runs of this set, without a wrong answer"
     two = [_run("plan/c"), _run("plan/c", MAX, day=22)]
     assert said(*two) == f"Model C has {both}."
     assert said(*two, _run("groq/b", algebra=1)) == f"One of the two models has {both}: Model C."
     assert said(*two, _run("groq/b")) == (
-        "Both models have finished the 240 questions in each of their runs, without a wrong answer."
+        "Both models have finished the 240 questions in each of their runs of this set, without a wrong answer."
     )
 
 
@@ -1182,7 +1190,7 @@ def test_the_page_opens_with_the_lines_and_leads_to_their_tables(tmp_path: Path)
         '<div class="found-what"><p>Model A gave 9 wrong answers at its default effort (Minimal), '
     ) in page
     assert (
-        f"{BOTH} All 9 were in Algebra.</p>"
+        f"{BOTH} All 9 were in Algebra.{UNTESTED}</p>"
         '<p class="found-more"><a href="#results">The table of all models</a></p></div>'
         '<dl class="found-counts"><div><dt>Default effort (Minimal)</dt><dd>'
         '<span class="marks" aria-hidden="true"><i class="m-incorrect"></i></span>'

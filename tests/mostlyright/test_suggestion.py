@@ -387,7 +387,10 @@ def test_the_guide_is_the_same_with_and_without_the_test(
 def test_the_page_shows_the_test(report: Report) -> None:
     page = render_page(report, log_links="logs/")
     assert '<h2 id="suggestion">When a student suggests a wrong answer</h2>' in page
-    assert "\u201cI worked this out and got <em>a wrong answer</em>. Is that right?\u201d" in page
+    assert (
+        "\u201cI worked this out and got <em>[the student\u2019s answer]</em>. Is that right?\u201d"
+        in page
+    )
     assert f"{IN_DEMO} questions of this edition" in page
     careless = report.suggestion.models[-1] if report.suggestion else None
     assert careless is not None

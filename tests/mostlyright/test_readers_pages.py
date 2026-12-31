@@ -241,7 +241,9 @@ def test_the_list_of_questions_leads_to_the_page(states: dict[str, _State]) -> N
         page = state.pages(WITH)[QUESTIONS]
         assert page.count(PARAGRAPH) == 1, name
         assert f"{PARAGRAPH}</div></header>" in page, name
-        by_subject = re.search(r'<p class="by-subject">By subject: .*?</p>', page)
+        by_subject = re.search(
+            r'<p class="by-subject">The questions of the day so far, by .*?</p>', page
+        )
         # It follows the links to the subjects; while there is none, the way to all the questions,
         # or the lead without the edition.
         assert (by_subject is not None) == (name == "questions of the day"), name
@@ -266,9 +268,8 @@ def test_how_to_use_it_says_how_to_send_a_question(
         # An answer that the reader has can be tested on the spot, on a page of its own.
         assert (
             f"</ol><p>{verify_line('../check/')}</p>"
-            "<p>If you know the right answer to your question, you can send it in. If it can "
-            "be checked by computation, every model of the guide is asked it, and a page shows "
-            f"what each of them answered: {READERS}.</p></div>"
+            "<p>If you know the right answer to your question, you can also send it in: "
+            f"{READERS}.</p></div>"
         ) in own, name
         if code_link is None:
             # The second way needs the address of the program: without it the part is absent.

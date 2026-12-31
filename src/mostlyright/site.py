@@ -108,6 +108,7 @@ from .page import (
     log_name,
     long_date,
     mail_link,
+    main_set,
     marks,
     measured_labels,
     menu,
@@ -592,7 +593,10 @@ def _archive(report: Report, daily: Daily | None, *, site: Site) -> _Page:
                     key=lambda item: (order.get(item[1].key, len(order)), item[1].subject),
                 )
             ]
-            inner += f'<p class="by-subject">By subject: {names_list(links)}.</p>'
+            inner += (
+                '<p class="by-subject">The questions of the day so far, by subject: '
+                f"{names_list(links)}.</p>"
+            )
     if site.question_link:
         inner += (
             '<p class="by-subject">You can send in a question of your own with its right '
@@ -1389,7 +1393,7 @@ def _practice_link(daily: Daily | None, key: str, name: str, root: str) -> str:
         return ""
     return (
         '<p class="practice-link"><a class="button button-main" '
-        f'href="{root}{escape(folder, quote=True)}">Practice '
+        f'href="{root}{escape(folder, quote=True)}">Practise '
         f"with more questions in {escape(name)}</a></p>"
     )
 
@@ -1699,7 +1703,7 @@ def _other_links(report: Report, daily: Daily | None, part: str, key: str) -> st
         kind = "harder question" if part == "harder" else "question"
         counted = f"the {kind}" if count == 1 else f"the {count:,} {kind}s"
         found = (
-            f'<p><a href="{root}{escape(str(practice_address(key, part)), quote=True)}">Practice '
+            f'<p><a href="{root}{escape(str(practice_address(key, part)), quote=True)}">Practise '
             f"with {counted} answered so far</a>.</p>"
         )
     listed = _every(report, daily).link(part, key, root)
@@ -1835,7 +1839,7 @@ def _subject_about(
     if practised:
         ready = "the question" if practised == 1 else f"the {practised:,} questions"
         practice = (
-            f'<p class="go"><a href="practice/">Practice with {ready} answered so '
+            f'<p class="go"><a href="practice/">Practise with {ready} answered so '
             "far</a>, one at a time, and check your answers.</p>"
         )
     if listed:
@@ -2267,7 +2271,8 @@ def _pictures_page(
         "<h1>Practice with pictures</h1>"
         '<p class="lead">Each picture shows number lines with three arrows. Read the numbers at '
         "the arrows, check your answer in the box, then open the answers to see what each AI "
-        "model read.</p>"
+        "model read. Look at the printed numbers first: on some lines they get smaller to the "
+        "right, or upwards.</p>"
         f'<p class="so-far">{escape(so_far)}</p>'
         f'<p class="meta">Edition {escape(report.condition.edition)}. The pictures are drawn by '
         'the program behind this guide. <a href="../method/">How the picture test works</a>.'
@@ -2430,6 +2435,14 @@ def _practise_all(count: int, total: int) -> str:
     return "Practise it" if total == 1 else "Practise them one at a time"
 
 
+def _levels_note(ranks: Sequence[int]) -> str:
+    """Return what the levels of the questions on a page are; `ranks` has them in order."""
+    return (
+        f'<p class="meta">The levels, from {ranks[0]} to {ranks[-1]}, are the author\u2019s '
+        "ordering by difficulty. They have not been tested on students.</p>"
+    )
+
+
 def _list_page(found: _Set, daily: Daily, key: str, name: str, *, site: Site) -> _Page:
     """Return the page with all questions of a subject in one edition, by type."""
     folder = str(list_address(found.edition, key))
@@ -2462,15 +2475,19 @@ def _list_page(found: _Set, daily: Daily, key: str, name: str, *, site: Site) ->
         else ""
     )
     credit = _credit(site, f"{folder}#{{anchor}}")
+    from_file = made_from_question_file(found.report.condition.generator_version)
+    ranks = sorted({question.level for question in questions})
+    levels = len(ranks) > 1
+    # 0 stands for a question without a level; those of a question file are its author's.
+    ours = [] if from_file else [rank for rank in ranks if rank]
     inner = (
         f"{_trail(_lists_trail(root, 'All the questions'))}<h1>{escape(title)}</h1>"
         f'<p class="lead">{lead}</p><p class="so-far">{_answered_so_far(questions)}</p>'
+        f"{_levels_note(ours) if len(ours) > 1 else ''}"
         f"{_meta(found.report, daily, root)}{_reuse_line(count, credit)}"
         f'<div class="listed-go">{go}'
         '<button type="button" data-answers hidden>Show all the answers</button></div>'
     )
-    from_file = made_from_question_file(found.report.condition.generator_version)
-    levels = len({question.level for question in questions}) > 1
 
     def links(question: PracticeQuestion) -> list[tuple[str, str]]:
         ways = []
@@ -2597,8 +2614,9 @@ def _lists(report: Report, daily: Daily, every: _Every, *, site: Site) -> _Page:
     for found in every.sets:
         subjects = found.subjects()
         total = sum(len(found.of(key)) for key, _ in subjects)
+        which = "Edition" if found.part or len(every.sets) == 1 else "The main set, edition"
         words = (
-            f"<p>Edition {escape(found.edition)}: {total:,} question{'s' * (total != 1)} in "
+            f"<p>{which} {escape(found.edition)}: {total:,} question{'s' * (total != 1)} in "
             f"{len(subjects):,} subject{'s' * (len(subjects) != 1)}.</p>"
         )
         parts.append(
@@ -2778,8 +2796,13 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
         '<p class="lead">The guide shows how often each AI model was right in each subject. '
         "Here is how students and teachers can use it.</p>"
     )
+    # A part of its own says in which ways, when readers can send something in.
+    ways = bool((site.question_link or site.course_link) and code_link)
     own = (
-        "<li>The program behind this guide can ask the same models your own exercises: it "
+        '<li>You can put your own exercises to the models: <a href="#exercises">in which '
+        "ways</a>.</li>"
+        if ways
+        else "<li>The program behind this guide can ask the same models your own exercises: it "
         "reads a file of questions with their answers and checks every reply in the same "
         "way.</li>"
         if code_link
@@ -2853,7 +2876,7 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
         _syllabus(site, without_a_warning(report)),
         _own_question(report, readers=bool(site.question_link)),
     ]
-    if (site.question_link or site.course_link) and code_link:
+    if ways and code_link:
         parts.append(
             _own_exercises(
                 report,
@@ -3206,9 +3229,7 @@ def _own_question(report: Report, *, readers: bool) -> _Part:
             "them on questions whose right answers are known."
         )
         send = (
-            "<p>If you know the right answer to your question, you can send it in. If it "
-            "can be checked by computation, every model of the guide is asked it, and a page "
-            "shows what each of them answered: "
+            "<p>If you know the right answer to your question, you can also send it in: "
             f"{_readers_link()}.</p>"
         )
     return _Part(
@@ -3477,6 +3498,8 @@ class _Compared:
     value: str
     #: The start of its first run (see `first_runs`).
     first: datetime | None
+    #: When this random value was given out; None without one.
+    drawn: datetime | None = None
 
     @property
     def came_first(self) -> bool | None:
@@ -3527,6 +3550,7 @@ def _compared(report: Report, began: Mapping[str, datetime]) -> list[_Compared]:
     rows = []
     for part, title, version, condition in shown:
         value = values.get(condition.edition_sha256)
+        time = None
         if value is not None:
             pulse, time = value
             drawn_from = f"{_minute(time)} (pulse&nbsp;{pulse})"
@@ -3541,6 +3565,7 @@ def _compared(report: Report, began: Mapping[str, datetime]) -> list[_Compared]:
                 fixed=known.get((part, version, condition.method_version)),
                 value=drawn_from,
                 first=began.get(part),
+                drawn=time,
             )
         )
     return rows
@@ -3574,6 +3599,30 @@ def _order_of(rows: Sequence[_Compared]) -> str:
     return " ".join(said)
 
 
+def _after_the_value(rows: Sequence[_Compared]) -> str:
+    """Return the sentences on the sets whose commit came after their public random value.
+
+    Whoever fixes a rule after the value could know the questions.  The types of question can
+    have been in the program before it, which the record then says.  Empty without such a set.
+    """
+    late = [
+        (row.named, row.fixed.types is not None and row.fixed.types[1] < row.drawn)
+        for row in rows
+        if row.fixed is not None and row.drawn is not None and row.drawn < row.fixed.time
+    ]
+    older = [named for named, types in late if types]
+    unknown = [named for named, types in late if not types]
+    said = ""
+    if older:
+        said += (
+            f" For {names_list(older)}, the commit came after that value; the question types were "
+            "in the program before it."
+        )
+    if unknown:
+        said += f" For {names_list(unknown)}, the commit came after that value."
+    return said
+
+
 def _fixed_before(
     report: Report, began: Mapping[str, datetime], code_link: str | None = None
 ) -> list[_Part]:
@@ -3598,7 +3647,7 @@ def _fixed_before(
     beacon = (
         " The time of a random value is set by a public beacon, the NIST Randomness Beacon, which "
         "gives out a new value every minute: the questions drawn from a value could not be known "
-        "before that minute."
+        f"before that minute.{_after_the_value(rows)}"
         if any("pulse" in row.value for row in rows)
         else ""
     )
@@ -3619,7 +3668,7 @@ def _fixed_before(
     )
     head = "".join(f'<th scope="col">{column}</th>' for column in _FIXED_COLUMNS)
     body = "".join(
-        f'<tr><th scope="row">{row.title}</th>'
+        f'<tr><th scope="row">{row.title}{main_set(report) if row is rows[0] else ""}</th>'
         + "".join(
             f'<td{column_label(column)} class="text">{cell}</td>'
             for column, cell in zip(_FIXED_COLUMNS[1:], row.cells(code_link), strict=True)
@@ -3881,10 +3930,17 @@ def references_sentence(report: Report) -> str:
     model that counts is known.  Empty without an answer.
     """
     found = report.references or {}
-    second = report.second
-    if second is None or not second.repeats or not {GUIDE_ANSWERS, "second"} <= found.keys():
-        return _references_sentence(found)
-    return f"{_references_sentence(found)} A question that two editions share counts in each."
+    said, second = _references_sentence(found), report.second
+    if not said:
+        return ""
+    if second is not None and second.repeats and {GUIDE_ANSWERS, "second"} <= found.keys():
+        said += " A question that two editions share counts in each."
+    if drawn := [_ANSWER_PARTS[name] for name in ("pictures", "graphs") if name in found]:
+        said += (
+            f" A question of {' or '.join(drawn)} counts once, whether a model answered it with "
+            "the picture or in words."
+        )
+    return said
 
 
 def _references_sentence(found: Mapping[str, Agreement]) -> str:
@@ -4382,8 +4438,7 @@ def _other_logs(published: Published | None) -> tuple[list[_Part], set[str]]:
     body = (
         f"<p>The tables have no answer from {these}, for the reason that stands beside {each}:</p>"
         f'<ul class="rules">{items}</ul>'
-        "<p>A log that was published stays published, also when a newer run has taken its place "
-        "in the tables.</p>"
+        "<p>A published log is not removed when a newer run takes its place in the tables.</p>"
     )
     part = _Part("Logs not in the tables", "other-logs", body=body, short="Other logs")
     return [part], {str(entry["name"]) for entry in found}
@@ -4647,8 +4702,8 @@ def _cited_day(readme_link: str | None) -> str:
     return (
         "<p>The results of a cited day can be built from the logs: with the option "
         "<code>--until</code> and that day, the program takes the logs that were begun by the end "
-        f'of the day, in UTC. Its <a href="{escape(readme_link, quote=True)}">readme</a> says '
-        "how.</p>"
+        "of the day, in UTC, each with every answer in it. Its "
+        f'<a href="{escape(readme_link, quote=True)}">readme</a> says how.</p>'
     )
 
 
