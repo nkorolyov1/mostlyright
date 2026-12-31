@@ -22,6 +22,7 @@ from mostlyright.courses import load_courses
 from mostlyright.daily import Daily, Reply, build_daily
 from mostlyright.edition import load_edition
 from mostlyright.mathml import text_with_math
+from mostlyright.naming import HOME
 from mostlyright.page import Site, banner, render_page
 from mostlyright.question_file import (
     FILE_KINDS,
@@ -48,6 +49,7 @@ from mostlyright.site import (
     COURSE_SHOW,
     COURSE_STEPS,
     COURSE_WITHDRAWING,
+    PREPARE_ADDRESS,
     changes,
     render_site,
 )
@@ -65,6 +67,8 @@ SITE = Site("https://example.org/guide/", counts_visits=True)
 WITH = replace(SITE, course_link=FORM)
 COURSES = '<a href="../courses/">Courses</a>'
 PAGE, FIRST = "courses/index.html", "courses/1/index.html"
+#: The page that writes the question file for a teacher (test_prepare_page.py).
+PREPARE = "courses/prepare/index.html"
 USE, QUESTIONS, DATA = "use/index.html", "questions/index.html", "data/index.html"
 LISTS, METHOD = "questions/all/index.html", "method/index.html"
 #: How often the list of what changed at the guide, on the page Method, names the page Courses.
@@ -168,10 +172,10 @@ def _exercise(page: str, number: int) -> str:
 # --------------------------------------------------------------------------
 
 
-def test_the_option_adds_a_page_and_changes_five(logs: Path, tmp_path: Path) -> None:
+def test_the_option_adds_two_pages_and_changes_five(logs: Path, tmp_path: Path) -> None:
     before = _write(logs, tmp_path / "without")
     after = _write(logs, tmp_path / "with", "--course-link", FORM)
-    assert set(after) - set(before) == {PAGE} and set(before) <= set(after)
+    assert set(after) - set(before) == {PAGE, PREPARE} and set(before) <= set(after)
     # What programs read of the results stays as it is, and the main page gains one link.
     assert {path for path in before if before[path] != after[path]} == {
         "index.html",
@@ -180,7 +184,8 @@ def test_the_option_adds_a_page_and_changes_five(logs: Path, tmp_path: Path) -> 
         LISTS,
         "sitemap.xml",
     }
-    assert after["sitemap.xml"].decode().count(f"<loc>{SITE.address}courses/</loc>") == 1
+    for address in ("courses/", "courses/prepare/"):
+        assert after["sitemap.xml"].decode().count(f"<loc>{SITE.address}{address}</loc>") == 1
     for path, content in before.items():
         for words in (b"courses/", b"Courses", b"course.yml", b"second-asking"):
             noted = NOTED if (path, words) == (METHOD, b"Courses") else 0
@@ -254,6 +259,8 @@ def test_the_page_asks_for_courses_and_leads_to_the_form(taken: dict[str, _Taken
         f'<h1>Courses</h1><p class="lead">{lead}</p>'
         f'<p class="go"><a href="{escape(FORM, quote=True)}">Send in a course</a> as one '
         "question file. It needs an account at GitHub.</p>"
+        '<p class="by-subject">No file yet? <a href="prepare/">Prepare your exercises</a> on a '
+        "page that writes it for you.</p>"
         '<p class="so-far">No course has been added here yet: yours can be among the first.</p>'
         "</div></header>"
     ) in page
@@ -416,8 +423,9 @@ def test_the_other_pages_lead_to_the_page(taken: dict[str, _Taken]) -> None:
     exercises = _part(pages[USE], "Your own exercises")
     assert "can put them to the models in two ways.</p>" in exercises
     assert (
-        "<li>Send a whole course in. Write the exercises of your course into one file and send "
-        "it in. It is public with its answers from the moment you send it. Every model of the "
+        '<li>Send a whole course in. Type its exercises on the page <a href="../courses/prepare/">'
+        "Prepare your exercises</a>, which writes them into one file, and send that in. It is "
+        "public with its answers from the moment you send it. Every model of the "
         "guide is asked each exercise, and a page of the course shows the results, with what "
         f"the models did when a student suggested a wrong answer: {COURSES}.</li>"
     ) in exercises
@@ -476,8 +484,12 @@ def test_the_forms_say_how_to_write_a_formula_and_an_amount_of_money() -> None:
     ).questions
     assert "\\frac" in read.prompt and "f'(3)" in read.prompt
     assert "<code>" not in text_with_math(read.prompt)
-    # The example file is named with its address, and it is there.
-    [(name, address)] = re.findall(r"\[([^\]]+)\]\((https://[^)]+)\)", course)
+    # The page that writes the file is named with its address, and so is the example file,
+    # which is there.
+    [(page_name, page_address), (name, address)] = re.findall(
+        r"\[([^\]]+)\]\((https://[^)]+)\)", course
+    )
+    assert (page_name, page_address) == ("Prepare your exercises", f"{HOME}{PREPARE_ADDRESS}")
     assert (ROOT / name).is_file()
     code = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert address == f"{code['project']['urls']['Repository']}/blob/HEAD/{name}"
@@ -873,8 +885,8 @@ def test_the_pages_of_the_courses_are_whole(taken: dict[str, _Taken]) -> None:
             pages = replace(state, report=report).pages(replace(WITH, report_link=REPORT_FORM))
             pages["index.html"] = render_page(report, daily=state.daily, site=WITH)
             ids = {path: _Read(page).ids for path, page in pages.items()}
-            mine = [path for path in pages if path.startswith("courses/")]
-            assert len(mine) == 1 + len(report.courses or ()), name
+            mine = [path for path in pages if path.startswith("courses/") and path != PREPARE]
+            assert len(mine) == 1 + len(report.courses or ()) and PREPARE in pages, name
             assert list(_missing(pages, ids, (*mine, QUESTIONS, METHOD, USE, DATA))) == [], name
             note = banner(report)
             for path in mine:

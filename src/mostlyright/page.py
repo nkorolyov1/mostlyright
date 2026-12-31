@@ -6774,6 +6774,10 @@ CHECK_SCRIPT = resources.files(__package__).joinpath("check.js").read_text(encod
 #: The script of the page "Check an answer".  It comes before the script of the answer
 #: boxes, which hands it the reader of formulas when it has run.
 VERIFY_SCRIPT = resources.files(__package__).joinpath("verify.js").read_text(encoding="utf-8")
+#: The script of the page "Prepare your exercises".  It comes after that of the page "Check
+#: an answer", whose calculator it uses, and before the script of the answer boxes, which
+#: hands it that calculator when both have run.
+PREPARE_SCRIPT = resources.files(__package__).joinpath("prepare.js").read_text(encoding="utf-8")
 
 
 #: The script of the button that opens and closes all the answers of a page.
@@ -6910,9 +6914,12 @@ def document(
         layout: for a page around the main page, the classes of its layout; it then has
             the style of those pages too.
     """
-    verifies = '<div class="verify" data-verify ' in body
+    prepares = '<div class="prepare" data-prepare ' in body
+    verifies = prepares or '<div class="verify" data-verify ' in body
     checks = verifies or any(mark in body for mark in ('class="try"', "data-practice"))
     more = f"<script>{CHECK_SCRIPT}</script>" if checks else ""
+    if prepares:
+        more = f"<script>{PREPARE_SCRIPT}</script>{more}"
     if verifies:
         more = f"<script>{VERIFY_SCRIPT}</script>{more}"
     if '<button type="button" data-answers ' in body:

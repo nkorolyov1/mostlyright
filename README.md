@@ -625,6 +625,12 @@ answer: one number, an expression, an antiderivative, values in a fixed order
 packaged edition: `edition = "my-questions.jsonl"` in the file of models, or
 `-T edition=my-questions.jsonl` with `inspect eval`.
 
+You need not write the file by hand: the guide's page
+[Prepare your exercises](https://mostlyright.org/courses/prepare/) writes it
+from the exercises and answers that you type, and shows how the guide reads
+each answer. It works in your browser and sends nothing
+([more on it](#courses)).
+
 Write a text with a formula between three single quotes, as the example does:
 
 ```toml
@@ -780,6 +786,27 @@ Questions and How to use it lead to that page, as does the part for teachers
 on the main page. Without the option and without a course none of this is on the
 site. Give it only for a public repository, and create the label `course`
 there first (`gh label create course`).
+
+With the option the site also has the page Prepare your exercises
+(`courses/prepare/`), which writes the question file for a teacher who types
+the exercises with their right answers. It reads an answer by the rules of
+`answers/parse.py` (`src/mostlyright/prepare.js`), draws it as the guide
+understands it, and names what would keep the program from taking the exercise:
+an answer that cannot be read or has no real value, a decimal, a value that
+stands twice in a set, an antiderivative whose derivative is not the function,
+a students' answer that is right, a dollar sign without its formula. Often it
+offers the corrected text, which the teacher takes with a click. It also points
+out what the program would take as it is, such as a letter that the exercise does
+not name or a formula outside dollar signs. Of an antiderivative it computes the
+derivative; of every other answer it does not say whether it is right, and tells
+the teacher so. The program has the last word: where the page cannot tell what
+the program will find, it says so. The file also holds the exercises that are
+not finished, each with a comment on what is missing, and the page opens such a
+file again. Nothing that is typed or opened leaves the browser, and nothing is
+kept there.
+`tests/mostlyright/test_prepare_js.py` compares its readings, its drawings, its
+verdicts and its files with those of the program, with Node.js, when it is
+installed.
 
 A course is taken in by hand. It is a question file as above whose name is
 `course-` and four digits, with a few more keys:

@@ -1319,12 +1319,12 @@ var MOSTLYRIGHT_VERIFY = (function () {
         throw problem;
       }
     }
+    function plain(a) { return isNone(a) ? "none" : isVague(a) ? "vague" : [a.v, a.e]; }
     /* For the tests of the guide: every reading of a formula at given values of its
        letters.  For each reading its text, and the value and the derivative for the first
        letter, each as [value, bound]; "none" where the page finds no value and "vague"
        where it cannot tell. */
     function probe(text, letters, values, constants) {
-      function plain(a) { return isNone(a) ? "none" : isVague(a) ? "vague" : [a.v, a.e]; }
       var env = {};
       letters.forEach(function (letter, k) {
         env[letter] = D(pointValue(values[k]), k === 0 ? ONE : ZERO);
@@ -1335,13 +1335,32 @@ var MOSTLYRIGHT_VERIFY = (function () {
         return { read: show(one.node, one.log10), x: plain(found.x), d: plain(found.d) };
       });
     }
+    /* For the page "Prepare your exercises": a formula, given as its tree, as a function of
+       the values of its letters, each a fraction [top, bottom].  What it returns is written
+       as in `probe`. */
+    function value(node) {
+      exponents(node, parts);
+      mark(node, "");
+      return function (at) {
+        var env = {};
+        Object.keys(at).forEach(function (letter) {
+          env[letter] = D(div(exact(at[letter][0]), exact(at[letter][1])), ZERO);
+        });
+        return plain(run(node, env, false).x);
+      };
+    }
+    /* Two such values: same, differ or vague, as `relate` says it. */
+    function compare(a, b) {
+      return a === "vague" || b === "vague" ? "vague" : relate(T(a[0], a[1]), T(b[0], b[1]));
+    }
     /* What the page says about the check in figures, for the tests of the page. */
     var facts = {
       points: NICE.length + ODDS.length, enough: ENOUGH, odd: ODD,
       low: Math.min.apply(null, NICE.concat(ODDS)), high: Math.max.apply(null, NICE.concat(ODDS)),
       letters: LETTERS, values: VALUES, limit: LIMIT, long: LONG
     };
-    return { verify: verify, say: say, show: show, probe: probe, facts: facts };
+    return { verify: verify, say: say, show: show, probe: probe, value: value,
+      compare: compare, facts: facts };
   }
 
   /* ------------------------------------------------------------------------

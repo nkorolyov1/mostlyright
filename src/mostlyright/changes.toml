@@ -8,6 +8,16 @@
 
 [[change]]
 date = 2026-12-31
+part = "pages"
+text = """A page Prepare your exercises writes the question file of a course for a teacher \
+who types the exercises and their right answers. It shows at once how the guide reads each \
+answer, names what the guide would not take, often offers the corrected text, and opens a \
+saved file again. Of an antiderivative it computes the derivative; of any other answer it \
+says that it cannot tell whether it is right. It asks no model, and nothing that is typed \
+or opened there leaves the browser. The pages Courses and How to use it lead to it."""
+
+[[change]]
+date = 2026-12-31
 part = "method"
 version = "0.2"
 text = """A fault of the checker is corrected. The version of the method stays 0.2, because \

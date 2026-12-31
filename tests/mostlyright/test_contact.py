@@ -57,6 +57,7 @@ FORMS = Site(
 WITH = replace(FORMS, contact=CONTACT)
 ABOUT, METHOD = "about/index.html", "method/index.html"
 READERS, COURSES = "readers/index.html", "courses/index.html"
+PREPARE = "courses/prepare/index.html"
 PRACTICE = "subjects/algebra/practice/index.html"
 
 #: A link that opens a message to the address, with what it writes into the subject line.
@@ -224,7 +225,12 @@ def test_the_words_without_the_address_are_the_ones_of_the_guide_so_far(
     ) in pages[ABOUT]
     for path, words in (
         (READERS, "It takes a few minutes and needs an account at GitHub.</p>"),
-        (COURSES, "question file. It needs an account at GitHub.</p>"),
+        (
+            COURSES,
+            "question file. It needs an account at GitHub.</p>"
+            '<p class="by-subject">No file yet? <a href="prepare/">Prepare your exercises</a> on '
+            "a page that writes it for you.</p>",
+        ),
     ):
         assert re.search(
             rf'{re.escape(words)}<p class="so-far">[^<]*</p></div></header>', pages[path]
@@ -250,6 +256,7 @@ def test_every_page_that_asks_for_an_account_gives_the_address_once(pages: dict[
     kinds = {re.sub(r"\d+", "N", path) for path in asking}
     assert {"index.html", METHOD, READERS, COURSES, PRACTICE, "use/index.html"} <= kinds
     assert {"cite/index.html", "readers/N/index.html", "courses/N/index.html"} <= kinds
+    assert PREPARE in kinds
     assert {"pictures/index.html", "graphs/index.html"} <= kinds
     assert {
         "subjects/algebra/practice/harder/index.html",

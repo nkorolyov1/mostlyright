@@ -21,7 +21,7 @@ from mostlyright import mostlyright
 from mostlyright.cli import main
 from mostlyright.daily import build_daily
 from mostlyright.edition import load_edition
-from mostlyright.inner_style import VERIFY_STYLE
+from mostlyright.inner_style import PILLS_STYLE
 from mostlyright.naming import NAME
 from mostlyright.page import (
     COPY_SCRIPT,
@@ -281,7 +281,7 @@ def test_under_a_contrast_theme_what_only_a_colour_tells_keeps_its_colour() -> N
         return re.findall(r"^  ([^{}]+)\{forced-color-adjust:none\}$", block, re.MULTILINE)
 
     assert kept(document("T", "")) == [".dot,.whisker,.split span,.sw,.bar,.bar i,.marks i"]
-    assert kept(VERIFY_STYLE) == [".verify-choice label:has(input:checked)"]
+    assert kept(PILLS_STYLE) == [".verify-choice label:has(input:checked)"]
 
 
 def test_the_labels_of_a_scale_leave_each_other_room_on_a_phone() -> None:

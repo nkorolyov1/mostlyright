@@ -1953,5 +1953,8 @@
 
   Array.prototype.forEach.call(document.querySelectorAll(".try[data-check]"), attach);
   Array.prototype.forEach.call(document.querySelectorAll("[data-practice]"), practise);
-  if (typeof MOSTLYRIGHT_VERIFY === "function") { MOSTLYRIGHT_VERIFY(PARTS); }
+  if (typeof MOSTLYRIGHT_VERIFY === "function") {
+    var calculator = MOSTLYRIGHT_VERIFY(PARTS);
+    if (typeof MOSTLYRIGHT_PREPARE === "function") { MOSTLYRIGHT_PREPARE(calculator); }
+  }
 })();

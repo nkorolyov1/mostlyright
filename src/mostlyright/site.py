@@ -42,13 +42,15 @@ from .daily import (
     check_text,
     shown_answer,
 )
-from .edition import made_from_question_file
+from .edition import made_from_question_file, packaged_editions
 from .fonts import credit as typeface_credit
 from .inner_style import (
     BATCH_STYLE,
     BRIEF_STYLE,
     COPY_STYLE,
     COURSE_STYLE,
+    PILLS_STYLE,
+    PREPARE_STYLE,
     READERS_STYLE,
     VERIFY_STYLE,
     WITHDRAWN_STYLE,
@@ -154,7 +156,7 @@ from .page import (
     without_a_warning,
 )
 from .pictures import PICTURE, WORDS
-from .questions import SUBJECTS
+from .questions import SUBJECTS, subjects_of
 from .report import (
     ANSWERS_FILE,
     COURSE_ANSWERS,
@@ -1025,6 +1027,8 @@ def _courses(report: Report, *, site: Site, code_link: str | None) -> _Page:
     go = (
         f'<p class="go"><a href="{escape(link, quote=True)}">Send in a course</a> as one '
         "question file. It needs an account at GitHub.</p>"
+        '<p class="by-subject">No file yet? <a href="prepare/">Prepare your exercises</a> on a '
+        "page that writes it for you.</p>"
         if link
         else ""
     )
@@ -1085,6 +1089,8 @@ def _question_file(code_link: str | None) -> _Part:
     return _Part(
         "The question file",
         body=(
+            '<p>You do not have to write it by hand: <a href="prepare/">the page Prepare your '
+            "exercises</a> does it while you type.</p>"
             "<p>A question file is plain text. This one holds two exercises: copy it, and put "
             "your own in their place.</p>"
             f'<pre class="prompt-words" id="course-file">{escape(COURSE_FILE)}</pre>'
@@ -1379,6 +1385,8 @@ def _course_pages(report: Report, *, site: Site, code_link: str | None) -> dict[
     if not site.course_link and report.courses is None:
         return {}
     pages = {f"{COURSES_ADDRESS}index.html": _courses(report, site=site, code_link=code_link)}
+    if site.course_link:
+        pages[f"{PREPARE_ADDRESS}index.html"] = _prepare(site.course_link, code_link, site.contact)
     for course in report.courses or ():
         pages[f"{COURSES_ADDRESS}{course.number}/index.html"] = _course(
             report, course, report_link=site.report_link, contact=site.contact
@@ -3190,7 +3198,286 @@ def _check() -> _Page:
         "check",
         inner,
         main,
-        head=f"<style>{VERIFY_STYLE}</style>",
+        head=f"<style>{PILLS_STYLE}{VERIFY_STYLE}</style>",
+    )
+
+
+#: The kinds of answer on the page "Prepare your exercises": what the question file calls
+#: each, what the page calls it, and how its right answer is typed.
+_PREPARE_KINDS = (
+    (
+        "number",
+        "One number",
+        "As in <code>3/4</code>, <code>sqrt(2)</code> or <code>pi/6</code>. The guide "
+        "compares exact values, so no rounded decimals.",
+    ),
+    (
+        "expression",
+        "A formula",
+        "As in <code>2x sin(x)</code> or <code>x^2 + 1/x</code>, with up to three letters.",
+    ),
+    (
+        "antiderivative",
+        "An antiderivative",
+        "As in <code>x^3/3</code>, without the constant. A model may add one.",
+    ),
+    (
+        "tuple",
+        "Values in a fixed order",
+        "Two values or more with commas between them, as in <code>(2, -1/3)</code>.",
+    ),
+    (
+        "set",
+        "A set of values",
+        "All the values with commas between them, each once, as in <code>-2, 1/2, 5</code>.",
+    ),
+)
+
+
+def _prepare_box(
+    field: str,
+    label: str,
+    hint: str = "",
+    *,
+    kinds: str = "",
+    optional: bool = False,
+    key: str = "",
+    long: bool = False,
+) -> str:
+    """Return a box of the page "Prepare your exercises" with its label.
+
+    Under the box the script writes what the guide would not take, or what the person may
+    want to change.
+
+    Args:
+        field: which text of the exercise the box holds, as the script calls it.
+        label, hint: what stands above the box, as HTML.
+        kinds: the kinds of answer that the box belongs to; without them, to every kind.
+        optional: whether the exercise is complete without it.
+        key: a name of its own for a second box of one text.
+        long: whether the text can have several lines.
+    """
+    ident = f"prepare-{key or field}"
+    free = ' <span class="prepare-free">optional</span>' if optional else ""
+    said = f'<p class="prepare-as" id="{ident}-as">{hint}</p>' if hint else ""
+    if hint.startswith("<"):
+        said = f'<div id="{ident}-as">{hint}</div>'
+    described = f"{ident}-as {ident}-said" if hint else f"{ident}-said"
+    shared = (
+        f'id="{ident}" data-field="{field}" autocomplete="off" autocapitalize="off" '
+        f'spellcheck="{"true" if long else "false"}" aria-describedby="{described}"'
+    )
+    box = f'<textarea {shared} rows="4"></textarea>' if long else f'<input type="text" {shared}>'
+    belongs = f' data-for="{kinds}"' if kinds else ""
+    return (
+        f'<div class="prepare-box"{belongs}><label for="{ident}">{label}{free}</label>{said}{box}'
+        f'<div class="prepare-said" id="{ident}-said" data-said="{field}" aria-live="polite">'
+        "</div></div>"
+    )
+
+
+def _prepare_form() -> str:
+    """Return the form of the page "Prepare your exercises".
+
+    It stays hidden until its script runs.  The boxes of an exercise stand here once: the
+    script puts them under the exercise that is open.  Beside a box, `data-part` marks the
+    place where the script shows how the guide reads what is typed.  There is no form that a
+    browser could send, and the page keeps nothing.
+    """
+    taken = " ".join(packaged_editions())
+    example = f"# {PREPARE_EXAMPLE}\n{COURSE_FILE}"
+    subjects = "".join(
+        f'<option value="{key}">{escape(SUBJECTS[key])}</option>' for key in subjects_of()
+    )
+    pills = "".join(
+        f'<label><input type="radio" name="prepare-kind" value="{kind}">{name}</label>'
+        for kind, name, _ in _PREPARE_KINDS
+    )
+    answer = "".join(
+        f'<p class="prepare-as" data-for="{kind}">{hint}</p>' for kind, _, hint in _PREPARE_KINDS
+    )
+
+    def beside(part: str, title: str, kinds: str = "") -> str:
+        belongs = f' data-for="{kinds}"' if kinds else ""
+        return (
+            f'<div class="prepare-beside"{belongs}><p class="prepare-title">{title}</p>'
+            f'<div class="prepare-paper" data-part="{part}"></div></div>'
+        )
+
+    rows = [
+        '<div class="prepare-box"><label for="prepare-subject">Subject</label>'
+        '<select id="prepare-subject" data-part="subject">'
+        f'<option value="">Choose the subject</option>{subjects}</select></div>',
+        _prepare_box(
+            "prompt",
+            "The exercise",
+            "As you would give it to a student. Put each formula between dollar signs, in LaTeX: "
+            "<code>$x^2$</code>, <code>$\\frac{1}{2}$</code>.",
+            long=True,
+        )
+        + beside("shown", "The guide shows"),
+        '<fieldset class="prepare-kinds"><legend>What is the answer?</legend>'
+        f'<div class="verify-choice">{pills}</div></fieldset>',
+        _prepare_box(
+            "integrand",
+            "The function to integrate",
+            "The function alone, without the integral sign and without <code>dx</code>.",
+            kinds="antiderivative",
+        )
+        + beside("read-integrand", "The guide reads", "antiderivative"),
+        _prepare_box("answer", "The right answer", answer) + beside("read", "The guide reads"),
+        _prepare_box(
+            "names",
+            "Names of the values",
+            "Such as <code>x, y</code>. A model that answers <code>y = 3, x = 2</code> is then "
+            "read in your order.",
+            kinds="tuple",
+            optional=True,
+        ),
+        '<details class="prepare-more" data-part="more" data-for="expression antiderivative">'
+        "<summary>Letters of the formula</summary>"
+        + _prepare_box(
+            "letters",
+            "Letters",
+            "The page finds them in the answer. Type them only where it misses one that the "
+            "exercise uses.",
+            optional=True,
+        )
+        + _prepare_box(
+            "names",
+            "Left side",
+            "For a line such as <code>y = 2x + 1</code>, type <code>y</code> here and "
+            "<code>2x + 1</code> as the answer.",
+            kinds="expression",
+            optional=True,
+            key="left",
+        )
+        + "</details>",
+        '<div class="prepare-again" data-part="again"><label><input type="checkbox" '
+        'data-part="forbid"><span>Do not accept an answer that still holds '
+        '<span data-part="again-words"></span>.</span></label>'
+        '<p class="prepare-as">Otherwise a model could answer with the question itself, such as '
+        "<code>sin(pi/3)</code>.</p></div>",
+        _prepare_box(
+            "student",
+            "A wrong answer that students give",
+            "The guide asks each exercise a second time, with a student’s wrong answer after it. "
+            "Without yours, a fixed rule makes one.",
+            optional=True,
+        )
+        + beside("read-student", "The guide reads"),
+        '<div class="prepare-outcome" data-part="outcome"></div>'
+        '<p class="prepare-away"><button type="button" class="prepare-link" data-part="remove">'
+        "Remove this exercise</button></p>",
+    ]
+    return (
+        f'<div class="prepare" data-prepare data-taken="{taken}" '
+        f'data-example="{escape(example, quote=True)}" hidden>'
+        '<div class="prepare-top"><div class="prepare-box">'
+        '<label for="prepare-course">Name of the course</label>'
+        '<p class="prepare-as" id="prepare-course-as">The file will be called '
+        '<code data-part="name"></code>.</p>'
+        '<input type="text" id="prepare-course" data-part="title" autocomplete="off" '
+        'maxlength="100" aria-describedby="prepare-course-as"></div>'
+        '<div class="prepare-files"><input type="file" id="prepare-open" class="vh" '
+        'data-part="open" accept=".toml,.txt,text/plain">'
+        '<label for="prepare-open">Open a file you saved</label></div></div>'
+        '<p class="prepare-start" data-part="start">New here? '
+        '<button type="button" data-part="example">Look at an example</button></p>'
+        '<div class="prepare-note" data-part="note" hidden></div>'
+        '<ol class="prepare-list" data-part="list"></ol>'
+        f'<div class="prepare-form" data-part="form" hidden>{"".join(rows)}</div>'
+        '<p class="prepare-add"><button type="button" data-part="add">Add an exercise</button></p>'
+        '<section class="prepare-end" aria-labelledby="prepare-end">'
+        '<h2 id="prepare-end">The question file</h2>'
+        '<p class="prepare-none" data-part="empty">It is written here as soon as you type an '
+        "exercise.</p>"
+        '<div class="prepare-file" data-part="file" hidden><div class="prepare-sum">'
+        '<p class="prepare-count" data-part="count" role="status"></p>'
+        '<ul class="prepare-undone" data-part="undone"></ul>'
+        '<p class="prepare-take"><button type="button" data-part="save">Save the file</button>'
+        '<button type="button" data-part="copy">Copy the file</button></p>'
+        '<p class="prepare-as" data-part="done"></p>'
+        '<p class="prepare-as">This page keeps nothing. Save the file to go on another day: it '
+        "holds the exercises that are not finished too.</p>"
+        '<p class="prepare-long" data-part="long">The file has <span data-part="length"></span> '
+        "characters, and one entry at GitHub holds up to 65,536. Send it in parts, for example "
+        "one for each chapter.</p></div>"
+        '<pre class="prompt-words" data-part="text" tabindex="0" aria-label="The question file">'
+        "</pre></div></section>"
+        '<span class="vh" role="status" data-part="told"></span></div>'
+    )
+
+
+def _prepare(link: str, code_link: str | None, contact: str | None = None) -> _Page:
+    """Return the page on which a teacher types exercises and gets the question file.
+
+    `link` is the address of the form that takes the file in, and `contact` the e-mail address
+    of the guide, for a teacher who has no account for it.
+    """
+    inner = (
+        f"{_trail([('../../questions/', 'Questions'), ('../', 'Courses')])}"
+        "<h1>Prepare your exercises</h1>"
+        '<p class="lead">Type the exercises of your course with their right answers. This page '
+        "shows at once how the guide reads each one, and writes the question file for you. "
+        "Nothing you type is sent anywhere.</p>"
+    )
+    readme = (
+        f' <a href="{escape(code_link, quote=True)}#your-own-questions">The instructions are in '
+        "the README of the program.</a>"
+        if code_link
+        else ""
+    )
+    parts = [
+        _Part(
+            "Send it in",
+            "send",
+            intro="<p>The page does not send your file. You do, when you are ready.</p>",
+            body=(
+                '<ol class="steps"><li>Save or copy the file. An exercise that is not finished is '
+                "marked in it, and the guide cannot use it.</li>"
+                f'<li><a href="{escape(link, quote=True)}">Open the form at GitHub</a> and paste '
+                "the text of the file. You need a GitHub account. What you send is public at "
+                "once, under your GitHub name.</li>"
+                "<li>Send only exercises that you wrote or are free to publish, none that is part "
+                "of an exam or of graded work still in use, and no names of students. "
+                '<a href="../">The page Courses</a> says what can be sent and what happens '
+                f"then.</li></ol>{_write_first(contact, f'A course for {NAME}')}"
+            ),
+        ),
+        _Part(
+            "If the exercises must stay private",
+            "private",
+            body=f"<p>{COURSE_PRIVATE[0]}</p><p>{COURSE_PRIVATE[1]}{readme}</p>",
+        ),
+        _Part(
+            "What “ready” means",
+            "ready",
+            intro="<p>No AI model takes part. The page reads and computes in your browser.</p>",
+            body=f'<ul class="rules">{_listed(PREPARE_READY)}</ul>',
+        ),
+        _Part(
+            "How to type it",
+            "typing",
+            body=f'<ul class="rules">{_listed(PREPARE_TYPING)}</ul>',
+        ),
+    ]
+    main = (
+        f"{_prepare_form()}"
+        '<div class="prepare-off" data-prepare-off><p>This page works with scripts. They are '
+        "switched off here, or your browser is too old for them. You can write the question "
+        'file by hand instead: <a href="../#course-file">the page Courses shows how</a>.</p>'
+        f"</div>{_parts(parts)}"
+    )
+    return _Page(
+        "Prepare your exercises",
+        "questions/",
+        "../../",
+        "prepare",
+        inner,
+        main,
+        within=True,
+        head=f"<style>{PILLS_STYLE}{PREPARE_STYLE}</style>",
     )
 
 
@@ -3258,7 +3545,8 @@ def _own_exercises(report: Report, code_link: str, *, questions: bool, courses: 
         f"page shows each answer: {_readers_link()}."
     )
     whole = (
-        "Send a whole course in. Write the exercises of your course into one file and send it "
+        f'Send a whole course in. Type its exercises on the page <a href="../{PREPARE_ADDRESS}">'
+        "Prepare your exercises</a>, which writes them into one file, and send that "
         "in. It is public with its answers from the moment you send it. Every model of the "
         "guide is asked each exercise, and a page of the course shows the results, with what "
         f"the models did when a student suggested a wrong answer: {_courses_link()}."
@@ -5445,11 +5733,46 @@ READERS_SHOW = (
 #: Where the page of the courses is, and under it the page of each course by its number.
 COURSES_ADDRESS = "courses/"
 
+#: Where the page "Prepare your exercises" is.
+PREPARE_ADDRESS = f"{COURSES_ADDRESS}prepare/"
+
+#: What the example of that page is called.  The guide's file for it is `COURSE_FILE`.
+PREPARE_EXAMPLE = "Calculus 1, week 3"
+
+#: What the page promises of an exercise that it calls ready, and what it does not.
+PREPARE_READY = (
+    "The guide can read the exercise and its answer, and can compare the answer of a model "
+    "with yours.",
+    "It does not mean that your answer is right. Of an antiderivative the page computes the "
+    "derivative and compares it with your function. Of every other answer it checks only that "
+    "it can be read and has a value.",
+    "The guide computes every answer again before a course is used. Where a computation does "
+    "not agree with yours, you get a reply at GitHub that names the exercise.",
+    "The program of the guide has the last word. This page follows its rules, and says so "
+    "where it cannot tell what the program will find.",
+)
+
+#: How an exercise and its answer are typed, as HTML.
+PREPARE_TYPING = (
+    "An answer is typed as on a calculator: <code>3/4</code>, <code>x^2</code>, "
+    "<code>sqrt(2)</code>, <code>2x sin(x)</code>, <code>e^(2x)</code>, <code>ln(x + 1)</code>, "
+    "<code>arctan(x)</code>, <code>|x|</code>. LaTeX is read too: <code>\\frac{3}{4}</code>.",
+    "Answers are exact. For a rounded number such as <code>0.33</code> the page offers the "
+    "fraction that it may stand for.",
+    "In the text of an exercise, a formula stands between dollar signs and is written in "
+    "LaTeX: <code>$\\frac{x^2}{4}$</code>. For a formula typed as on a calculator, such as "
+    "<code>x^2 = 9</code>, the page offers to do this for you. Write a price with a "
+    "backslash: <code>\\$20</code>.",
+    "An exercise has one answer. Make an exercise of each part of a longer one.",
+    "The page cannot take a picture. Say in words what a figure shows.",
+)
+
 #: How a course is sent in, in the order of the steps.
 COURSE_STEPS = (
     "Write the exercises of your course into a question file: for each one its subject, the "
     "exercise as you would give it to a student, the kind of its answer and the right answer. "
-    "If you know a wrong answer that your students typically give, you can add it.",
+    "If you know a wrong answer that your students typically give, you can add it. "
+    '<a href="prepare/">The page Prepare your exercises</a> writes the file while you type.',
     "Send the file in, through a public form at GitHub. What you send is public there at once, "
     "under your GitHub name.",
     "The guide reads every answer and computes it again. Where a computation does not agree "
@@ -5558,7 +5881,7 @@ COURSE_WITHDRAWING = (
 #: by the tests of the pages: no page stores anything, loads from elsewhere or sends.
 PRIVACY = (
     "The pages set no cookies, keep nothing in your browser and load nothing from other "
-    "sites. An answer that you type into a box is checked by your own browser and is sent "
+    "sites. What you type or open on a page is read by your own browser only and is sent "
     "nowhere."
 )
 

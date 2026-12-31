@@ -18,6 +18,10 @@ on the guide's page Method.
   second time with a student's wrong answer, which the file may give with
   `student_answer` (version `every-1` of the wrong-suggestion test). Each
   course has a page of its own and is counted on its own.
+- A page Prepare your exercises (`courses/prepare/`), which writes the question
+  file of a course for a teacher who types the exercises. It shows how the
+  guide reads each answer, names what is missing and opens a file again
+  (`src/mostlyright/prepare.js`). It asks no model and sends nothing.
 - Several values without brackets are read when the first one begins with the
   name of a sine, as in `sin(1), cos(1)` or `arcsin(1/3), 2`. Before, the end of
   the name was taken for the word "in" of `x in (1, 2)`, and the answer was
