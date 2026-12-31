@@ -1,0 +1,69 @@
+# The form where a teacher, a researcher or an office says how they use the guide.  The
+# pages "How to use it" and "Cite" link to it when they are written with --users-link.
+# The label `use` must exist in the repository.
+name: Tell the guide how you use it
+description: A course, a paper, an office or a product that uses the guide, its questions or its program.
+title: "Use: "
+labels: ["use"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for writing. A few lines are enough. They show where the guide is useful and what it should measure next.
+
+        - This form is a public entry at GitHub under your GitHub name. Do not put the names of students or other personal details into it.
+        - A page of the guide names your course, your paper or your project only if you say below that it may. The name is taken off the page whenever you ask here.
+        - If something in the guide is wrong, use the form “Report a mistake” instead.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where you use it
+      options:
+        - In a course
+        - In a paper, a thesis or a study
+        - In an office, such as a library or a teaching centre
+        - In a product or a program
+        - Somewhere else
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How you use it
+      description: >-
+        What you use, and what for. For example the table of results in a syllabus, the
+        question of the day in class, the practice questions as homework, or the question
+        files in a study.
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: The course, the paper or the project
+      description: >-
+        Not needed. Its name and the school or the organisation, if you may give them.
+        Leave out the names of students.
+  - type: input
+    id: link
+    attributes:
+      label: A public page that shows it
+      description: >-
+        Not needed. For example the page of the course, the syllabus or the paper.
+  - type: textarea
+    id: next
+    attributes:
+      label: What the guide should measure next
+      description: >-
+        Not needed. For example a subject or a kind of question that you miss.
+  - type: dropdown
+    id: named
+    attributes:
+      label: May a page of the guide name it?
+      description: >-
+        With a yes, a page of the guide may give the name of the course, the paper or the
+        project and link to this entry.
+      options:
+        - Yes, it may
+        - No, it may not
+    validations:
+      required: true

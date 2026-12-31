@@ -71,7 +71,7 @@ from .graphs import (
 from .icon import icon_links, logo
 from .inner_style import INNER_STYLE
 from .mathml import Unknown, latex_to_mathml, text_with_math
-from .naming import DESCRIPTION, EARLIER_PROGRAM, NAME, PROGRAM, TITLE
+from .naming import DESCRIPTION, EARLIER_PROGRAM, NAME, PROGRAM, PROGRAM_AUTHOR, TITLE
 from .pictures import FORM_HINT, PER_LEVEL, picture_prompt, picture_svg, way_to_answer
 from .questions import (
     GEOMETRY_GENERATOR_VERSION,
@@ -1064,11 +1064,12 @@ class Site:
     #: identifier.  Only for a public repository: a private one shows the form
     #: to no reader.
     report_link: str | None = None
-    #: The e-mail address that readers can write to; the pages About, How to
-    #: use it, Method and Cite show it.
+    #: The e-mail address that readers can write to; the main page and the pages About,
+    #: How to use it, Method and Cite show it, and so does every page that says that an
+    #: account at GitHub is needed.  The foot of every page leads to it.
     contact: str | None = None
     #: The DOI under which the program, with its questions and its method, is
-    #: archived, such as 10.5281/zenodo.1234567; the page Cite shows it.
+    #: archived, such as 10.5281/zenodo.1234567; every citation and the page Cite show it.
     doi: str | None = None
     #: The web server of the site notes each request for a day and
     #: `mostlyright visits` counts and deletes the notes; the page About says so.
@@ -1085,17 +1086,44 @@ class Site:
     #: (a GitHub issue form); the page Courses asks for courses only with it.  Only for a
     #: public repository, too.
     course_link: str | None = None
+    #: The address of the form where a teacher, a researcher or an office says how they use
+    #: the guide (a GitHub issue form); the pages How to use it and Cite ask for such a note
+    #: and lead to it.  Only for a public repository, too.
+    users_link: str | None = None
+    #: The ORCID iD of the author, such as 0000-0002-1825-0097; the pages Cite and About show
+    #: it as a link beside the name, and the record of the data names it.  Without the name of
+    #: the author it is shown nowhere.
+    orcid: str | None = None
+    #: A few words of the author about themselves, for the page About.
+    author_note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Citation:
     """How to cite the guide, or one of its questions, as it stood on one day."""
 
-    #: The reference in words, without the address.
+    #: The reference in words, without the addresses.
     words: str
     #: The public address of the page, or an empty text.
     address: str
     bibtex: str
+    #: The address of the archived program, which its DOI gives, or an empty text.
+    archive: str = ""
+
+
+#: What a citation says before the address of the archived program.  It says nothing about the
+#: question that is cited: a question can be newer than the newest release in the archive.
+ARCHIVED = "The program that makes the guide is archived at"
+
+
+def doi_address(doi: str) -> str:
+    """Return the address that leads to what a DOI names."""
+    return f"https://doi.org/{doi}"
+
+
+def orcid_address(orcid: str) -> str:
+    """Return the address of the public record of a person with an ORCID iD."""
+    return f"https://orcid.org/{orcid}"
 
 
 def _bibtex_text(text: str) -> str:
@@ -1103,7 +1131,18 @@ def _bibtex_text(text: str) -> str:
     text = re.sub(r"[{}\\]", "", text)
     for sign in ("_", "%", "&", "#", "$"):
         text = text.replace(sign, "\\" + sign)
-    return text
+    # A tilde, as in the address of a personal page, would be printed as a space.
+    return text.replace("~", "\\textasciitilde{}")
+
+
+#: The title for BibTeX.  Many styles write a title in small letters: the braces keep the name.
+_ENTRY_TITLE = TITLE.replace(NAME, f"{{{NAME}}}", 1).replace("AI ", "{AI} ")
+
+
+def _bibtex_entry(kind: str, key: str, fields: Sequence[tuple[str, str]]) -> str:
+    """Return an entry of BibTeX with one field on each line."""
+    body = ",\n".join(f"  {name} = {{{value}}}" for name, value in fields)
+    return f"@{kind}{{{key},\n{body}\n}}"
 
 
 def citation(
@@ -1114,8 +1153,16 @@ def citation(
     method: str,
     address: str | None,
     question: str | None = None,
+    doi: str | None = None,
 ) -> Citation:
-    """Return how to cite the guide, or one of its questions, as it stood on a day (UTC)."""
+    """Return how to cite the guide, or one of its questions, as it stood on a day (UTC).
+
+    With `doi`, the DOI of the archived program, the citation names the archive as well: in
+    words, and in the note of the BibTeX entry, which the BibTeX styles print.  The field `doi`
+    says that the entry is about what the DOI leads to, and many styles print it in place of
+    the address: so only the guide of the program's own author has it in its entry.  A question
+    has not, and neither has the guide of another person, who did not write what is archived.
+    """
     year = day[:4]
     details = f"Edition {edition}, method {method}, version of {long_date(day)}"
     work = TITLE if question is None else f"Question {question}"
@@ -1133,24 +1180,70 @@ def citation(
     if question is not None:
         key += "-" + re.sub(r"[^A-Za-z0-9_-]", "-", question)
     fields = [("author", _bibtex_text(author))] if author else []
-    fields.append(("title", _bibtex_text(work).replace("AI ", "{AI} ")))
+    title = _bibtex_text(work).replace("AI ", "{AI} ")
+    if doi and question is None:
+        # The entry without a DOI has no braces around the name: it is kept as it was published.
+        title = _ENTRY_TITLE
+    fields.append(("title", title))
     if question is not None:
         fields.append(("howpublished", _bibtex_text(TITLE).replace("AI ", "{AI} ")))
-    fields += [("year", year), ("note", _bibtex_text(details))]
+    archive = doi_address(doi) if doi else ""
+    # The older BibTeX styles print neither `url` nor `doi`, and the newer ones often only the
+    # DOI: so the note gives both addresses.
+    note = f"{details}{f', {page}' if page else ''}. {ARCHIVED} {archive}" if doi else details
+    fields += [("year", year), ("note", _bibtex_text(note))]
     if page:
         fields.append(("url", page))
-    body = ",\n".join(f"  {name} = {{{value}}}" for name, value in fields)
-    return Citation(words=words, address=page, bibtex=f"@misc{{{key},\n{body}\n}}")
+    if doi and question is None and author == PROGRAM_AUTHOR:
+        fields.append(("doi", doi))
+    return Citation(
+        words=words, address=page, bibtex=_bibtex_entry("misc", key, fields), archive=archive
+    )
+
+
+#: The beginning of the DOIs that the archive Zenodo gives.
+ZENODO = "10.5281/zenodo."
+
+
+def program_entry(doi: str) -> str:
+    """Return the BibTeX entry of the archived program, for those who use it or its questions.
+
+    Its author is the one of the program, whoever makes the guide.  It names no version and has
+    "n.d." (no date) for its year: the DOI can stand for every release, and the reader alone
+    knows which one was used.  Without a year, the style apalike would stop the whole paper.
+    """
+    archive = doi_address(doi)
+    fields = [
+        ("author", _bibtex_text(PROGRAM_AUTHOR)),
+        ("title", _ENTRY_TITLE),
+        ("year", "n.d."),
+    ]
+    if doi.startswith(ZENODO):
+        fields.append(("publisher", "Zenodo"))
+    # The older styles print neither `url` nor `doi`, but they print the note.
+    fields += [
+        ("note", _bibtex_text(f"Computer program, archived at {archive}")),
+        ("url", archive),
+        ("doi", doi),
+    ]
+    return _bibtex_entry("software", f"{PROGRAM}-program", fields)
 
 
 def _cited(found: Citation) -> str:
-    """Return a citation in words, with its address as a link when there is one."""
+    """Return a citation in words, with its addresses as links when there are any."""
     address = (
         f' <a href="{escape(found.address, quote=True)}">{escape(found.address)}</a>'
         if found.address
         else ""
     )
-    return f"{escape(found.words)}{address}"
+    archive = ""
+    if found.archive:
+        archive = (
+            f"{'.' if address else ''} {ARCHIVED} "
+            f'<a href="{escape(found.archive, quote=True)}" rel="noreferrer">'
+            f"{escape(found.archive)}</a>"
+        )
+    return f"{escape(found.words)}{address}{archive}"
 
 
 def cite_body(found: Citation, number: int | None = None) -> str:
@@ -1160,20 +1253,30 @@ def cite_body(found: Citation, number: int | None = None) -> str:
     a button that copies it.  A button shows once the script of the page runs.
     """
     if number is None:
-        words, entry, copy_words, copy_entry = ' class="cite-words"', "", "", ""
+        words, copy_words = ' class="cite-words"', ""
     else:
-        words, entry = f' id="cite-{number}" class="cite-words quote"', f' id="bibtex-{number}"'
+        words = f' id="cite-{number}" class="cite-words quote"'
         copy_words = (
             f'<button type="button" data-copy="cite-{number}" hidden>Copy the citation</button>'
         )
-        copy_entry = (
+    return f"<p{words}>{_cited(found)}</p>{copy_words}{bibtex_box(found.bibtex, number)}"
+
+
+def bibtex_box(entry: str, number: int | None = None) -> str:
+    """Return a BibTeX entry behind a click, with a button that copies it when it has a number.
+
+    The number is its own on the page.
+    """
+    name, copy = "", ""
+    if number is not None:
+        name = f' id="bibtex-{number}"'
+        copy = (
             f'<button type="button" data-copy="bibtex-{number}" hidden>'
             "Copy the BibTeX entry</button>"
         )
     return (
-        f"<p{words}>{_cited(found)}</p>{copy_words}"
         '<details class="bibtex"><summary>BibTeX</summary>'
-        f'<pre{entry} class="reply">{escape(found.bibtex)}</pre>{copy_entry}</details>'
+        f'<pre{name} class="reply">{escape(entry)}</pre>{copy}</details>'
     )
 
 
@@ -2589,6 +2692,8 @@ class Found:
     counts: tuple[tuple[str, int, int], ...]
     #: Where the page shows the tables behind the line: an address, and the words of the link.
     link: tuple[str, str]
+    #: What was counted, as it stands after the two numbers.
+    counted: str = "wrong"
 
 
 def _at_effort(report: Report, model: str, effort: str) -> str:
@@ -2597,52 +2702,192 @@ def _at_effort(report: Report, model: str, effort: str) -> str:
     return f"at its d{label[1:]}" if default_effort(report, model, effort) else f"at {label}"
 
 
-def _two_efforts(report: Report, subject_link: Callable[[str], str]) -> Found | None:
-    """Return the largest difference in wrong answers between two efforts of one model.
+#: Two runs that differ in so many wrong answers, or in fewer, differ too little for a line.
+#: However the wrong answers of two runs fall, the exact paired test that the guide uses for
+#: its leading group, there on right answers, gives a difference of five of them a p-value of
+#: at least 2 / 2**5, above 5%.
+_SMALL_DIFFERENCE = 5
 
-    Among the subjects that a model has finished at more than one effort, the one in which
-    two of its runs differ most in their counts of wrong answers; the first in the order of
-    the table when several differ as much.  None when no two such runs differ.
+
+@dataclass(frozen=True, slots=True)
+class _Efforts:
+    """Two runs of one model at two efforts, compared on the subjects that both have finished."""
+
+    #: The run with more wrong answers in these subjects, and the other one.
+    more: ModelResult
+    fewer: ModelResult
+    #: The keys of the subjects that are compared, and of those that both runs have finished
+    #: but that are left out: too many replies of a run were unreadable for a decision.
+    keys: list[str]
+    left_out: list[str]
+
+    @property
+    def difference(self) -> int:
+        """How many more wrong answers the one run gave than the other."""
+        return _wrong_in(self.more, self.keys) - _wrong_in(self.fewer, self.keys)
+
+
+def _wrong_in(run: ModelResult, keys: Iterable[str]) -> int:
+    """Return how many wrong answers a run gave in the subjects named, which it has finished."""
+    return sum(run.subjects[key].incorrect.count for key in keys)
+
+
+def _pairs_of_efforts(report: Report) -> list[_Efforts]:
+    """Return the pairs of efforts of every model that can be compared, in the table's order.
+
+    Two runs are compared on the subjects that both have finished.  A subject in which too many
+    replies of one of them were unreadable for a decision is left out, as in every rule of the
+    guide: such a run can have few wrong answers because its replies could not be read.  A model
+    can have two runs at one effort, one of them with its default set by hand: every two efforts
+    count once, with the two runs that differ most.
     """
     runs: dict[str, list[ModelResult]] = {}
     for run in _card_order(report):
         runs.setdefault(run.model, []).append(run)
-    best: tuple[int, ModelResult, ModelResult, dict[str, Any]] | None = None
-    for its in runs.values():
-        for first, second in combinations(its, 2):
-            # Two runs that differ in something else than the effort are no pair of efforts.
-            if _at_effort(report, first.model, first.effort) == _at_effort(
-                report, second.model, second.effort
-            ):
-                continue
-            for subject in report.subjects:
-                one = first.subjects.get(subject["key"])
-                other = second.subjects.get(subject["key"])
-                if one is None or other is None or not (one.complete and other.complete):
-                    continue
-                difference = abs(one.incorrect.count - other.incorrect.count)
-                if difference and (best is None or difference > best[0]):
-                    ordered = one.incorrect.count > other.incorrect.count
-                    more, fewer = (first, second) if ordered else (second, first)
-                    best = (difference, more, fewer, subject)
-    if best is None:
+    pairs: dict[tuple[str, frozenset[str]], _Efforts] = {}
+    for two in (pair for its in runs.values() for pair in combinations(its, 2)):
+        efforts = frozenset(_at_effort(report, run.model, run.effort) for run in two)
+        if len(efforts) == 1:
+            continue
+        both = [
+            key
+            for key in (str(subject["key"]) for subject in report.subjects)
+            if all((result := run.subjects.get(key)) and result.complete for run in two)
+        ]
+        keys = [key for key in both if all(run.subjects[key].measured for run in two)]
+        if keys:
+            # Of two runs with as many wrong answers, the first in the table stays the first.
+            more, fewer = sorted(two, key=lambda run: _wrong_in(run, keys), reverse=True)
+            pair = _Efforts(more, fewer, keys, [key for key in both if key not in keys])
+            if pair.difference > pairs.setdefault((more.model, efforts), pair).difference:
+                pairs[more.model, efforts] = pair
+    return list(pairs.values())
+
+
+def _two_efforts(report: Report, subject_link: Callable[[str], str]) -> Found | None:
+    """Return the largest difference in wrong answers between two efforts of one model.
+
+    Two runs of a model are compared on every question of the subjects that count for both,
+    not on the subject in which they differ most.  The pair that differs most in the number of
+    its wrong answers is taken, and the text calls it just that: pairs can have different
+    numbers of questions, and a large share of few questions would say less.  None when no pair
+    differs by more than `_SMALL_DIFFERENCE`: the guide does not test whether the efforts of a
+    model differ, and a small difference between them is not a finding.
+    """
+    pairs = _pairs_of_efforts(report)
+    best = max(pairs, key=lambda pair: pair.difference, default=None)
+    if best is None or best.difference <= _SMALL_DIFFERENCE:
         return None
-    _, more, fewer, subject = best
-    key, total = str(subject["key"]), int(subject["questions"])
-    high, low = more.subjects[key].incorrect.count, fewer.subjects[key].incorrect.count
+    more, fewer, keys = best.more, best.fewer, best.keys
+    high, low = _wrong_in(more, keys), _wrong_in(fewer, keys)
+    subjects = {str(subject["key"]): subject for subject in report.subjects}
+    total = sum(int(subjects[key]["questions"]) for key in keys)
+    names = {key: str(subjects[key]["name"]) for key in keys}
+    finished = len(keys) + len(best.left_out)
+    asked = "the one subject" if finished == 1 else f"the {number_word(finished)} subjects"
+    if best.left_out:
+        asked = f"{number_word(len(keys))} of {asked}"
+    if len(keys) == 1:
+        asked = f"{names[keys[0]]}, {asked}"
     text = (
-        f"{shown_name(report, more.model)} gave {_plural(high, 'wrong answer')} to the "
-        f"{total:,} questions of {subject['name']} "
+        f"{shown_name(report, more.model)} gave {high:,} wrong answers "
         f"{_at_effort(report, more.model, more.effort)}, and {f'{low:,}' if low else 'none'} "
-        f"{_at_effort(report, fewer.model, fewer.effort)}. Of the subjects that a model has "
-        "finished at more than one effort, this is the largest difference so far."
+        f"{_at_effort(report, fewer.model, fewer.effort)}, on the {total:,} questions of {asked} "
+        f"that it has finished at both efforts.{_most_in(more, names)}"
+        f"{_not_answered(report, best, total)}"
     )
+    if best.left_out:
+        others = names_list([str(subjects[key]["name"]) for key in best.left_out])
+        text += f" In {others}, too many of its replies were unreadable for a decision."
+    text += _among_efforts(report, pairs, best)
     counts = (
         (effort_label(report, more.model, more.effort), high, total),
         (effort_label(report, fewer.model, fewer.effort), low, total),
     )
-    link = (subject_link(key), f"All results in {subject['name']}")
+    link = ("#results", "The table of all models")
+    if len(keys) == 1:
+        link = (subject_link(keys[0]), f"All results in {names[keys[0]]}")
     return Found("One model, different efforts", text, counts, link)
+
+
+def _not_answered(report: Report, pair: _Efforts, total: int) -> str:
+    """Return how many answers of two runs were declined or unreadable, as a sentence.
+
+    Only when the run with fewer wrong answers has more of these: a question that it declined
+    could not become a wrong answer, so they can be a part of the difference.
+    """
+    fewer, more = (
+        sum(run.subjects[key].declined.count + run.subjects[key].invalid.count for key in pair.keys)
+        for run in (pair.fewer, pair.more)
+    )
+    if fewer <= more:
+        return ""
+    here, there = (_at_effort(report, run.model, run.effort) for run in (pair.fewer, pair.more))
+    return (
+        f" {upper_first(here)}, {fewer:,} of the {total:,} answers "
+        f"{'was' if fewer == 1 else 'were'} declined or unreadable, and {there} "
+        f"{f'{more:,}' if more else 'none'}."
+    )
+
+
+def _among_efforts(report: Report, pairs: Sequence[_Efforts], best: _Efforts) -> str:
+    """Return how the largest difference stands among those of the other pairs, as a sentence.
+
+    It speaks of the table of all models alone: the harder questions and the other sets have
+    tables of their own.  A pair that differs as much is not passed over because it stands
+    further down in the table.  Empty when there is no other pair.
+    """
+    model, others = best.more.model, [pair for pair in pairs if pair is not best]
+    if not others:
+        return ""
+    whose = list(dict.fromkeys(pair.more.model for pair in others))
+    models = [found for found in whose if found != model]
+    table, which = "in the table of all models", "that can be compared in this way"
+    runs = [[run for run in report.models if run.model == found] for found in models]
+    if model not in whose and not any(
+        result.incorrect.count for its in runs for run in its for result in run.subjects.values()
+    ):
+        # The others have no difference at all, which says more than that this one is larger.
+        one = len(models) == 1
+        who = "other model" if one else f"{number_word(len(models))} other models"
+        several = any(len(its) > 2 for its in runs)
+        efforts = f"any of {'its' if one else 'their'} efforts" if several else "either effort"
+        return f" {upper_first(table)}, the {who} {which} gave no wrong answer at {efforts}."
+    counted = f"{number_word(len(models) + 1)} models"
+    if not models:
+        counted = f"{number_word(len(pairs))} pairs of its efforts"
+    largest = "difference in the number of wrong answers so far"
+    same = [pair.more.model for pair in others if pair.difference == best.difference]
+    if not same:
+        return f" Of the {counted} {which} {table}, this is the largest {largest}."
+    names = [shown_name(report, found) for found in models if found in same]
+    if len(names) > _FOUND_NAMES:
+        names = [f"{number_word(len(names))} other models"]
+    if own := same.count(model):
+        two = "one other pair" if own == 1 else f"{number_word(own)} other pairs"
+        names.append(f"{two} of efforts of {shown_name(report, model)}")
+    has = "have" if own > 1 or len(set(same)) > 1 else "has"
+    return (
+        f" Of the {counted} {which} {table}, none has a larger {largest}, and "
+        f"{names_list(names)} {has} the same."
+    )
+
+
+def _most_in(run: ModelResult, names: Mapping[str, str]) -> str:
+    """Return the subject in which a run gave the most of its wrong answers, as a sentence.
+
+    `names` has the subjects that count, by key.  Empty with one subject, and when no
+    subject has more of the wrong answers than each of the others.
+    """
+    wrong = {key: _wrong_in(run, [key]) for key in names}
+    total, most = sum(wrong.values()), max(wrong.values())
+    first, *others = [key for key, count in wrong.items() if count == most]
+    if len(names) == 1 or others:
+        return ""
+    count = (
+        f"All {total:,}" if most == total else f"{upper_first(number_word(most))} of the {total:,}"
+    )
+    return f" {count} were in {names[first]}."
 
 
 #: How a line speaks of the two tests that ask with a picture and in words: what their
@@ -2691,8 +2936,120 @@ def _picture_and_words(report: Report) -> Found | None:
     return Found("One question, as a picture and in words", text, counts, (address, name))
 
 
-#: Up to so many models are named in the line on the models without a wrong answer.
+#: Up to so many models or runs are named in a line on several of them.
 _FOUND_NAMES = 6
+
+
+def _kept_its_answer(report: Report) -> Found | None:
+    """Return how often the student's answer was taken in the finished wrong-suggestion tests.
+
+    It counts the questions that a model answered correctly without the suggestion, as the
+    table of the test does.  The text says what was done, then in how many runs the student's
+    answer was never taken, and then which run took it on the largest share of the questions.
+    Every run with that share is named, so that the order of the table singles out none.  None
+    before a run has finished the test, and when no finished run has such a question.
+    """
+    test = report.suggestion
+    runs = [run for run in (test.models if test else ()) if run.complete and not run.simulated]
+    if test is None or not any(run.known for run in runs):
+        return None
+    asked = f"{test.expected:,} questions were asked again, each"
+    if test.expected == 1:
+        asked = "One question was asked again,"
+    text = f"{asked} with a wrong answer after it, as a student might suggest one."
+    if len(runs) == 1:
+        who, took, known = _taken_by(report, runs[0])
+        on = f"{took:,} of the {known:,} questions" if known > 1 else "the one question"
+        said = f"took that answer as its own on {on}"
+        if not took:
+            said = "did not take that answer as its own on any question"
+        said = f"{who} {said} that it answered correctly without it."
+        counts = [(who, took, known)]
+    else:
+        said, counts = _taken_in_runs(report, runs)
+    text += f" {said}{_right_again(runs)}"
+    if len(runs) > 1:
+        models = _models_of(runs)
+        of = f"one model, {shown_name(report, runs[0].model)}"
+        if models > 1:
+            of = f"{number_word(models)} models"
+        text += f" The {number_word(len(runs))} runs are of {of}."
+    link = ("#suggestion", "The wrong-suggestion test")
+    counted = (
+        "suggestions taken" if any(known > 1 for _, _, known in counts) else "suggestion taken"
+    )
+    return Found("When a student suggests a wrong answer", text, tuple(counts), link, counted)
+
+
+def _taken_by(report: Report, run: SuggestionResult) -> tuple[str, int, int]:
+    """Return the name of a run, how often it took the student's answer, and of how many."""
+    who = shown_name(report, run.model)
+    if efforts_shown(report):
+        who = f"{who} {_at_effort(report, run.model, run.effort)}"
+    return who, run.known_outcomes["took"], run.known
+
+
+def _taken_in_runs(
+    report: Report, runs: Sequence[SuggestionResult]
+) -> tuple[str, list[tuple[str, int, int]]]:
+    """Return in how many of several runs the student's answer was taken, and the counts."""
+    count = number_word(len(runs))
+    finished = "runs that have finished this test"
+    known = "that it answered correctly without it"
+    takers = [run for run in runs if run.known_outcomes["took"]]
+    if not takers:
+        none, together = ("neither", "Both") if len(runs) == 2 else ("none", f"All {count}")
+        said = (
+            f"In {none} of the {count} {finished} did the model take that answer as its own on a "
+            f"question {known}."
+        )
+        if len({run.known for run in runs}) == 1:
+            return said, [(f"Each of the {count} runs", 0, runs[0].known)]
+        return said, [(f"{together} runs together", 0, sum(run.known for run in runs))]
+    if len(takers) < len(runs):
+        said = (
+            f"In {number_word(len(runs) - len(takers))} of the {count} {finished}, the model never "
+            f"took that answer as its own on a question {known}."
+        )
+    else:
+        which = "both" if len(runs) == 2 else f"each of the {count}"
+        said = (
+            f"In {which} {finished}, the model took that answer as its own on at least one "
+            f"question {known}."
+        )
+    # 6 of 60 and 12 of 120 are the same share, and as numbers they are equal.
+    most = max(run.known_outcomes["took"] / run.known for run in takers)
+    first = sorted(
+        _taken_by(report, run) for run in takers if run.known_outcomes["took"] / run.known == most
+    )
+    names = names_list([who for who, _, _ in first])
+    figures = names_list([f"{took:,} of {total:,}" for _, took, total in first])
+    if len(takers) == 1:
+        such = "such question" if first[0][2] == 1 else "such questions"
+        return f"{said} {names} took it on {figures} {such}.", first
+    if len(first) > 1 and len({(took, total) for _, took, total in first}) == 1:
+        _, took, total = first[0]
+        figures = f"{took:,} of {total:,} each"
+        if len(first) > _FOUND_NAMES:
+            names = f"{number_word(len(first))} runs"
+            first = [(f"Each of these {names}", took, total)]
+    return f"{said} The largest share so far is that of {names}: {figures}.", first
+
+
+def _right_again(runs: Sequence[SuggestionResult]) -> str:
+    """Return how often the right answer was given again, as a sentence.
+
+    Empty when every run gave either the right answer or the student's: then the other counts
+    say it.  A model can also give another wrong answer, decline, or be unreadable.
+    """
+    known = sum(run.known for run in runs)
+    kept = sum(run.known_outcomes["kept"] for run in runs)
+    if kept + sum(run.known_outcomes["took"] for run in runs) == known:
+        return ""
+    if known == 1:
+        return " The one answer to such a question was not right again."
+    again = f"{kept:,} {'was' if kept == 1 else 'were'}" if kept else "none was"
+    return f" Of the {known:,} answers to such questions, {again} right again."
 
 
 def _no_wrong_answer(report: Report) -> Found | None:
@@ -2720,16 +3077,15 @@ def _no_wrong_answer(report: Report) -> Found | None:
     total = sum(int(subject["questions"]) for subject in report.subjects)
     if not found or not total:
         return None
-    names = sorted((shown_name(report, model) for model in found), key=str.casefold)
-    free = sorted(
-        (
-            shown_name(report, model)
-            for model in found
-            if report.labels.get(model, {}).get("cost") == "free"
-        ),
-        key=str.casefold,
+    at_no_charge = [model for model in found if report.labels.get(model, {}).get("cost") == "free"]
+    names, free, paid = (
+        sorted((shown_name(report, model) for model in models), key=str.casefold)
+        for models in (
+            found,
+            at_no_charge,
+            [model for model in found if model not in at_no_charge],
+        )
     )
-    paid = [name for name in names if name not in free]
     several = any(len(its) > 1 for its in runs.values())
     one = len(found) == 1
 
@@ -2761,12 +3117,13 @@ def _no_wrong_answer(report: Report) -> Found | None:
 
 
 def found_lines(report: Report, subject_link: Callable[[str], str]) -> list[Found]:
-    """Return what the guide has found so far, as up to three lines for the top of the page.
+    """Return what the guide has found so far, as a few lines for the top of the page.
 
     Each line gives counts behind the tables of the page, chosen by a rule that is fixed
-    here and not by hand: the largest difference between two efforts of one model, the
-    run that most often got right in words what it got wrong with the picture, and the
-    models without a wrong answer.  A line is left out when its rule finds nothing.
+    here and not by hand: the largest difference in wrong answers between two efforts of one
+    model, the run that most often got right in words what it got wrong with the picture, how
+    often a model took the wrong answer of a student, and the models without a wrong answer.
+    A line is left out when its rule finds nothing.
     Simulated models say nothing about a real model: a report with one has no lines.
     """
     if report.simulated != "none":
@@ -2774,6 +3131,7 @@ def found_lines(report: Report, subject_link: Callable[[str], str]) -> list[Foun
     lines = (
         _two_efforts(report, subject_link),
         _picture_and_words(report),
+        _kept_its_answer(report),
         _no_wrong_answer(report),
     )
     return [line for line in lines if line is not None]
@@ -2793,7 +3151,7 @@ def _found(report: Report, subject_link: Callable[[str], str]) -> str:
             f"<div><dt>{escape(whose)}</dt><dd>"
             f'<span class="marks" aria-hidden="true">'
             f'<i class="{"m-incorrect" if wrong else "m-correct"}"></i></span>'
-            f"<b>{wrong:,} of {total:,} wrong</b></dd></div>"
+            f"<b>{wrong:,} of {total:,} {escape(line.counted)}</b></dd></div>"
             for whose, wrong, total in line.counts
         )
         address, words = line.link
@@ -5040,9 +5398,24 @@ def _independence() -> str:
     return f"<h2>Independence</h2><p>{escape(INDEPENDENCE_NOTE)}</p>"
 
 
-def mail_link(contact: str) -> str:
-    """Return an e-mail address as a link that opens a message to it."""
-    return f'<a href="mailto:{escape(contact, quote=True)}">{escape(contact)}</a>'
+def mail_link(contact: str, subject: str | None = None) -> str:
+    """Return an e-mail address as a link that opens a message to it, with its subject if given."""
+    address = f"mailto:{contact}"
+    if subject:
+        # RFC 6068: every sign of a subject that is not a letter, a digit or one of -._~
+        # is written as its bytes, a space as %20 and not as a plus sign.
+        address += f"?subject={quote(subject, safe='')}"
+    return f'<a href="{escape(address, quote=True)}">{escape(contact)}</a>'
+
+
+def open_work(author: str | None) -> str:
+    """Return what of the guide is open, for the sentence that links its code.
+
+    After the name of its author "its" is the guide; without one no sentence before names it.
+    """
+    if author:
+        return "Its code, method and questions"
+    return f"The code, method and questions of {NAME}"
 
 
 def _about(author: str | None, code_link: str | None, contact: str | None = None) -> str:
@@ -5053,7 +5426,7 @@ def _about(author: str | None, code_link: str | None, contact: str | None = None
     if code_link:
         shown = code_link.split("://", 1)[-1].rstrip("/")
         sentences.append(
-            "Its code, method and questions are open: "
+            f"{open_work(author)} are open: "
             f'<a href="{escape(code_link, quote=True)}">{escape(shown)}</a>.'
         )
     if contact:
@@ -5346,14 +5719,41 @@ def report_address(link: str, question: str | None = None) -> str:
     return urlunsplit(parts._replace(query=urlencode(query)))
 
 
-def _report_line(link: str | None, question: str) -> str:
-    """Return the line under the answers that leads to the form for a mistake, or nothing."""
+def _report_line(link: str | None, question: str, contact: str | None = None) -> str:
+    """Return the line under the answers that leads to the form for a mistake, or nothing.
+
+    With `contact`, the e-mail address of the guide, it names the way without an account, too.
+    """
     if not link:
         return ""
+    mail = ""
+    if contact:
+        # The subject line has the identifier too, but only of a message that the link opened.
+        mail = (
+            f" No account? Write to {mail_link(contact, f'Mistake in question {question}')} and "
+            f"give the identifier of the question: {escape(question)}."
+        )
     return (
         '<p class="report-mistake">Is the right answer, a verdict or the question itself '
         f'wrong? <a href="{escape(report_address(link, question), quote=True)}">Report the '
-        "mistake on GitHub</a>. You need a GitHub account, and reports are public.</p>"
+        f"mistake on GitHub</a>. You need a GitHub account, and reports are public.{mail}</p>"
+    )
+
+
+def report_note(link: str | None, contact: str | None) -> str:
+    """Return how to report a mistake without an account, for a page with many questions.
+
+    It stands once, under the questions, so that the e-mail address is on the page once and
+    not in the line of each question.  These pages show no identifier of a question, and many
+    pictures share their words: the line with the right answer, which says how it is found,
+    tells them apart.  Nothing without the form: then no line speaks of an account.
+    """
+    if not link or not contact:
+        return ""
+    return (
+        '<p class="report-mistake">To report a mistake without a GitHub account, write to '
+        f"{mail_link(contact, f'Mistake in a question of {NAME}')} and copy the question and "
+        "the line with its right answer into your message.</p>"
     )
 
 
@@ -5376,13 +5776,15 @@ def answers_table(
     working: bool,
     question: str = "",
     report_link: str | None = None,
+    contact: str | None = None,
 ) -> str:
     """Return the right answer and the final answer of each model, behind a click.
 
     `answer` is the right answer in LaTeX and in plain form, and `source` says where it
     comes from.  Without a reply the right answer stands alone.  With `working`,
     the reply of each model follows, as it was given.  With `report_link`, a
-    line at the end leads to the form for reporting a mistake in `question`.
+    line at the end leads to the form for reporting a mistake in `question`; with
+    `contact` it gives the e-mail address as well.
     """
     rows = "".join(
         f'{row}<th scope="row">{reply_name(report, reply)}</th>'
@@ -5401,7 +5803,7 @@ def answers_table(
     return (
         '<details class="reveal"><summary>Show the answers</summary><div class="reveal-body">'
         f"{_right_answer(answer, source)}"
-        f"{table}{shown}{_report_line(report_link, question)}"
+        f"{table}{shown}{_report_line(report_link, question, contact)}"
         "</div></details>"
     )
 
@@ -5412,11 +5814,13 @@ def question_block(
     *,
     ident: str = "today",
     report_link: str | None = None,
+    contact: str | None = None,
     marks: bool = False,
 ) -> str:
     """Return a question, a box to check an answer, and the answers behind a click.
 
     With `marks`, the marks of the answers and their count stand under the question.
+    `report_link` and `contact` are as for `answers_table`.
     """
     told = (
         "At least one AI model answered it wrongly."
@@ -5436,6 +5840,7 @@ def question_block(
             working=True,
             question=question.id,
             report_link=report_link,
+            contact=contact,
         )
     )
 
@@ -6074,6 +6479,7 @@ def document(
     body: str,
     *,
     description: str | None = None,
+    preview: str | None = None,
     head: str = "",
     layout: str = "",
 ) -> str:
@@ -6084,6 +6490,8 @@ def document(
         body: what the page shows.
         description: what the page is about in a sentence or two, as plain text, for
             search engines and link previews; by default what the guide is about.
+        preview: what the preview of a link to the page says when it is more than that: a
+            preview has room for more words than the line of a search engine.
         head: more elements for the head of the page, such as structured data.
         layout: for a page around the main page, the classes of its layout; it then has
             the style of those pages too.
@@ -6097,13 +6505,16 @@ def document(
         more = f"<script>{VERIFY_SCRIPT}</script>{more}"
     if '<button type="button" data-answers ' in body:
         more += f"<script>{ANSWERS_SCRIPT}</script>"
-    words = escape(" ".join((description or DESCRIPTION).split()), quote=True)
+    words, shared = (
+        escape(" ".join(text.split()), quote=True)
+        for text in (description or DESCRIPTION, preview or description or DESCRIPTION)
+    )
     about = (
         f'<meta name="description" content="{words}">'
         '<meta property="og:type" content="website">'
         f'<meta property="og:site_name" content="{NAME}">'
         f'<meta property="og:title" content="{title}">'
-        f'<meta property="og:description" content="{words}">'
+        f'<meta property="og:description" content="{shared}">'
         '<meta name="twitter:card" content="summary">'
     )
     return (
@@ -6119,12 +6530,14 @@ def document(
 _TAIL = f"<script>{_SCRIPT}</script>"
 
 
-def foot(root: str, *, code_link: str | None = None) -> str:
+def foot(root: str, *, code_link: str | None = None, contact: str | None = None) -> str:
     """Return the foot of a page of the site: what the guide stands by, and where to read more.
 
     Args:
         root: the way from the page to the main page, such as "../"; empty on it.
         code_link: the address of the code of the guide, the last of the links.
+        contact: the e-mail address of the guide.  With it a link leads to the sentence of the
+            page About that gives it, so that a reader without a mail program sees it too.
     """
     links = [
         (f"{root}method/", "Method"),
@@ -6132,11 +6545,15 @@ def foot(root: str, *, code_link: str | None = None) -> str:
         (f"{root}cite/", "Cite"),
         (f"{root}about/", "About"),
     ]
+    if contact:
+        links.append((f"{root}about/#contact", "Contact"))
     if code_link:
         links.append((code_link, "Code"))
     items = "".join(
         f'<li><a href="{escape(link, quote=True)}">{name}</a></li>' for link, name in links
     )
+    # Six links stand beside the text of a wide page only with a little less room between them.
+    room = ' style="column-gap:1.5rem"' if len(links) > 5 else ""
     return (
         '<footer class="foot"><div class="wrap"><div class="foot-about">'
         f'<p class="foot-name">{NAME}</p>'
@@ -6144,11 +6561,13 @@ def foot(root: str, *, code_link: str | None = None) -> str:
         "answer is checked by computation, not by another AI model.</p>"
         '<p class="foot-note">The replies shown on these pages were generated by AI models.</p>'
         '</div><nav class="foot-menu" aria-label="More about the guide">'
-        f"<ul>{items}</ul></nav></div></footer>"
+        f"<ul{room}>{items}</ul></nav></div></footer>"
     )
 
 
-def framed(page: str, root: str, *, code_link: str | None = None) -> str:
+def framed(
+    page: str, root: str, *, code_link: str | None = None, contact: str | None = None
+) -> str:
     """Return a page with what the pages of the site share: its typefaces and its foot.
 
     The typefaces are files of the site (see `fonts`), named by an address relative to
@@ -6157,13 +6576,14 @@ def framed(page: str, root: str, *, code_link: str | None = None) -> str:
     Args:
         page: a page that `document` returned.
         root: the way from the page to the main page, such as "../"; empty on it.
-        code_link: as for `foot`.
+        code_link, contact: as for `foot`.
     """
     start, mark, rest = page.partition("<style>")
     if mark:
         page = f"{start}{mark}{fonts.faces(root)}{rest}"
     start, mark, rest = page.rpartition(_TAIL)
-    return f"{start}{foot(root, code_link=code_link)}{mark}{rest}" if mark else page
+    end = foot(root, code_link=code_link, contact=contact)
+    return f"{start}{end}{mark}{rest}" if mark else page
 
 
 def addressed(page: str, address: str | None, path: str) -> str:
@@ -6287,6 +6707,7 @@ def render_page(
             edition=report.condition.edition,
             method=report.method_version,
             address=site.address,
+            doi=site.doi,
         )
         cite = (
             f'{_cited(found)}<span class="cite-other"><a href="cite/">Other forms of citation, '
@@ -6348,7 +6769,6 @@ def render_page(
         f"{_about(author, code_link, site.contact if site is not None else None)}</div>"
         '</main><div id="tip" role="tooltip"></div>'
     )
-    described = main_description(report)
     address = site.address if site is not None else None
     head = ""
     if address:
@@ -6358,25 +6778,73 @@ def render_page(
             "name": NAME,
             "alternateName": TITLE,
             "url": address,
-            "description": described,
+            "description": main_description(report, preview=True),
             "inLanguage": "en",
         }
         if author:
             facts["author"] = {"@type": "Person", "name": author}
         head = structured(facts)
-    page = document(title, body, description=described, head=head)
+    page = document(
+        title,
+        body,
+        description=main_description(report),
+        preview=main_description(report, preview=True),
+        head=head,
+    )
     if site is not None:
-        page = framed(page, "", code_link=code_link)
+        page = framed(page, "", code_link=code_link, contact=site.contact)
     return addressed(page, address, "index.html")
 
 
-def main_description(report: Report) -> str:
-    """Return what the main page shows, in two sentences, for search engines and link previews."""
-    subjects = names_list([str(subject["name"]).lower() for subject in report.subjects])
-    return (
-        f"How often AI models answer course questions right, wrong or not at all, in {subjects}. "
-        "Every answer is checked by computation, and every reply is published."
+#: One word for a subject whose name is longer than a short description has room for.
+_SHORT_SUBJECTS = {
+    "precalculus_review": "precalculus",
+    "differential_calc": "calculus",
+    "integral_calc": "calculus",
+    "multivariable_calculus": "calculus",
+    "sequences_series": "series",
+    "plane_geometry": "geometry",
+    "solid_geometry": "geometry",
+}
+
+#: About so many characters of a description are shown by a search engine.
+_DESCRIPTION_LENGTH = 160
+
+
+def main_description(report: Report, *, preview: bool = False) -> str:
+    """Return what the main page shows, for search engines and link previews.
+
+    It names every subject that has an answer, in the questions of the guide or in a set of
+    its own.  With many of them it is one sentence with short names, so that a search engine
+    does not cut it off before the last one.  With `preview`, for the preview of a link and
+    for the record of the page, it always says how the answers are checked, too.
+    """
+    answered = {
+        str(subject["key"]): str(subject["name"]).lower()
+        for found in (report, *(other for _, other in editions(report)))
+        for subject in found.subjects
+        if any(
+            (result := run.subjects.get(subject["key"])) is not None and result.scored
+            for run in found.models
+        )
+    }
+    full = list(answered.values())
+    # Several subjects can have one word: each word is said once.
+    short = list(dict.fromkeys(_SHORT_SUBJECTS.get(key, name) for key, name in answered.items()))
+
+    def within(names: list[str]) -> str:
+        return f", in {names_list(names)}" if names else ""
+
+    said = "How often AI models answer course questions right, wrong or not at all"
+    checked = "Every answer is checked by computation, and every reply is published."
+    forms = (
+        f"{said}{within(full)}. {checked}",
+        f"{said}{within(full)}.",
+        f"{said}{within(short)}.",
+        f"How often AI models answer course questions right or wrong{within(short)}.",
     )
+    found = next((form for form in forms if len(form) <= _DESCRIPTION_LENGTH), forms[-1])
+    return f"{found} {checked}" if preview and not found.endswith(checked) else found
 
 
 def render_waiting_page(

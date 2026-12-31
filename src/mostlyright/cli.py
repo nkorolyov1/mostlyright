@@ -441,6 +441,7 @@ def _form_address(text: str) -> str:
 
 _MAIL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}")
 _DOI = re.compile(r"10\.[0-9]{4,9}/[A-Za-z0-9._;()/:-]+")
+_ORCID = re.compile(r"(?:[0-9]{4}-){3}[0-9]{3}[0-9X]")
 
 
 def _mail_address(text: str) -> str:
@@ -458,6 +459,31 @@ def _doi(text: str) -> str:
     return found
 
 
+def _orcid(text: str) -> str:
+    """Accept an ORCID iD whose check digit is right, with or without its address in front."""
+    found = text.removeprefix("https://orcid.org/")
+    if not _ORCID.fullmatch(found):
+        raise argparse.ArgumentTypeError("give an ORCID iD, such as 0000-0002-1825-0097")
+    # The last sign is the check digit of ISO 7064, MOD 11-2; an X stands for ten.
+    total = 0
+    for digit in found.replace("-", "")[:-1]:
+        total = (total + int(digit)) * 2
+    check = (12 - total % 11) % 11
+    if found[-1] != ("X" if check == 10 else str(check)):
+        raise argparse.ArgumentTypeError(
+            "the last sign of this ORCID iD does not fit the others: look for a wrong digit"
+        )
+    return found
+
+
+def _words(text: str) -> str:
+    """Accept a text for a page, on one line and with one space between two words."""
+    words = " ".join(text.split())
+    if not words:
+        raise argparse.ArgumentTypeError("give a text")
+    return words
+
+
 def _site(args: argparse.Namespace) -> Site | None:
     """Return the pages around the main page that the options ask for, or None."""
     from .page import Site
@@ -468,8 +494,11 @@ def _site(args: argparse.Namespace) -> Site | None:
         or args.report_link
         or args.question_link
         or args.course_link
+        or args.users_link
         or args.contact
         or args.doi
+        or args.orcid
+        or args.author_note
         or args.counts_visits
     ):
         return None
@@ -482,6 +511,9 @@ def _site(args: argparse.Namespace) -> Site | None:
         country_table=args.country_table,
         question_link=args.question_link,
         course_link=args.course_link,
+        users_link=args.users_link,
+        orcid=args.orcid,
+        author_note=args.author_note,
     )
 
 
@@ -1452,6 +1484,13 @@ def _daily_arguments(command: argparse.ArgumentParser) -> None:
         "for courses and leads to it (implies --pages)",
     )
     command.add_argument(
+        "--users-link",
+        type=_form_address,
+        help="the address of the form where a teacher, a researcher or an office says how they "
+        "use the guide, such as the issue form of a public repository on GitHub; the pages How "
+        "to use it and Cite then ask for such a note and lead to it (implies --pages)",
+    )
+    command.add_argument(
         "--contact",
         type=_mail_address,
         help="an e-mail address that readers can write to, shown on the pages (implies --pages)",
@@ -1459,8 +1498,22 @@ def _daily_arguments(command: argparse.ArgumentParser) -> None:
     command.add_argument(
         "--doi",
         type=_doi,
-        help="the DOI under which the program is archived, shown on the page Cite "
-        "(implies --pages)",
+        help="the DOI under which the program is archived, shown on the page Cite and in every "
+        "citation (implies --pages)",
+    )
+    command.add_argument(
+        "--orcid",
+        type=_orcid,
+        help="with --author: the ORCID iD of that person, shown as a link beside the name on the "
+        "pages Cite and About and given in the record of the data for search engines (implies "
+        "--pages)",
+    )
+    command.add_argument(
+        "--author-note",
+        type=_words,
+        metavar="TEXT",
+        help="a few sentences of the author about themselves, shown as they are under Who makes "
+        "it on the page About (implies --pages)",
     )
     command.add_argument(
         "--counts-visits",

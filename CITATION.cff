@@ -4,12 +4,18 @@
 # "license" below is the licence of the code. The question editions and the
 # documents are under CC BY 4.0: see LICENSE-DATA and the readme.
 #
-# The DOI under "identifiers" leads to the newest release that is archived at
-# Zenodo; each release has a DOI of its own there as well.
+# The DOI leads to the newest release that is archived at Zenodo; each release
+# has a DOI of its own there as well.  It stands twice: some programs read only
+# "doi", and "identifiers" says what it stands for.
+#
+# What to cite for what is said in the same way on the page Cite of the guide:
+# change both together.
 cff-version: 1.2.0
 message: >-
-  If you use this software, its question editions or its results, please cite
-  it with the data below.
+  If you use this program or its question editions, please cite the program
+  with the data below, and name the version that you used. For a result, cite
+  the guide as its page Cite shows, https://mostlyright.org/cite/: that
+  citation names the day of the version you read, and the archive too.
 type: software
 title: "Mostly Right: how often AI models answer course questions correctly, by subject"
 abstract: >-
@@ -19,7 +25,9 @@ abstract: >-
   computed in two independent ways before a model is asked, and a program
   checks each reply: no model judges another model. A report command turns
   the logs into a guide, with two rules fixed in advance. The repository also
-  holds a port of the U-MATH benchmark to the Inspect framework.
+  holds a port of the U-MATH benchmark to the Inspect framework. The guide
+  made with it is at https://mostlyright.org/. The code is under the MIT
+  licence; the question editions and the documents are under CC BY 4.0.
 authors:
   - family-names: Korolov
     given-names: Mykola
@@ -29,6 +37,7 @@ date-released: "2026-12-29"
 license: MIT
 repository-code: "https://github.com/nkorolyov1/mostlyright"
 url: "https://mostlyright.org/"
+doi: "10.5281/zenodo.25768660"
 identifiers:
   - type: doi
     value: "10.5281/zenodo.25768660"

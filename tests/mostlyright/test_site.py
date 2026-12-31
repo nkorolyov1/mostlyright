@@ -31,7 +31,7 @@ from mostlyright.daily import (
     schedule,
 )
 from mostlyright.edition import load_edition
-from mostlyright.naming import DESCRIPTION, NAME, TITLE
+from mostlyright.naming import DESCRIPTION, HOME, NAME, TITLE
 from mostlyright.page import (
     CHECK_SCRIPT,
     MAIN,
@@ -45,6 +45,7 @@ from mostlyright.page import (
     citation,
     document,
     framed,
+    mail_link,
     menu,
     practice_item,
     question_address,
@@ -61,11 +62,13 @@ from mostlyright.site import (
     INSPECT_LINK,
     LICENCE_LINK,
     PRIVACY,
+    SURVEYS,
     US_COURSES,
     VISITS,
     WHY,
     Step,
     changes,
+    kept,
     neighbours,
     plan,
     render_site,
@@ -78,6 +81,8 @@ ADDRESS = "https://example.org/guide/"
 FORM = "https://github.com/example/guide/issues/new?template=mistake.yml"
 CONTACT = "guide@example.org"
 DOI = "10.5281/zenodo.1234567"
+#: The last sentence of what the preview of a link to the main page says.
+CHECKED = "Every answer is checked by computation, and every reply is published."
 
 
 def test_the_changes_are_dated_and_name_the_method_in_use() -> None:
@@ -314,8 +319,9 @@ def test_the_pages_link_to_each_other_and_to_nothing_missing(
             if parts.fragment and target.suffix == ".html":
                 assert parts.fragment in _links(target).ids, (page, link)
     keys = [str(path.parent.relative_to(out / "questions")) for path in questions]
-    # Outside the guide the pages link to its licence and to the program it is built on.
-    outside_links = {ADDRESS, LICENCE_LINK, INSPECT_LINK}
+    # Outside the guide the pages link to its licence, to the program it is built on and to
+    # the surveys whose figures the page About gives.
+    outside_links = {ADDRESS, LICENCE_LINK, INSPECT_LINK, *(found.link for found in SURVEYS)}
     assert outside == outside_links | {f"{ADDRESS}questions/{key}/" for key in keys}
     main_page = (out / "index.html").read_text(encoding="utf-8")
     assert f"A. Person ({day[:4]}). {TITLE}." in main_page
@@ -660,13 +666,15 @@ def test_every_page_says_what_it_is_about_and_where_it_lives(
         assert len(found) == 1 and len(found[0]) >= 50, page
         assert "<" not in found[0] and "  " not in found[0], page
         described.add(found[0])
+        # The preview of a link to the main page says in its last sentence how it is checked.
+        preview = f"{found[0]} {CHECKED}" if page == out / "index.html" else found[0]
         own = escape(_own_address(page, out), quote=True)
         for tag in (
             f'<link rel="canonical" href="{own}">',
             f'<meta property="og:url" content="{own}">',
             f'<meta property="og:image" content="{ADDRESS}apple-touch-icon.png">',
             f'<meta property="og:site_name" content="{NAME}">',
-            f'<meta property="og:description" content="{found[0]}">',
+            f'<meta property="og:description" content="{preview}">',
             '<meta property="og:type" content="website">',
             '<meta name="twitter:card" content="summary">',
         ):
@@ -686,11 +694,10 @@ def test_every_page_says_what_it_is_about_and_where_it_lives(
     )
     main_page = (out / "index.html").read_text(encoding="utf-8")
     assert "<title>Mostly Right: Which AI model gets course questions right?</title>" in main_page
+    # It names the subjects that have an answer: here the one that the model was asked.
     assert (
         '<meta name="description" content="How often AI models answer course questions right, '
-        "wrong or not at all, in precalculus review, algebra, differential calculus, integral "
-        "calculus, multivariable calculus and sequences and series. Every answer is checked by "
-        'computation, and every reply is published.">'
+        'wrong or not at all, in integral calculus.">'
     ) in main_page
     # The list for search engines holds every page once, and nothing else.
     listed = re.findall(r"<loc>(.*?)</loc>", (out / "sitemap.xml").read_text(encoding="utf-8"))
@@ -772,29 +779,33 @@ def test_search_engines_are_told_what_the_guide_and_its_data_are(
 def test_readers_can_write_to_the_guide_when_it_gives_an_address(
     site_logs: Path, tmp_path: Path
 ) -> None:
-    link = f'<a href="mailto:{CONTACT}">{CONTACT}</a>'
+    # What a message is about stands in its subject line, where the page knows it.
+    links = {
+        "about/index.html": mail_link(CONTACT),
+        "cite/index.html": mail_link(CONTACT, f"How I use {NAME}"),
+        "index.html": mail_link(CONTACT),
+        "method/index.html": mail_link(CONTACT, f"Mistake in {NAME}"),
+        "use/index.html": mail_link(CONTACT, f"{NAME} in a course"),
+    }
     out = tmp_path / "site"
     _write_site(site_logs, out, "--address", ADDRESS, "--contact", CONTACT)
-    with_link = sorted(
-        page.relative_to(out).as_posix() for page in out.rglob("*.html") if link in page.read_text()
-    )
-    assert with_link == [
-        "about/index.html",
-        "cite/index.html",
-        "index.html",
-        "method/index.html",
-        "use/index.html",
-    ]
-    for page in out.rglob("*.html"):
-        text = page.read_text(encoding="utf-8")
-        assert text.count("mailto:") == text.count(link), page
+    texts = {
+        page.relative_to(out).as_posix(): page.read_text(encoding="utf-8")
+        for page in out.rglob("*.html")
+    }
+    assert {path for path, text in texts.items() if "mailto:" in text} == set(links)
+    for path, link in links.items():
+        assert texts[path].count("mailto:") == texts[path].count(link) == 1, path
+    link = links["method/index.html"]
     method = (out / "method" / "index.html").read_text(encoding="utf-8")
     assert f"write to {link} and say which question it is." in method
     assert '<h2 id="mistakes">Mistakes</h2>' in method and "GitHub" not in method
     cite = (out / "cite" / "index.html").read_text(encoding="utf-8")
     assert '<h2 id="users">If you use the guide</h2>' in cite
     use = (out / "use" / "index.html").read_text(encoding="utf-8")
-    assert f"If you use the guide in a course, a line to {link} is welcome" in use
+    assert (
+        f"If you use the guide in a course, a line to {links['use/index.html']} is welcome" in use
+    )
     # With the form as well, the page names both ways.
     both = render_site(collect(site_logs), None, site=Site(ADDRESS, FORM, CONTACT))
     assert (
@@ -842,24 +853,32 @@ def test_the_page_about_says_why_what_comes_next_and_what_the_pages_keep(
     about = (out / "about" / "index.html").read_text(encoding="utf-8")
     assert (
         f'{MAIN}<section class="part"><div class="part-head"><h2>Why it exists</h2></div>'
-        f'<div class="part-body"><p>{escape(WHY)}</p></div></section>'
-        '<section class="part"><div class="part-head"><h2>Who makes it</h2></div>'
+        '<div class="part-body"><p>In a survey in '
     ) in about
+    # The reason stands between the figures of the surveys and their sources (see test_about).
+    assert f"</p><p>{escape(WHY)}</p><p>Sources, read on " in about
+    who = '</div></section><section class="part"><div class="part-head"><h2>Who makes it</h2></div>'
+    assert about.index(escape(WHY)) < about.index(who)
     assert "<p>Mostly Right is made by A. Person.</p>" in about
+    # The steps of the plan are those of one guide: the one here is another, and lists none.
+    assert 'id="next"' not in about and 'id="kept"' not in about
+    pages = render_site(collect(site_logs), None, site=Site(HOME), author="A. Person")
+    about = pages["about/index.html"]
     # What comes next is listed where there is a step, and left out where there is none.
     steps = plan()
     assert ('<h2 id="next">What comes next</h2>' in about) == bool(steps)
     assert ('<ul class="next-steps">' in about) == bool(steps)
     for step in steps:
         assert f"<li><strong>{escape(step.when)}.</strong> {escape(step.text)}</li>" in about
-    assert ('<a href="../method/#changes">What changed</a>' in about) == bool(steps)
+    assert about.count('<a href="../method/#changes">What changed</a>') == bool(steps or kept())
     privacy = '<h2 id="privacy">Privacy</h2></div><div class="part-body">'
     assert f"{privacy}<p>{escape(PRIVACY)}</p></div></section>" in about
     order = [about.index(f"<h2{mark}") for mark in (">Why", ">Who", ">How it works")]
     assert order == sorted(order)
     ahead = [Step(when="March 2027", text="Questions of a <new> kind."), Step("Later", "More.")]
     monkeypatch.setattr("mostlyright.site.plan", lambda: ahead)
-    pages = render_site(collect(site_logs), None, site=Site(ADDRESS), author="A. Person")
+    monkeypatch.setattr("mostlyright.site.kept", list)
+    pages = render_site(collect(site_logs), None, site=Site(HOME), author="A. Person")
     listed = pages["about/index.html"]
     assert (
         '<h2 id="next">What comes next</h2></div><div class="part-body"><ul class="next-steps">'
@@ -908,6 +927,40 @@ def test_the_page_about_says_why_what_comes_next_and_what_the_pages_keep(
                 field,
             )
             assert " form=" not in field, (page, field)
+
+
+def test_the_page_about_shows_the_words_of_its_author_as_they_are(
+    site_logs: Path, tmp_path: Path
+) -> None:
+    def written(name: str, *extra: str) -> dict[str, str]:
+        out = tmp_path / name
+        _write_site(site_logs, out, "--address", ADDRESS, *extra)
+        return {
+            page.relative_to(out).as_posix(): page.read_text(encoding="utf-8")
+            for page in out.rglob("*.html")
+        }
+
+    plain = written("plain")
+    noted = written("noted", "--author-note", " Teaches <algebra> & likes\n  proofs. ")
+    # A paragraph of its own under the name, with every sign of the text shown as it was given.
+    made = "<p>Mostly Right is made by A. Person.</p>"
+    words = "<p>Teaches &lt;algebra&gt; &amp; likes proofs.</p>"
+    who = '<h2>Who makes it</h2></div><div class="part-body">'
+    about = noted["about/index.html"]
+    assert f"{who}{made}{words}" in about and about.count(words) == 1
+    # Without the option the page is the one without the words, and no other page has them.
+    assert plain == {path: text.replace(words, "") for path, text in noted.items()}
+    assert [path for path in noted if noted[path] != plain[path]] == ["about/index.html"]
+    # The words need no name beside them, and the option alone asks for the pages.
+    alone = render_site(collect(site_logs), None, site=Site(author_note="Words."))
+    assert f"{who}<p>Words.</p></div>" in alone["about/index.html"]
+    out = tmp_path / "alone"
+    assert main(["report", str(site_logs), "--out", str(out), "--author-note", "Words."]) == 0
+    assert "<p>Words.</p>" in (out / "about" / "index.html").read_text(encoding="utf-8")
+    for bad in ("", " \n "):
+        with pytest.raises(SystemExit):
+            _write_site(site_logs, tmp_path / "bad", "--author-note", bad)
+    assert not (tmp_path / "bad").exists()
 
 
 def test_the_page_about_says_what_the_web_server_notes_only_when_visits_are_counted(
@@ -1058,6 +1111,28 @@ def test_the_page_on_use_has_a_text_for_a_syllabus(site_logs: Path) -> None:
     assert CHECK_SCRIPT in use
     plain = render_site(report, None, site=Site())["use/index.html"]
     assert "Mostly Right measures, subject by subject," in plain and "example.org" not in plain
+
+
+def test_a_teacher_is_told_that_the_pages_do_not_open_in_the_frame_of_a_course_site(
+    site_logs: Path,
+) -> None:
+    report = collect(site_logs)
+    use = render_site(report, None, site=Site(ADDRESS))["use/index.html"]
+    # The sentence is true as long as the web server sends the policy that forbids it.
+    server = (ROOT / "deploy" / "Caddyfile.example").read_text(encoding="utf-8")
+    [policy] = re.findall(r'^ *Content-Security-Policy "([^"]*)"$', server, re.MULTILINE)
+    forbidden = "frame-ancestors 'none'" in [rule.strip() for rule in policy.split(";")]
+    advice = (
+        "<li>In a course site (a learning management system), set the link to open in a new tab. "
+        "The pages of the guide do not open inside the frame of another site, so a link that "
+        "opens inside the course site shows an error or an empty box instead of the page.</li>"
+    )
+    assert (advice in use) == forbidden and ("a new tab" in use) == forbidden
+    # It follows the sentence that invites the link.
+    assert f"You can put the link on a worksheet or a course page.</li>{advice}<li>" in use
+    # A page without a public address has no link that a teacher could give to a class.
+    plain = render_site(report, None, site=Site())["use/index.html"]
+    assert "a new tab" not in plain and "or a course page.</li><li>" in plain
 
 
 def test_many_unused_logs_are_listed_behind_a_click(site_logs: Path) -> None:

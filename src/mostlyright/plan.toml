@@ -1,17 +1,50 @@
 # What comes next, as the page About lists it: the nearest step first.
 #
+# These are the steps of the guide at https://mostlyright.org/ (HOME in naming.py).  The
+# page About of a guide at another address shows none of them: it did not announce them.
+#
 # Each step has two entries:
 #
 #     when   the month or the season, in words
 #     text   one or two sentences for readers
 #
-# A step that is done is taken out here and gets a note in changes.toml, with its
-# date.  Without a step, the page leaves the part out.
-#
-# No step is listed at present: the step that the page named for January 2027,
-# questions of geometry, was done on 28 December 2026.  A new step is written
-# here as, for example:
+# Without a step, the page leaves the part out.  No step is listed at present.  A new
+# step is written here as, for example:
 #
 #     [[step]]
 #     when = "March 2027"
 #     text = """One or two sentences that say what will be measured."""
+#
+# A step that is done gets a note in changes.toml, with its date, and moves from the
+# steps into the list below, the newest first.  The page About shows this list as a table
+# of what was named and is done, and leaves the table out without one.  Each has four
+# entries:
+#
+#     text    what was done, in a few words
+#     when    the month or the season that it was named for; the table does not show it
+#     named   the day on which the page first named the step
+#     done    the day of its note in changes.toml
+
+[[kept]]
+text = "Questions of plane and solid geometry, with a table of their own"
+when = "January 2027"
+named = 2026-12-25
+done = 2026-12-28
+
+[[kept]]
+text = "Questions of first-year physics and chemistry, where an answer has a unit"
+when = "From May 2027"
+named = 2026-12-24
+done = 2026-12-25
+
+[[kept]]
+text = "A second edition of the questions: the same types, drawn again"
+when = "February 2027"
+named = 2026-12-24
+done = 2026-12-25
+
+[[kept]]
+text = "Questions with a graph, each asked twice: as a picture and in words"
+when = "January 2027"
+named = 2026-12-24
+done = 2026-12-24

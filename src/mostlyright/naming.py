@@ -22,6 +22,14 @@ EARLIER_PROGRAM = "knownanswer"
 #: The full title, for a citation; CITATION.cff gives the same.
 TITLE = f"{NAME}: how often AI models answer course questions correctly, by subject"
 
+#: Who wrote the program and its questions: the author of what its DOI leads to, whoever makes
+#: a guide with it.  CITATION.cff gives the same name.
+PROGRAM_AUTHOR = "Mykola Korolov"
+
+#: The guide whose steps `plan.toml` lists; CITATION.cff gives the same address.  Another guide
+#: that is made with the program announced none of them.
+HOME = "https://mostlyright.org/"
+
 #: What the guide is about, for search engines and link previews.
 DESCRIPTION = (
     f"{NAME} measures how often AI models answer course questions right, wrong or not at "

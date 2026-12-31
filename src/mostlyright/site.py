@@ -51,7 +51,7 @@ from .inner_style import (
 )
 from .log_files import LOG_LIST
 from .mathml import text_with_math
-from .naming import NAME, TITLE
+from .naming import HOME, NAME, TITLE
 from .page import (
     COMMAND_LINE,
     GRAPHS_ADDRESS,
@@ -62,6 +62,7 @@ from .page import (
     PICTURES_ADDRESS,
     PRACTISED_APART,
     VERIFY_ADDRESS,
+    ZENODO,
     Citation,
     Site,
     addressed,
@@ -72,6 +73,7 @@ from .page import (
     art,
     band,
     banner,
+    bibtex_box,
     browse_line,
     card_legend,
     card_summary,
@@ -83,6 +85,7 @@ from .page import (
     command_line_note,
     course_legend,
     document,
+    doi_address,
     edition_address,
     explained,
     few_note,
@@ -103,6 +106,8 @@ from .page import (
     method_rules,
     names_list,
     number_word,
+    open_work,
+    orcid_address,
     other_kind,
     paired,
     picture_item,
@@ -111,10 +116,12 @@ from .page import (
     practice_count,
     practice_item,
     practised,
+    program_entry,
     question_address,
     question_block,
     reply_name,
     report_address,
+    report_note,
     runs_parts,
     set_so_far,
     structured,
@@ -201,6 +208,32 @@ class Step:
     #: The month or the season, in words.
     when: str
     text: str
+
+
+@dataclass(frozen=True, slots=True)
+class Kept:
+    """One step that the page About named and that is done, as `plan.toml` lists it."""
+
+    text: str
+    #: The month or the season that it was named for, in words.
+    when: str
+    #: The day on which the page first named it, and the day of its note among the changes.
+    named: str
+    done: str
+
+
+def kept() -> list[Kept]:
+    """Return the steps that the page About named and that are done, the newest first."""
+    data = tomllib.loads((resources.files("mostlyright") / "plan.toml").read_text(encoding="utf-8"))
+    return [
+        Kept(
+            text=" ".join(str(item["text"]).split()),
+            when=" ".join(str(item["when"]).split()),
+            named=str(item["named"]),
+            done=str(item["done"]),
+        )
+        for item in data.get("kept", [])
+    ]
 
 
 def plan() -> list[Step]:
@@ -599,7 +632,36 @@ def _listed(items: Sequence[str]) -> str:
     return "".join(f"<li>{item}</li>" for item in items)
 
 
-def _readers(report: Report, question_link: str | None) -> _Page:
+def _write_first(contact: str | None, subject: str) -> str:
+    """Return the line for a reader who has no account for a form; nothing without an address.
+
+    The yellow box over it is one link as a whole, so the address stands outside of it.
+    """
+    if not contact:
+        return ""
+    return (
+        '<p class="built">Without a GitHub account, write to '
+        f"{mail_link(contact, subject)} first.</p>"
+    )
+
+
+def _withdrawing(rules: Sequence[str], contact: str | None, *, above: bool) -> str:
+    """Return the rules on withdrawing as a list; the last one ends with where to ask for it.
+
+    A sender who has a GitHub account asks in the entry that the form made.  With an e-mail
+    address of the guide the rule names it as well, for one who wrote to it and has no entry:
+    the address stands at the top of the page (`above`) as long as the page has a form.
+    """
+    if not contact:
+        return _listed(rules)
+    where = (
+        "at the top of this page" if above else 'on the page <a href="../about/#contact">About</a>'
+    )
+    last = f"{rules[-1].removesuffix('.')} or, if you have none, to the address {where}."
+    return _listed([*rules[:-1], last])
+
+
+def _readers(report: Report, question_link: str | None, contact: str | None = None) -> _Page:
     """Return the page that asks readers for questions and lists those that were sent in.
 
     Without the address of the form it asks for none, and only lists them.
@@ -632,9 +694,10 @@ def _readers(report: Report, question_link: str | None) -> _Page:
         if question_link
         else ""
     )
+    write = _write_first(contact, f"A question for {NAME}") if question_link else ""
     inner = (
         f"{_trail([('../questions/', 'Questions')])}<h1>Readers’ questions</h1>"
-        f'<p class="lead">{lead}</p>{go}<p class="so-far">{so_far}</p>'
+        f'<p class="lead">{lead}</p>{go}<p class="so-far">{so_far}</p>{write}'
     )
     parts = _readers_parts(report, found) if found is not None else []
     if question_link:
@@ -642,11 +705,8 @@ def _readers(report: Report, question_link: str | None) -> _Page:
             _Part("How it works", body=f'<ol class="steps">{_listed(READERS_STEPS)}</ol>'),
             _Part("What can be sent", body=f'<ul class="rules">{_listed(READERS_RULES)}</ul>'),
         ]
-    parts.append(
-        _Part(
-            "Withdrawing a question", body=f'<ul class="rules">{_listed(READERS_WITHDRAWING)}</ul>'
-        )
-    )
+    withdrawing = _withdrawing(READERS_WITHDRAWING, contact, above=bool(write))
+    parts.append(_Part("Withdrawing a question", body=f'<ul class="rules">{withdrawing}</ul>'))
     parts.append(_Part("What these questions show", body=f'<ul class="rules">{_listed(show)}</ul>'))
     return _Page(
         "Readers’ questions",
@@ -697,7 +757,12 @@ def _no_answer(found: ReadersQuestion | CourseExercise) -> str:
 
 
 def _readers_question(
-    report: Report, daily: Daily | None, found: ReadersQuestion, *, report_link: str | None
+    report: Report,
+    daily: Daily | None,
+    found: ReadersQuestion,
+    *,
+    report_link: str | None,
+    contact: str | None = None,
 ) -> _Page:
     """Return the page of one question that a reader sent in."""
     if found.withdrawn:
@@ -714,6 +779,7 @@ def _readers_question(
         working=False,
         question=question.id,
         report_link=report_link,
+        contact=contact,
     )
     main = (
         '<section class="today question sheet-one" aria-label="The question">'
@@ -863,9 +929,10 @@ def _courses(report: Report, *, site: Site, code_link: str | None) -> _Page:
         if link
         else ""
     )
+    write = _write_first(site.contact, f"A course for {NAME}") if link else ""
     inner = (
         f"{_trail([('../questions/', 'Questions')])}<h1>Courses</h1>"
-        f'<p class="lead">{lead}</p>{go}<p class="so-far">{so_far}</p>'
+        f'<p class="lead">{lead}</p>{go}<p class="so-far">{so_far}</p>{write}'
     )
     parts = []
     if found:
@@ -895,9 +962,10 @@ def _courses(report: Report, *, site: Site, code_link: str | None) -> _Page:
                 body=f"<p>{COURSE_PRIVATE[0]}</p><p>{COURSE_PRIVATE[1]}{readme}</p>",
             ),
         ]
+    withdrawing = _withdrawing(COURSE_WITHDRAWING, site.contact, above=bool(write))
     parts += [
         _Part("What a course page shows", body=f'<ul class="rules">{_listed(show)}</ul>'),
-        _Part("Withdrawing", body=f'<ul class="rules">{_listed(COURSE_WITHDRAWING)}</ul>'),
+        _Part("Withdrawing", body=f'<ul class="rules">{withdrawing}</ul>'),
     ]
     return _Page("Courses", "questions/", "../", "questions", inner, _parts(parts), within=True)
 
@@ -1079,7 +1147,9 @@ def _course_about(found: CourseReport) -> str:
     return f'<ul class="rules">{_listed(facts)}</ul>'
 
 
-def _course(report: Report, found: CourseReport, *, report_link: str | None) -> _Page:
+def _course(
+    report: Report, found: CourseReport, *, report_link: str | None, contact: str | None = None
+) -> _Page:
     """Return the page of one course that was sent in."""
     results = found.results
     shown = results if results is not None else report
@@ -1147,13 +1217,18 @@ def _course(report: Report, found: CourseReport, *, report_link: str | None) -> 
         )
     parts.append(_Part("The exercises", "exercises", body=f"<p>{intro}</p>", short="Exercises"))
     whole = (found.withdrawn, found.reason)
+    # Under the last list, once, where an exercise has a line on reporting a mistake: one that
+    # was withdrawn has none.
+    asks = any(not exercise.withdrawn for exercise in found.exercises)
+    note, last = report_note(report_link, contact) if asks else "", next(reversed(names), "")
     for key, name in names.items():
         listed = "".join(
             _course_exercise(shown, exercise, SENTENCE, report_link=report_link, whole=whole)
             for exercise in found.exercises
             if exercise.question.subject == key
         )
-        parts.append(_Part(escape(name), key, body=f'<ol class="listed">{listed}</ol>'))
+        body = f'<ol class="listed">{listed}</ol>{note if key == last else ""}'
+        parts.append(_Part(escape(name), key, body=body))
     parts.append(_Part("About this course", "about", body=_course_about(found)))
     return _Page(
         found.title,
@@ -1182,7 +1257,7 @@ def _course_pages(report: Report, *, site: Site, code_link: str | None) -> dict[
     pages = {f"{COURSES_ADDRESS}index.html": _courses(report, site=site, code_link=code_link)}
     for course in report.courses or ():
         pages[f"{COURSES_ADDRESS}{course.number}/index.html"] = _course(
-            report, course, report_link=site.report_link
+            report, course, report_link=site.report_link, contact=site.contact
         )
     return pages
 
@@ -1757,12 +1832,18 @@ def _question_page(
         method=report.method_version,
         address=site.address,
         question=question.id,
+        doi=site.doi,
     )
     names = {subject["key"]: subject["name"] for subject in report.subjects}
     name = names.get(question.subject, question.subject)
     practice = _practice_link(daily, question.subject, name, root)
     block = question_block(
-        report, question, ident="question", report_link=site.report_link, marks=True
+        report,
+        question,
+        ident="question",
+        report_link=site.report_link,
+        contact=site.contact,
+        marks=True,
     )
     main = (
         '<section class="today question sheet-one" aria-label="The question">'
@@ -1790,11 +1871,12 @@ def _question_page(
     )
 
 
-def _practice_box(items: str, count: int, wrong: int) -> str:
+def _practice_box(items: str, count: int, wrong: int, note: str = "") -> str:
     """Return the questions of a practice page with the buttons that step through them.
 
     `wrong` of the `count` questions were answered wrongly by a model; a box to
-    tick keeps to those.  Without scripts all the questions are shown.
+    tick keeps to those.  Without scripts all the questions are shown.  `note` stands
+    under them, once for all.
     """
     only = ""
     if 0 < wrong < count:
@@ -1809,7 +1891,7 @@ def _practice_box(items: str, count: int, wrong: int) -> str:
         f"{only}</div>{items}"
         '<p class="practice-steps" hidden><button type="button" class="practice-back">'
         'Previous</button><button type="button" class="practice-next">Next question</button>'
-        "</p></div>"
+        f"</p>{note}</div>"
         "<noscript><style>.guide .practice-item[hidden]{display:block!important}</style>"
         "</noscript>"
     )
@@ -1890,6 +1972,7 @@ def _practice_page(
     part: str = "",
     within: bool = True,
     report_link: str | None = None,
+    contact: str | None = None,
 ) -> _Page:
     """Return the practice page of a subject: every question answered so far, one at a time.
 
@@ -1932,11 +2015,13 @@ def _practice_page(
         practice_item(report, question, from_file=from_file, report_link=report_link)
         for question in found
     )
-    main = _practice_box(items, len(found), wrong)
+    main = _practice_box(items, len(found), wrong, report_note(report_link, contact))
     return _Page(title, "", root, "practice", inner, main, within=True, desk=True)
 
 
-def _pictures_page(report: Report, daily: Daily, *, report_link: str | None = None) -> _Page:
+def _pictures_page(
+    report: Report, daily: Daily, *, report_link: str | None = None, contact: str | None = None
+) -> _Page:
     """Return the practice page of the picture test: its questions, one at a time."""
     found = sorted(
         daily.pictures,
@@ -1961,12 +2046,14 @@ def _pictures_page(report: Report, daily: Daily, *, report_link: str | None = No
         f"{_counted_alone(daily, ['pictures'], '../', 'test')}</p>"
     )
     items = "".join(picture_item(report, question, report_link=report_link) for question in found)
-    main = _practice_box(items, len(found), wrong)
+    main = _practice_box(items, len(found), wrong, report_note(report_link, contact))
     title = "Practice with pictures"
     return _Page(title, "", "../", "pictures", inner, main, within=True, desk=True)
 
 
-def _graphs_page(report: Report, daily: Daily, *, report_link: str | None = None) -> _Page:
+def _graphs_page(
+    report: Report, daily: Daily, *, report_link: str | None = None, contact: str | None = None
+) -> _Page:
     """Return the practice page of the graph test: its questions, one at a time."""
     found = sorted(
         daily.graphs,
@@ -1991,7 +2078,7 @@ def _graphs_page(report: Report, daily: Daily, *, report_link: str | None = None
         f"{_counted_alone(daily, ['graphs'], '../', 'test')}</p>"
     )
     items = "".join(picture_item(report, question, report_link=report_link) for question in found)
-    main = _practice_box(items, len(found), wrong)
+    main = _practice_box(items, len(found), wrong, report_note(report_link, contact))
     title = "Practice with graphs"
     return _Page(title, "", "../", "graphs", inner, main, within=True, desk=True)
 
@@ -2296,7 +2383,7 @@ def _all_pages(report: Report, daily: Daily, *, site: Site) -> dict[str, _Page]:
 
 
 def _apart_practice(
-    report: Report, daily: Daily, *, report_link: str | None = None
+    report: Report, daily: Daily, *, report_link: str | None = None, contact: str | None = None
 ) -> dict[str, _Page]:
     """Return the practice pages of the harder questions and of the second edition."""
     # A question file can have fewer subjects than the harder questions.
@@ -2316,6 +2403,7 @@ def _apart_practice(
                     part=part,
                     within=key in own,
                     report_link=report_link,
+                    contact=contact,
                 )
     return pages
 
@@ -2333,12 +2421,25 @@ def _syllabus(site: Site, needs: str) -> _Part:
         "model, check its answers against the course material, above all where the guide "
         f"shows a warning for the model.{f' {needs}' if needs else ''}"
     )
-    write = (
-        f"<p>If you use the guide in a course, a line to {mail_link(site.contact)} is welcome: "
-        "it shows where the guide is useful and what it should measure next.</p>"
-        if site.contact
-        else ""
-    )
+    mail = mail_link(site.contact, f"{NAME} in a course") if site.contact else ""
+    write = ""
+    if site.users_link:
+        other = (
+            f" Without an account, a line to {mail} is welcome too: say which course it is, and "
+            "where, if you may."
+            if mail
+            else ""
+        )
+        write = (
+            f"<p>Do you use the guide in a course? {_tell(site.users_link)} It shows where the "
+            f"guide is useful and what it should measure next.{other}</p>"
+        )
+    elif mail:
+        write = (
+            f"<p>If you use the guide in a course, a line to {mail} is welcome: it shows where "
+            "the guide is useful and what it should measure next. Say which course it is, and "
+            "where, if you may.</p>"
+        )
     return _Part(
         "A text for your syllabus",
         "syllabus",
@@ -2478,6 +2579,15 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
     )
     all_line = browse_line(report, daily, f"../{LISTS_ADDRESS}")
     browse = f"<li>{all_line}</li>" if all_line else ""
+    # The policy that the web server sends forbids it to every site: `frame-ancestors 'none'`.
+    unframed = (
+        "<li>In a course site (a learning management system), set the link to open in a new "
+        "tab. The pages of the guide do not open inside the frame of another site, so a link "
+        "that opens inside the course site shows an error or an empty box instead of the "
+        "page.</li>"
+        if site.address
+        else ""
+    )
     parts = [
         _syllabus(site, without_a_warning(report)),
         _own_question(report, readers=bool(site.question_link)),
@@ -2508,7 +2618,7 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
         "of a model may answer differently from the model measured here.</li></ul></section>"
         '<section class="reader"><h2>If you are a teacher</h2><ul class="advice">'
         "<li>Every question of the day keeps its own page at an address that does not change. "
-        "You can put the link on a worksheet or a course page.</li>"
+        f"You can put the link on a worksheet or a course page.</li>{unframed}"
         '<li>The <a href="../questions/">past questions</a> are listed by date. Each one was '
         "answered wrongly by at least one model, so each shows a mistake that students can "
         "look for.</li>"
@@ -3004,6 +3114,7 @@ def _mistakes(report_link: str | None, contact: str | None = None) -> list[_Part
     """Return how a reader reports a mistake as a part, when the guide takes reports."""
     if not report_link and not contact:
         return []
+    subject = f"Mistake in {NAME}"
     after = (
         "Each report is read; a confirmed mistake is corrected, and the correction is listed "
         'under <a href="#changes">What changed</a>.'
@@ -3011,10 +3122,11 @@ def _mistakes(report_link: str | None, contact: str | None = None) -> list[_Part
     if not report_link:
         words = (
             "<p>A question, its right answer or a verdict can be wrong. If you find a mistake, "
-            f"write to {mail_link(str(contact))} and say which question it is. {after}</p>"
+            f"write to {mail_link(str(contact), subject)} and say which question it is. "
+            f"{after}</p>"
         )
     else:
-        mail = f" A report can also be sent to {mail_link(contact)}." if contact else ""
+        mail = f" A report can also be sent to {mail_link(contact, subject)}." if contact else ""
         words = (
             "<p>A question, its right answer or a verdict can be wrong. Under the answers of "
             "every question, a link opens a report of a mistake in the guide\u2019s public list "
@@ -3299,10 +3411,28 @@ def _edition_files(report: Report, daily: Daily | None, files: Collection[str]) 
     return sentences
 
 
-def _dataset(report: Report, daily: Daily | None, *, site: Site, author: str | None) -> str:
-    """Return facts about the published data for search engines; empty without an address."""
+def _dataset(
+    report: Report,
+    daily: Daily | None,
+    *,
+    site: Site,
+    author: str | None,
+    edition_files: Collection[str] = (),
+) -> str:
+    """Return facts about the published data for search engines; empty without an address.
+
+    The record of a guide whose program is archived, or whose author gives an ORCID iD, is
+    meant to be found by people who use the data again: it lists the file of each edition
+    of `edition_files`, too.
+    """
     if not site.address:
         return ""
+    stored = [
+        address
+        for part, other in [("", report), *editions(report)]
+        if part in edition_files
+        and (address := edition_address(other.condition.edition)) is not None
+    ]
     further = [subject for _, subject in further_subjects(report)]
     subjects = names_list([
         str(subject["name"]).lower() for subject in [*report.subjects, *further]
@@ -3349,10 +3479,23 @@ def _dataset(report: Report, daily: Daily | None, *, site: Site, author: str | N
             },
         ],
     }
+    if site.doi or site.orcid:
+        # Each file has one question on each line (JSON Lines).
+        facts["distribution"] += [
+            {
+                "@type": "DataDownload",
+                "name": address.rsplit("/", 1)[-1],
+                "encodingFormat": "application/jsonl",
+                "contentUrl": f"{site.address}{address}",
+            }
+            for address in stored
+        ]
     if author:
         facts["creator"] = {"@type": "Person", "name": author}
+        if site.orcid:
+            facts["creator"]["sameAs"] = orcid_address(site.orcid)
     if site.doi:
-        facts["citation"] = f"https://doi.org/{site.doi}"
+        facts["citation"] = doi_address(site.doi)
     return structured(facts)
 
 
@@ -3797,7 +3940,7 @@ def _data(
         inner,
         _parts(parts),
         bar=_bar([listed, *parts]),
-        head=_dataset(report, daily, site=site, author=author)
+        head=_dataset(report, daily, site=site, author=author, edition_files=edition_files)
         + (
             f"<style>{BATCH_STYLE}</style>"
             if report.readers is not None or report.courses is not None
@@ -3828,13 +3971,17 @@ def _cite(
         "edition": condition.edition,
         "method": report.method_version,
         "address": site.address,
+        "doi": site.doi,
     }
     inner = (
         "<h1>Cite</h1>"
         '<p class="lead">How to name this guide, one of its questions or its data in a paper, '
         "a course page or a worksheet.</p>"
     )
-    parts = [_Part("The guide", body=cite_body(citation(**common), 1))]
+    who = ""
+    if author and site.orcid:
+        who = f"<p>Its author is {escape(author)}, {_orcid_link(site.orcid)}.</p>"
+    parts = [_Part("The guide", body=f"{cite_body(citation(**common), 1)}{who}")]
     if daily is not None and daily.question is not None:
         parts.append(
             _Part(
@@ -3884,36 +4031,131 @@ def _cited_day(readme_link: str | None) -> str:
 
 
 def _program(site: Site) -> list[_Part]:
-    """Return how to cite the program behind the guide, once it is archived under a DOI."""
+    """Return how to cite the program behind the guide, once it is archived under a DOI.
+
+    The words hold for every guide that is made with the program, also for one with questions
+    of its own: the archive has the questions of the program.
+    """
     if not site.doi:
         return []
-    link = f"https://doi.org/{site.doi}"
+    # Zenodo gives each release a DOI of its own; of another archive the guide does not know it.
+    each = "has a DOI of its own and holds" if site.doi.startswith(ZENODO) else "holds"
     words = (
-        "<p>The program that makes the guide is archived, with its questions and its method, "
-        f'under the DOI <a href="{escape(link, quote=True)}" rel="noreferrer">'
-        f"{escape(site.doi)}</a>. Cite it when you use the program or its questions; for a "
-        "result, cite the guide as above.</p>"
+        "<p>The program that makes the guide is archived under the DOI "
+        f'<a href="{escape(doi_address(site.doi), quote=True)}" rel="noreferrer">'
+        f"{escape(site.doi)}</a>. Each release there {each} the program\u2019s own questions and "
+        "its method as they were on the day of the release. Cite the program when you use it or "
+        "its questions: in the entry below, put the year of the release that you used in place of "
+        "\u201cn.d.\u201d (no date), and add its version. For a result, cite the guide as above: "
+        "that citation names the day of the version you read, and the archive too.</p>"
+        f"{bibtex_box(program_entry(site.doi), 3)}"
     )
     return [_Part("The program", "program", body=words, on_heading=True)]
 
 
-def _users(site: Site) -> list[_Part]:
-    """Return a word to those who use or cite the guide, when there is an address to write to."""
-    if not site.contact:
-        return []
-    words = (
-        "<p>If you use or cite the guide in a course, a paper or a product, a line to "
-        f"{mail_link(site.contact)} is welcome. It shows where the guide is useful.</p>"
+def _orcid_link(orcid: str) -> str:
+    """Return the ORCID iD of the author as a link to the public record behind it."""
+    return (
+        f'ORCID iD <a href="{escape(orcid_address(orcid), quote=True)}" rel="noreferrer">'
+        f"{escape(orcid)}</a>"
     )
+
+
+def _tell(users_link: str) -> str:
+    """Return the link to the form where a user says how they use the guide, and what it needs."""
+    return (
+        f'<a href="{escape(users_link, quote=True)}">Tell the guide how you use it</a>: a few '
+        "lines are enough. You need a GitHub account, and what you write is public."
+    )
+
+
+def _users(site: Site) -> list[_Part]:
+    """Return a word to those who use or cite the guide, when there is a way to answer it.
+
+    The ways are the form where they say how they use it, and the address to write to.
+    """
+    mail = mail_link(site.contact, f"How I use {NAME}") if site.contact else ""
+    if site.users_link:
+        other = (
+            f" Without an account, a line to {mail} is welcome too: say which course, paper or "
+            "product it is, if you may."
+            if mail
+            else ""
+        )
+        words = (
+            "<p>Do you use or cite the guide in a course, a paper or a product? "
+            f"{_tell(site.users_link)} It shows where the guide is useful.{other}</p>"
+        )
+    elif mail:
+        words = (
+            "<p>If you use or cite the guide in a course, a paper or a product, a line to "
+            f"{mail} is welcome. It shows where the guide is useful. Say which course, paper or "
+            "product it is, if you may.</p>"
+        )
+    else:
+        return []
     return [_Part("If you use the guide", "users", body=words, on_heading=True)]
 
 
-#: Why the guide exists, for the page About.
+@dataclass(frozen=True, slots=True)
+class Survey:
+    """One figure of a survey that the page About gives, with where it was read."""
+
+    #: The share of a group, in percent, as its source gives it.
+    figure: int
+    #: The group, which can be a part of those who were asked, and when they were asked.
+    group: str
+    asked: str
+    #: What this share of the group said, in the words of the guide.
+    said: str
+    #: Who published it, under which title and at which address.
+    source: str
+    title: str
+    link: str
+    #: The day on which it was published, and the day on which it was read there.
+    published: str
+    read: str
+
+
+#: How many students use AI for their work: the figures of the page About, each read at its
+#: source.  Every sentence made of them says that it is of a survey, of whom and of when, so
+#: it stays true when a newer survey finds another share.
+SURVEYS = (
+    # The study of the Lumina Foundation and Gallup asked 6,010 adults without a completed
+    # degree on the web, from 2 to 31 October 2025.  The figure is of those among them who
+    # studied for an associate or a bachelor's degree.  They came from a panel that people
+    # join by themselves, so they are not a random sample.
+    Survey(
+        figure=57,
+        group="US college students",
+        asked="October 2025",
+        said="they use AI in their coursework at least once a week",
+        source="Gallup",
+        title="AI Is Routine for College Students, Despite Campus Limits",
+        link="https://news.gallup.com/poll/704090/"
+        "routine-college-students-despite-campus-limits.aspx",
+        published="2026-04-01",
+        read="2026-12-30",
+    ),
+    # 1,458 of them, asked from 25 September to 9 October 2025.
+    Survey(
+        figure=54,
+        group="US teenagers aged 13 to 17",
+        asked="September and October 2025",
+        said="they had used an AI chatbot to get help with schoolwork",
+        source="Pew Research Center",
+        title="How Teens Use and View AI",
+        link="https://www.pewresearch.org/internet/2026/02/24/how-teens-use-and-view-ai/",
+        published="2026-02-24",
+        read="2026-12-30",
+    ),
+)
+
+#: Why the guide exists, for the page About, after these figures.
 WHY = (
-    "Many students ask an AI chat app when they are stuck on an exercise. A wrong answer "
-    "reads as sure of itself as a right one, and how often a model is wrong depends on the "
-    "model and on the subject. This guide measures that in the open, so that a student or a "
-    "teacher can look it up before relying on an answer."
+    "A wrong answer reads as sure of itself as a right one, and how often a model is wrong "
+    "depends on the model and on the subject. This guide measures that in the open, so that a "
+    "student or a teacher can look it up before relying on an answer."
 )
 
 #: The folder of the page Readers' questions, which exists only with the address of the form
@@ -4089,19 +4331,74 @@ def visits_note(table: tuple[str, str] | None = None) -> str:
     )
 
 
-def _next() -> list[_Part]:
-    """Return what comes next for the guide, as `plan.toml` lists it; no part without a step."""
+def _why() -> str:
+    """Return why the guide exists: the figures of `SURVEYS`, the reason, and the sources."""
+    figures = " ".join(
+        f"In a survey in {escape(found.asked)}, {found.figure}% of {escape(found.group)} said "
+        f'that {escape(found.said)} (<a href="{escape(found.link, quote=True)}" '
+        f'rel="noreferrer">{escape(found.source)}</a>).'
+        for found in SURVEYS
+    )
+    sources = "; ".join(
+        f"{escape(found.source)}, \u201c{escape(found.title)}\u201d, {long_date(found.published)}"
+        for found in SURVEYS
+    )
+    # All of them were read on one day.
+    read = long_date(SURVEYS[0].read)
+    return f"<p>{figures}</p><p>{escape(WHY)}</p><p>Sources, read on {read}: {sources}.</p>"
+
+
+#: The columns of the table of the steps that are done.
+_KEPT_COLUMNS = ("Step", "Named on", "Done on")
+
+
+def _next(address: str | None) -> list[_Part]:
+    """Return what comes next for the guide, and which steps it named before are done.
+
+    `plan.toml` lists both.  Each has a part of its own, which is left out without a step.
+    They are the steps of the guide at `HOME`: a guide at another address, or at none yet, is
+    made with the same program and named none of them, so it has neither part.
+    """
+    if address != HOME:
+        return []
+    changed = '<a href="../method/#changes">What changed</a>'
+    parts, done = [], kept()
     steps = "".join(
         f"<li><strong>{escape(step.when)}.</strong> {escape(step.text)}</li>" for step in plan()
     )
-    if not steps:
-        return []
-    body = (
-        f'<ul class="next-steps">{steps}</ul>'
-        '<p>What was done is listed, with its date, under <a href="../method/#changes">What '
-        "changed</a>.</p>"
+    if steps:
+        # The link stands once, under the last of the two parts.
+        more = "" if done else f"<p>What was done is listed, with its date, under {changed}.</p>"
+        body = f'<ul class="next-steps">{steps}</ul>{more}'
+        parts.append(_Part("What comes next", "next", body=body, on_heading=True))
+    if done:
+        title = "What was announced, and when it was done"
+        parts.append(_Part(title, "kept", body=_kept_table(done, changed), on_heading=True))
+    return parts
+
+
+def _kept_table(steps: Sequence[Kept], changed: str) -> str:
+    """Return the steps that are done, each with its two days.
+
+    `changed` is the link to the list of what changed, which describes them.
+    """
+    _, named, done = _KEPT_COLUMNS
+    rows = "".join(
+        f'<tr><th scope="row">{escape(step.text)}</th>'
+        f'<td{column_label(named)}><time datetime="{escape(step.named)}">'
+        f"{long_date(step.named)}</time></td>"
+        f'<td{column_label(done)}><time datetime="{escape(step.done)}">'
+        f"{long_date(step.done)}</time></td></tr>"
+        for step in steps
     )
-    return [_Part("What comes next", "next", body=body, on_heading=True)]
+    head = "".join(f'<th scope="col">{name}</th>' for name in _KEPT_COLUMNS)
+    return (
+        "<p>This page named each of these steps before it was done, under the heading "
+        "\u201cWhat comes next\u201d, which it has only while a step is planned. A step counts as "
+        f"done on the day of its note under {changed}, which says what it brought.</p>"
+        '<div class="scroll stacks"><table class="versions">'
+        f"<thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>"
+    )
 
 
 def _about(
@@ -4109,34 +4406,43 @@ def _about(
     code_link: str | None,
     contact: str | None = None,
     *,
+    address: str | None = None,
     counted: bool = False,
     table: tuple[str, str] | None = None,
+    orcid: str | None = None,
+    note: str | None = None,
 ) -> _Page:
     """Return why the guide exists, who makes it, what comes next and what it stands by.
 
-    With `counted`, the part on privacy says what the web server notes of a visit, and
-    with `table` also in whose table the country of a network is looked up.
+    What comes next stands only on the guide whose steps `plan.toml` lists: `address` is the
+    public address of this one.  With `counted`, the part on privacy says what the web server
+    notes of a visit, and with `table` also in whose table the country of a network is looked
+    up.  `orcid` is the ORCID iD of the author, shown beside the name.  `note` is what the
+    author says about themselves: it comes after the words on the code, which speak of the
+    guide and not of what the author names.
     """
     inner = (
         "<h1>About</h1>"
         f'<p class="lead">{NAME} measures how often AI models answer course questions right, '
         "wrong or not at all, subject by subject, and warns where a model is often wrong.</p>"
     )
-    made = f"<p>{NAME} is made by {escape(author)}.</p>" if author else ""
+    known = f" ({_orcid_link(orcid)})" if orcid else ""
+    made = f"<p>{NAME} is made by {escape(author)}{known}.</p>" if author else ""
+    words = f"<p>{escape(note)}</p>" if note else ""
     code = ""
     if code_link:
         shown = code_link.split("://", 1)[-1].rstrip("/")
         code = (
-            "<p>Its code, method and questions are open: "
+            f"<p>{open_work(author)} are open: "
             f'<a href="{escape(code_link, quote=True)}">{escape(shown)}</a>.</p>'
         )
     write = (
-        "<p>Questions, corrections and a word on how you use the guide are welcome at "
-        f"{mail_link(contact)}.</p>"
+        '<p id="contact">Questions, corrections and a word on how you use the guide are welcome '
+        f"at {mail_link(contact)}.</p>"
         if contact
         else ""
     )
-    who = f"{made}{code}{write}"
+    who = f"{made}{code}{words}{write}"
     how = (
         "<p>Each model is given the same questions. Every answer is checked by computation, "
         "not by another AI model, and every question, reply and verdict is published in the "
@@ -4145,9 +4451,9 @@ def _about(
     )
     privacy = f"<p>{escape(PRIVACY)}</p>{visits_note(table) if counted else ''}"
     parts = [
-        _Part("Why it exists", body=f"<p>{escape(WHY)}</p>"),
+        _Part("Why it exists", body=_why()),
         *([_Part("Who makes it", body=who)] if who else []),
-        *_next(),
+        *_next(address),
         _Part("How it works", body=how),
         _Part("Independence", body=f"<p>{escape(INDEPENDENCE_NOTE)}</p>"),
         _Part("Privacy", "privacy", body=privacy, on_heading=True),
@@ -4209,15 +4515,18 @@ def render_site(
             author,
             code_link,
             site.contact,
+            address=site.address,
             counted=site.counts_visits,
             table=site.country_table,
+            orcid=site.orcid,
+            note=site.author_note,
         ),
     }
     if site.question_link or report.readers is not None:
-        pages[f"{READERS_ADDRESS}index.html"] = _readers(report, site.question_link)
+        pages[f"{READERS_ADDRESS}index.html"] = _readers(report, site.question_link, site.contact)
     for sent in report.readers.questions if report.readers is not None else ():
         pages[f"{READERS_ADDRESS}{sent.number}/index.html"] = _readers_question(
-            report, daily, sent, report_link=site.report_link
+            report, daily, sent, report_link=site.report_link, contact=site.contact
         )
     pages |= _course_pages(report, site=site, code_link=code_link)
     for subject in report.subjects:
@@ -4229,7 +4538,12 @@ def render_site(
         practice = practice_address(subject["key"])
         if daily is not None and practice is not None and practice_count(daily, subject["key"]):
             pages[f"{practice}index.html"] = _practice_page(
-                report, daily, subject["key"], subject["name"], report_link=site.report_link
+                report,
+                daily,
+                subject["key"],
+                subject["name"],
+                report_link=site.report_link,
+                contact=site.contact,
             )
     for other, subject in further_subjects(report):
         folder = subject_address(subject["key"])
@@ -4240,18 +4554,23 @@ def render_site(
         practice = practice_address(subject["key"])
         if daily is not None and practice is not None and practice_count(daily, subject["key"]):
             pages[f"{practice}index.html"] = _practice_page(
-                other, daily, subject["key"], subject["name"], report_link=site.report_link
+                other,
+                daily,
+                subject["key"],
+                subject["name"],
+                report_link=site.report_link,
+                contact=site.contact,
             )
     if daily is not None:
-        pages |= _apart_practice(report, daily, report_link=site.report_link)
+        pages |= _apart_practice(report, daily, report_link=site.report_link, contact=site.contact)
         pages |= _all_pages(report, daily, site=site)
     if daily is not None and daily.pictures:
         pages[f"{PICTURES_ADDRESS}index.html"] = _pictures_page(
-            report, daily, report_link=site.report_link
+            report, daily, report_link=site.report_link, contact=site.contact
         )
     if daily is not None and daily.graphs:
         pages[f"{GRAPHS_ADDRESS}index.html"] = _graphs_page(
-            report, daily, report_link=site.report_link
+            report, daily, report_link=site.report_link, contact=site.contact
         )
     if daily is not None:
         for key, question in daily.questions.items():
@@ -4274,7 +4593,12 @@ def render_site(
     note = banner(report, alone=False)
     return {
         path: addressed(
-            framed(_written(page, note), "../" * path.count("/"), code_link=code_link),
+            framed(
+                _written(page, note),
+                "../" * path.count("/"),
+                code_link=code_link,
+                contact=site.contact,
+            ),
             site.address,
             path,
         )

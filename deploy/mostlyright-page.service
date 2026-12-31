@@ -35,6 +35,7 @@ ExecStart=/opt/mostlyright/venv/bin/mostlyright run \
     --report-link https://github.com/nkorolyov1/mostlyright/issues/new?template=mistake.yml \
     --question-link https://github.com/nkorolyov1/mostlyright/issues/new?template=question.yml \
     --course-link https://github.com/nkorolyov1/mostlyright/issues/new?template=course.yml \
+    --users-link https://github.com/nkorolyov1/mostlyright/issues/new?template=use.yml \
     --doi 10.5281/zenodo.25768660 \
     --counts-visits \
     --country-table "IP Geolocation by DB-IP=https://db-ip.com" \

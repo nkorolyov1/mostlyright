@@ -23,6 +23,7 @@ from mostlyright.edition import (
     write_edition,
 )
 from mostlyright.inner_style import INNER_STYLE
+from mostlyright.naming import HOME
 from mostlyright.page import (
     CHECK_SCRIPT,
     Site,
@@ -55,10 +56,11 @@ from mostlyright.report import (
     rules_record,
     utc_day,
 )
-from mostlyright.site import Change, render_site
+from mostlyright.site import Change, kept, render_site
 
+#: The guide at its own address: only there the page About has the steps of the plan.
 SITE = Site(
-    "https://example.org/guide/",
+    HOME,
     "https://example.org/new?template=mistake",
     "guide@example.org",
     "10.5281/zenodo.1234567",
@@ -520,7 +522,9 @@ def test_a_cell_that_carries_a_heading_carries_that_of_its_column(
                 assert "data-label" not in row.children[0].attrs
                 assert all("data-label" in cell.attrs for cell in row.children[1:]), (state, path)
             lists[path] += 1
-    assert set(lists) == {"data/index.html", "method/index.html", "questions/all/index.html"}
+    listed = {"data/index.html", "method/index.html", "questions/all/index.html"}
+    # The page About has such a table as long as a step that it named is done.
+    assert set(lists) == (listed | {"about/index.html"} if kept() else listed)
 
 
 def test_the_tables_of_runs_name_their_columns(
@@ -564,14 +568,21 @@ def test_the_buttons_copy_what_is_on_the_page(
         ), (state, path)
         if _kind(path) == "cite":
             words, entries = tree.all("p", "cite-words"), tree.all("pre")
+            # The program has an entry and no citation in words, where it is archived.
+            programs = [node for node in entries if node.text.startswith("@software{")]
+            assert len(programs) == ('<h2 id="program">' in page), (state, path)
+            assert entries[len(entries) - len(programs) :] == programs, (state, path)
+            entries = entries[: len(entries) - len(programs)]
             # The guide, and the question of the day when there is one.
             assert len(words) == len(entries) == 1 + ("One question" in page), (state, path)
             targets = [button.attrs["data-copy"] for button in buttons]
             both = [node.attrs["id"] for pair in zip(words, entries, strict=True) for node in pair]
-            assert targets == both, (state, path)
+            assert targets == [*both, *(node.attrs["id"] for node in programs)], (state, path)
             assert all(node.text.startswith("@misc{") for node in entries)
     assert "One question" in built["every test", "cite/index.html"][0]
     assert "One question" not in built["no question of the day", "cite/index.html"][0]
+    archived = {state for (state, _), (page, _) in built.items() if "@software{" in page}
+    assert archived and archived < {state for state, _ in built}
 
 
 def test_every_page_says_that_its_results_are_simulated(states: dict[str, _State]) -> None:
