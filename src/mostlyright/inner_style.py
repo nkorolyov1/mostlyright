@@ -143,6 +143,8 @@ INNER_STYLE = """
 .guide .card-one{width:100%;min-width:0;border-bottom:0}
 
 .guide .board .card-one{border-top:0}
+.guide .board .found-note{margin-bottom:.75rem}
+.guide .part-body .found-note{margin-top:.875rem}
 
 .guide .card-one thead{position:absolute;width:1px;height:1px;overflow:hidden;
   clip-path:inset(50%);white-space:nowrap}
@@ -155,6 +157,8 @@ INNER_STYLE = """
 .guide .card-one tbody td{position:relative;min-width:0;width:16.5rem;
   padding:.5rem 8.5rem .5rem .75rem;vertical-align:middle;border-left:0;
   border-bottom:1px solid var(--hairline)}
+
+.guide .card-one tbody td.measuring{padding-right:.75rem}
 
 .guide .card-one tbody tr:last-child th,.guide .card-one tbody tr:last-child td{border-bottom:0}
 

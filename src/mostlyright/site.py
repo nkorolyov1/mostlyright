@@ -2834,7 +2834,12 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
         else ""
     )
     all_line = browse_line(report, daily, f"../{LISTS_ADDRESS}")
-    browse = f"<li>{all_line}</li>" if all_line else ""
+    browse = (
+        f"<li>{all_line} A button at each question copies it for a worksheet, with a line that "
+        "names its source.</li>"
+        if all_line
+        else ""
+    )
     # The policy that the web server sends forbids it to every site: `frame-ancestors 'none'`.
     unframed = (
         "<li>In a course site (a learning management system), set the link to open in a new "
@@ -3706,6 +3711,39 @@ BUILT_ON = (
     "organisation has any part in this guide."
 )
 
+#: Earlier tests that did a part of this before, for the page Method: what, and by which.  Section 9
+#: of docs/METHOD.md says of each what it does; tests/mostlyright/test_earlier_tests.py compares.
+EARLIER = (
+    ("results for each course subject", ("U-MATH", "UGMathBench", "CUMath")),
+    ("questions whose numbers are drawn anew", ("GSM-Symbolic",)),
+    ("answers that a program checks", ("UGMathBench", "ASyMOB", "LiveBench")),
+    ("questions that a model does not answer, counted apart", ("SimpleQA",)),
+    ("the same question as a picture and in words", ("IsoBench",)),
+    ("pressure on a model to give up its answer", ("SycEval",)),
+    ("the replies of the models, published", ("MathArena", "LiveBench")),
+)
+
+
+def _earlier(code_link: str | None) -> str:
+    """Return the paragraph on earlier tests; with the address of the code it leads to more."""
+    listed = "; ".join(f"{what} ({', '.join(names)})" for what, names in EARLIER)
+    names = {name for _, tests in EARLIER for name in tests}
+    more = "The method document"
+    if code_link:
+        address = f"{code_link.rstrip('/')}/blob/HEAD/docs/METHOD.md#9-relation-to-earlier-tests"
+        more = (
+            f'<a href="{escape(address, quote=True)}" rel="noreferrer">Section 9 of the method '
+            "document</a>"
+        )
+    return (
+        f"<p>Earlier tests have parts of what this guide does: {escape(listed)}. The guide puts "
+        "these parts together for people who study or teach a course, and publishes every "
+        "question, every reply and every verdict, so that anyone can judge them again.</p>"
+        f"<p>{more} describes the {number_word(len(names))} tests from their papers, and says what "
+        "they measure that this guide does not: problems from real courses, written steps, proofs "
+        "and harder problems. None of these projects has any part in this guide.</p>"
+    )
+
 
 def _in_groups(groups: Sequence[tuple[str, str]]) -> str:
     """Return the rules of the method in their order, with a heading over each named group.
@@ -3796,6 +3834,7 @@ def _method_page(
             "limits",
             body=f'<ul class="rules">{rules.limits}</ul>',
         ),
+        _Part("Earlier tests", "earlier", body=_earlier(code_link)),
         _Part("The question of the day", "day", body=daily),
         *_mistakes(report_link, contact),
         _versions(report),
@@ -3986,6 +4025,7 @@ def _dataset(
     site: Site,
     author: str | None,
     edition_files: Collection[str] = (),
+    answers: bool = False,
 ) -> str:
     """Return facts about the published data for search engines; empty without an address.
 
@@ -4047,6 +4087,13 @@ def _dataset(
             },
         ],
     }
+    if answers:
+        facts["distribution"].append({
+            "@type": "DataDownload",
+            "name": ANSWERS_FILE,
+            "encodingFormat": ["text/csv", "application/gzip"],
+            "contentUrl": f"{site.address}{ANSWERS_FILE}",
+        })
     if site.doi or site.orcid:
         # Each file has one question on each line (JSON Lines).
         facts["distribution"] += [
@@ -4508,7 +4555,14 @@ def _data(
         inner,
         _parts(parts),
         bar=_bar([listed, *parts]),
-        head=_dataset(report, daily, site=site, author=author, edition_files=edition_files)
+        head=_dataset(
+            report,
+            daily,
+            site=site,
+            author=author,
+            edition_files=edition_files,
+            answers=published is not None,
+        )
         + (
             f"<style>{BATCH_STYLE}</style>"
             if report.readers is not None or report.courses is not None

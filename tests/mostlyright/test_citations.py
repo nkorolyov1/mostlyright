@@ -340,6 +340,8 @@ def test_the_program_names_its_author_and_its_guide_as_the_repository_does() -> 
         words = _options(name)
         given = {option: words[words.index(option) + 1] for option in ("--author", "--address")}
         assert given == {"--author": PROGRAM_AUTHOR, "--address": HOME}, name
+        # The iD beside the name is the one that the citation file gives.
+        assert f"https://orcid.org/{words[words.index('--orcid') + 1]}" == author["orcid"], name
 
 
 def test_the_release_is_the_same_in_the_citation_file_the_package_and_the_list_of_changes() -> None:

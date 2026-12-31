@@ -30,6 +30,7 @@ ExecStart=/opt/mostlyright/venv/bin/mostlyright run \
     --publish-logs \
     --every-day \
     --author "Mykola Korolov" \
+    --orcid 0009-0005-6378-9728 \
     --address https://mostlyright.org/ \
     --code-link https://github.com/nkorolyov1/mostlyright \
     --report-link https://github.com/nkorolyov1/mostlyright/issues/new?template=mistake.yml \

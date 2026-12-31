@@ -303,8 +303,13 @@ def test_simulated_harder_answers_put_the_mark_on_the_whole_page(
             part.model = part.model.replace("mockllm/simulated-", "maker/")
     report = collect(logs, edition="demo", harder=small.sha256, parts=(parts, unread))
     assert report.harder is not None
-    assert (report.harder.simulated, report.simulated) == ("all", "some")
-    assert "Simulated data. Some results on this page" in render_page(report)
+    page = render_page(report)
+    assert "Simulated data. Some results on this page" in page
+    # The note says that each of them is marked: also in the table that holds no other.
+    assert (report.harder.simulated, report.simulated) == ("some", "some")
+    table = page[page.index('<section class="harder"') :]
+    assert table[: table.index("</section>")].count('<span class="tag">simulated</span>') >= 2
+    assert '<span class="tag">simulated</span>' not in page[: page.index('<section class="harder"')]
 
 
 # The page.

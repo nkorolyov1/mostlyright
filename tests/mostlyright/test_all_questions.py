@@ -472,7 +472,8 @@ def test_the_overview_names_only_what_the_site_has(state: _State) -> None:
     ) in pages["questions/index.html"]
     assert (
         '<li><a href="../questions/all/">All the questions</a> lists questions by set, subject '
-        "and type, each with its right answer.</li>"
+        "and type, each with its right answer. A button at each question copies it for a "
+        "worksheet, with a line that names its source.</li>"
     ) in pages["use/index.html"]
     # The main page says the same under its list of subjects.
     main_page = render_page(report, daily=replace(daily, all_questions=some), site=SITE)
@@ -1332,7 +1333,8 @@ def test_the_other_pages_lead_to_all_the_questions(site: Path) -> None:
     teacher = use.split("<h2>If you are a teacher</h2>", 1)[1].split("</section>", 1)[0]
     assert (
         '<li><a href="../questions/all/">All the questions</a> lists every question by set, '
-        "subject and type, with its right answer.</li>"
+        "subject and type, with its right answer. A button at each question copies it for a "
+        "worksheet, with a line that names its source.</li>"
     ) in teacher
     main_page = (site / "index.html").read_text(encoding="utf-8")
     assert (

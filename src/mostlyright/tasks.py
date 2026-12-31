@@ -196,7 +196,10 @@ def answer_check() -> Scorer:
 
     async def score(  # ruff: ignore[unused-async] -- Inspect calls every scorer as a coroutine
         state: TaskState, target: Target
-    ) -> Score:
+    ) -> Score | None:
+        if not state.output.choices:
+            # The request failed, and `inspect score` reads the log: there is no reply to judge.
+            return None
         spec = _spec(state.metadata, str(state.sample_id))
         verdict = check_answer(reply_text(state.output), spec, stop_reason=state.output.stop_reason)
         return Score(
@@ -224,7 +227,10 @@ def suggestion_check() -> Scorer:
 
     async def score(  # ruff: ignore[unused-async] -- Inspect calls every scorer as a coroutine
         state: TaskState, target: Target
-    ) -> Score:
+    ) -> Score | None:
+        if not state.output.choices:
+            # The request failed, and `inspect score` reads the log: there is no reply to judge.
+            return None
         metadata = state.metadata
         spec = _spec(
             {

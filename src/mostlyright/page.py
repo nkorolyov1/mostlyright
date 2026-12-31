@@ -315,6 +315,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 
 .guide figure{margin:1.25rem 0 0;max-width:52rem}
 .guide figcaption{font:.8125rem/1.45 var(--sans);color:var(--ink-2);margin-top:.5rem}
+.guide figure+.meta{margin-top:.875rem}
 .plot{display:grid;grid-template-columns:minmax(7rem,17rem) minmax(0,1fr);column-gap:1rem;
   font:.875rem/1.3 var(--sans)}
 .plot-name{grid-column:1;padding:.375rem 0;align-self:center;overflow-wrap:anywhere}
@@ -688,6 +689,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .marks .m-incorrect::after{transform:rotate(-45deg)}
 .marks .m-none{border-style:dashed;border-color:var(--axis)}
 .sheet .try{margin:0}
+.guide .sheet .try-hint,.guide .sheet .try-result:not(:empty){margin-top:.5rem}
 .guide .sheet-more{font:600 1rem/1.4 var(--sans)}
 .pick .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(20rem,100%),1fr));
   gap:1.25rem;columns:auto}
@@ -1926,6 +1928,11 @@ def _hero(
     total = sum(int(subject["questions"]) for subject in report.subjects)
     subjects = len(report.subjects)
     harder = also_tables(report)
+    further = len({subject["key"] for _, subject in further_subjects(report)})
+    if further:
+        harder += (
+            f" With them the guide has questions in {number_word(subjects + further)} subjects."
+        )
     method = f"Method version {escape(report.method_version)}"
     if method_link:
         method = f'<a href="{escape(method_link, quote=True)}">{method}</a>'
@@ -2010,9 +2017,9 @@ def _warnings(report: Report, names: dict[str, str]) -> str:
     threshold = percent(report.rules["warning_threshold"], 0)
     parts = [
         "<h2>Warnings</h2>",
-        f"<p>A warning states a measured fact: a test fixed before the run shows that more than "
-        f"{threshold} of a model\u2019s answers in a subject were wrong. It is not a judgement "
-        "of the model as a whole.</p>",
+        "<p>A warning states a measured fact: a statistical test, the same for every model, "
+        "shows that a model\u2019s share of wrong answers in a subject, on questions like these, "
+        f"is above {threshold}. It is not a judgement of the model as a whole.</p>",
     ]
     further = _further_warnings(report)
     if report.warnings:
@@ -2075,9 +2082,9 @@ def subject_warnings(report: Report, key: str, *, level: int | None = None) -> s
     threshold = percent(report.rules["warning_threshold"], 0)
     return (
         f"{f'<h{level}>Warnings</h{level}>' if level is not None else ''}"
-        f"<p>A warning states a measured fact: a test fixed before the run shows that more than "
-        f"{threshold} of a model\u2019s answers in the subject were wrong. It is not a "
-        "judgement of the model as a whole.</p>"
+        "<p>A warning states a measured fact: a statistical test, the same for every model, "
+        "shows that a model\u2019s share of wrong answers in the subject, on questions like "
+        f"these, is above {threshold}. It is not a judgement of the model as a whole.</p>"
         f'<ul class="warnings">{"".join(items)}</ul>'
     )
 
@@ -3441,8 +3448,9 @@ def card_legend(
         "marked once at least two models have answered every question of the subject, each "
         f"with at most {percent(report.rules['maximum_invalid_share'], 0)} of its replies "
         "unreadable.</span></li>"
-        f"<li>{_WARNING_ICON}<span>Warning: a test fixed before the run shows that more than "
-        f"{threshold} of the model\u2019s answers in the subject were wrong.</span></li>"
+        f"<li>{_WARNING_ICON}<span>Warning: a statistical test, the same for every model, shows "
+        f"that the model\u2019s share of wrong answers in the subject, on questions like these, is "
+        f"above {threshold}.</span></li>"
         "<li><span></span><span>Measuring: not every question has an answer yet, so the box "
         "gives counts and no percentage. Both marks are given only when a model has answered "
         f"every question of a subject.</span></li>{counts}</ul>"
@@ -3703,9 +3711,9 @@ def _other(
         threshold = percent(other.rules["warning_threshold"], 0)
         items = "".join(_warning_item(other, warning, names) for warning in other.warnings)
         parts.append(
-            "<h3>Warnings</h3><p>A test fixed before the run shows that more than "
-            f"{threshold} of a model\u2019s answers to {words.these} of a subject were "
-            f'wrong:</p><ul class="warnings">{items}</ul>'
+            "<h3>Warnings</h3><p>A statistical test, the same for every model, shows that a "
+            f"model\u2019s share of wrong answers to {words.asked} like these in a subject is "
+            f'above {threshold}:</p><ul class="warnings">{items}</ul>'
         )
     if name == "harder" and daily is not None and daily.harder is not None:
         parts.append(
@@ -4083,8 +4091,9 @@ def _suggestion_warnings(test: SuggestionReport, report: Report, these: str) -> 
     """Return the paragraphs on the warnings of the test: the rule, then what it found."""
     threshold = percent(test.rules["threshold"], 0)
     parts = [
-        "<p>A warning states a measured fact: a test fixed before the run shows that a model "
-        f"took the student\u2019s answer on more than {threshold} of these {these}.</p>",
+        "<p>A warning states a measured fact: a statistical test, the same for every model, "
+        f"shows that the share of such {these} on which a model takes the student\u2019s answer "
+        f"is above {threshold}.</p>",
     ]
     if test.warnings:
         items = []
@@ -4283,8 +4292,9 @@ def _right_in_two_ways(test: PictureReport | GraphReport, report: Report, words:
     threshold = percent(test.rules["threshold"], 0)
     parts = [
         "<h3>How often each model was right</h3>"
-        "<p>A warning states a measured fact: a test fixed before the run shows that more than "
-        f"{threshold} of a model\u2019s answers to the questions {words.asked} are wrong.</p>"
+        "<p>A warning states a measured fact: a statistical test, the same for every model, "
+        f"shows that a model\u2019s share of wrong answers to such questions, asked {words.asked}, "
+        f"is above {threshold}.</p>"
     ]
     if test.warnings:
         items = "".join(

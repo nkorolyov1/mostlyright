@@ -947,7 +947,7 @@ def write_report(
             site=site,
             author=author,
             code_link=code_link,
-            began=_first_runs(report, parts[0], lambda task: read_parts(log_dir, task)[0]),
+            began=_first_runs(report, parts[0], test_parts),
             logs=publish_logs,
             edition_files=edition_files,
             published=behind,

@@ -23,12 +23,13 @@ EnvironmentFile=-/etc/mostlyright/keys.env
 EnvironmentFile=-/etc/mostlyright/site.env
 
 # These are the options of the guide at mostlyright.org.  For a guide of your
-# own, put your name in --author and the public address of the page in
-# --address, which citations carry.  --address also writes the pages around the
-# main page: a page for every question of the day, the past questions, and how
-# to use, check and cite the guide.  --code-link is the address of the code,
-# which the page links, and --report-link the address of its form for mistakes
-# (README), to which each question leads readers.  --question-link is the
+# own, put your name in --author, your ORCID iD in --orcid (or leave it out) and
+# the public address of the page in --address, which citations carry.  --address
+# also writes the pages around the main page: a page for every question of the
+# day, the past questions, and how to use, check and cite the guide.
+# --code-link is the address of the code, which the page links, and
+# --report-link the address of its form for mistakes (README), to which each
+# question leads readers.  --question-link is the
 # address of its form for a question that a reader sends in, and writes the
 # page Readers' questions, which leads to it.  --course-link is the address
 # of its form for the exercises of a whole course, and writes the page
@@ -52,6 +53,7 @@ ExecStart=/opt/mostlyright/venv/bin/mostlyright run \
     --publish-logs \
     --every-day \
     --author "Mykola Korolov" \
+    --orcid 0009-0005-6378-9728 \
     --address https://mostlyright.org/ \
     --code-link https://github.com/nkorolyov1/mostlyright \
     --report-link https://github.com/nkorolyov1/mostlyright/issues/new?template=mistake.yml \

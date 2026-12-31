@@ -126,45 +126,6 @@ def test_a_step_that_is_done_has_a_note_on_its_day() -> None:
         assert len(notes) == 1, step
 
 
-def test_the_four_steps_of_december_2026_have_the_days_of_their_notes() -> None:
-    """The days of the first steps, each with the words of two notes in the list of changes."""
-    first = "The page About now says why the guide exists, what comes next and"
-    for word, named, naming, done, doing in (
-        (
-            "graph",
-            "2026-12-24",
-            first,
-            "2026-12-24",
-            "The graph test joins the guide.",
-        ),
-        (
-            "second edition",
-            "2026-12-24",
-            first,
-            "2026-12-25",
-            "The guide has a second edition of its questions:",
-        ),
-        (
-            "physics and chemistry",
-            "2026-12-24",
-            first,
-            "2026-12-25",
-            "The guide asks questions of first-year physics and chemistry:",
-        ),
-        (
-            "geometry",
-            "2026-12-25",
-            "it now names questions of geometry for January 2027.",
-            "2026-12-28",
-            "The guide has a new set of questions, of plane and solid geometry:",
-        ),
-    ):
-        (step,) = [step for step in kept() if word in step.text and step.done <= "2026-12-28"]
-        assert (step.named, step.done) == (named, done)
-        for day, words in ((named, naming), (done, doing)):
-            assert [change.day for change in changes() if words in change.text] == [day], words
-
-
 def test_the_page_about_shows_what_was_named_and_what_is_done(
     report: Report, monkeypatch: pytest.MonkeyPatch
 ) -> None:

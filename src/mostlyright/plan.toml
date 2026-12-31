@@ -24,27 +24,5 @@
 #     when    the month or the season that it was named for; the table does not show it
 #     named   the day on which the page first named the step
 #     done    the day of its note in changes.toml
-
-[[kept]]
-text = "Questions of plane and solid geometry, with a table of their own"
-when = "January 2027"
-named = 2026-12-25
-done = 2026-12-28
-
-[[kept]]
-text = "Questions of first-year physics and chemistry, where an answer has a unit"
-when = "From May 2027"
-named = 2026-12-24
-done = 2026-12-25
-
-[[kept]]
-text = "A second edition of the questions: the same types, drawn again"
-when = "February 2027"
-named = 2026-12-24
-done = 2026-12-25
-
-[[kept]]
-text = "Questions with a graph, each asked twice: as a picture and in words"
-when = "January 2027"
-named = 2026-12-24
-done = 2026-12-24
+#
+# No step stands in this list at present.

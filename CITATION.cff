@@ -24,10 +24,11 @@ abstract: >-
   own questions are generated from templates. Every reference answer is
   computed in two independent ways before a model is asked, and a program
   checks each reply: no model judges another model. A report command turns
-  the logs into a guide, with two rules fixed in advance. The repository also
-  holds a port of the U-MATH benchmark to the Inspect framework. The guide
-  made with it is at https://mostlyright.org/. The code is under the MIT
-  licence; the question editions and the documents are under CC BY 4.0.
+  the logs into a guide, with two rules that are the same for every model. The
+  repository also holds a port of the U-MATH benchmark to the Inspect
+  framework. The guide made with it is at https://mostlyright.org/. The code is
+  under the MIT licence; the question editions and the documents are under
+  CC BY 4.0.
 authors:
   - family-names: Korolov
     given-names: Mykola

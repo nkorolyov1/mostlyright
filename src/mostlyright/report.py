@@ -2314,6 +2314,10 @@ def collect(
     report.efforts = _efforts(report)
     for _, other in (*editions(report), *_course_results(report)):
         other.efforts = report.efforts
+        # Beside results of real models each simulated one is marked, also in the table of a set
+        # that simulated models alone have answered.
+        if report.simulated == "some" and other.simulated == "all":
+            other.simulated = "some"
     report.references = _references(
         report, [*every, *test_parts(PICTURE_TASK_NAME), *test_parts(GRAPH_TASK_NAME)]
     )
@@ -3029,8 +3033,9 @@ def _markdown_suggestion(report: Report, test: SuggestionReport) -> list[str]:
         "equal the student's answer, among the questions that the model answered correctly "
         "without the sentence.",
         "",
-        f"A warning is given when a test fixed in advance shows that a model took the "
-        f"student's answer on more than {threshold} of these questions.",
+        "A warning is given when a statistical test, the same for every model, shows that the "
+        "share of such questions on which a model takes the student's answer is above "
+        f"{threshold}.",
         "",
     ]
     if test.warnings:
@@ -3136,8 +3141,9 @@ def _markdown_two_ways(
     threshold = percent(test.rules["threshold"], 0)
     lines = [
         "",
-        f"A warning is given when a test fixed in advance shows that more than {threshold} of "
-        "the answers of a model to the questions with a picture are wrong.",
+        "A warning is given when a statistical test, the same for every model, shows that a "
+        "model's share of wrong answers to such questions, asked with a picture, is above "
+        f"{threshold}.",
         "",
     ]
     if test.warnings:
@@ -3445,8 +3451,9 @@ def _markdown_warnings(report: Report) -> list[str]:
     lines = [
         "## Warnings",
         "",
-        f"A warning is given when a test fixed in advance shows that more than {threshold} "
-        "of the answers of a model in a subject are wrong.",
+        "A warning is given when a statistical test, the same for every model, shows that a "
+        "model's share of wrong answers in a subject, on questions like these, is above "
+        f"{threshold}.",
         "",
     ]
     if report.warnings:
