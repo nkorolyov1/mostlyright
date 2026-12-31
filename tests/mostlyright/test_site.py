@@ -76,6 +76,7 @@ from mostlyright.site import (
     visits_note,
 )
 from mostlyright.tasks import closing_instructions
+from mostlyright.visits import Day, data_file
 
 ROOT = Path(__file__).resolve().parents[2]
 ADDRESS = "https://example.org/guide/"
@@ -1000,10 +1001,14 @@ def test_the_page_about_says_what_the_web_server_notes_only_when_visits_are_coun
     # The paragraph names what a note holds, how long it is kept and what stays.
     for said in (
         "for one day",
-        "the time, the page that was asked for and whether it was found, the site that linked to it",
+        "the time, the page or file that was asked for and whether it was found, the site that "
+        "linked to it, the name that the browser or other program gives itself, and",
         "the network of the address, which is the address without its last part",
-        "counted by page and by linking site, and deleted",
-        "Only the counts are kept.",
+        "are counted by page or file, by linking site and by the kind or name of the program "
+        "that asked (such as a browser, a search engine’s robot, a feed reader or a script), "
+        "and deleted.",
+        "Only the counts are kept, and with them the number of subscribers that a feed reader "
+        "states in its name.",
     ):
         assert said in unescape(visits_note())
     # Without a table of countries the page speaks of no country.
@@ -1043,7 +1048,11 @@ def test_the_page_about_names_the_source_of_the_table_of_countries(
         'the server itself, in a table (<a href="https://db-ip.com">IP Geolocation by DB-IP</a>); '
         "its maker has no part in the guide and learns nothing of a visit.</p></div></section>"
     ) in about
-    assert "counted by page, by country and by linking site, and deleted" in about
+    assert (
+        "are counted by page or file, by country, by linking site and by the kind or name of the "
+        "program that asked (such as a browser, a search engine’s robot, a feed reader or a "
+        "script), and deleted."
+    ) in unescape(about)
     # Only the page About differs from the site whose count has no table.
     differing = sorted(
         page.relative_to(named).as_posix()
@@ -1060,6 +1069,73 @@ def test_the_page_about_names_the_source_of_the_table_of_countries(
     assert (alone / "about" / "index.html").read_bytes() == (
         plain / "about" / "index.html"
     ).read_bytes()
+
+
+def test_the_page_about_names_everything_by_which_visits_are_counted() -> None:
+    # A list that the counts of a day gain needs its words in the paragraph, and here.
+    record = Day().record("2026-12-25", None)
+    groups = [record, *(value for value in record.values() if isinstance(value, dict))]
+    lists = {key for group in groups for key, value in group.items() if isinstance(value, dict)}
+    words = {
+        "by page": {"pages"},
+        "or file": {"files"},
+        "by country": {"countries", "networks_by_country"},
+        "by linking site": {"linked_from"},
+        "by the kind or name of the program that asked": {
+            *("browsers", "robots", "programs", "feed_readers"),
+            *("kinds", "networks_by_kind"),
+        },
+        "the number of subscribers that a feed reader states in its name": {"subscribers"},
+    }
+    assert lists == set().union(*words.values())
+    for said in words:
+        assert said in VISITS.format(how=BY_COUNTRY)
+        assert (said in VISITS.format(how=BY_PAGE)) == (said != "by country")
+
+
+@pytest.mark.parametrize("how", [BY_PAGE, BY_COUNTRY])
+def test_what_visits_are_counted_by_stands_among_what_is_noted(how: str) -> None:
+    noted, counted = VISITS.format(how=how).split("After midnight (UTC) ")
+    itself = "the name that the browser or other program gives itself"
+    for by, in_a_note in (
+        ("by page or file", "the page or file that was asked for"),
+        ("by linking site", "the site that linked to it"),
+        ("by the kind or name of the program that asked (such as a browser, ", itself),
+        ("a feed reader states in its name", itself),
+    ):
+        assert by in counted, by
+        assert in_a_note in noted, in_a_note
+    # The country is that of the network.
+    assert ("by country" in counted) == (how == BY_COUNTRY)
+    assert "the network of the address" in noted
+
+
+def test_the_paragraph_on_visits_has_the_curly_apostrophe_of_the_pages() -> None:
+    for note in (visits_note(), visits_note(("DB-IP", "https://db-ip.com"))):
+        assert "a search engine’s robot" in note
+        assert "'" not in unescape(note)
+
+
+def test_the_count_of_visits_knows_every_data_file_of_the_guide(
+    site_logs: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "site"
+    _write_site(site_logs, out, "--address", ADDRESS, "--counts-visits")
+    files = {path.relative_to(out).as_posix() for path in out.rglob("*") if path.is_file()}
+    # What a browser fetches with a page, and what is written for search engines, is no data.
+    others = {
+        name
+        for name in files
+        if name.endswith(".html")
+        or name.startswith("fonts/")
+        or name in {"favicon.ico", "apple-touch-icon.png", "robots.txt", "sitemap.xml"}
+    }
+    data = files - others
+    assert {"report.json", "report.md", "feed.xml", "editions/pilot.jsonl"} <= data
+    assert any(name.startswith("logs/") for name in data)
+    # A new data file needs its name in `visits.py`: until then the programs that fetch it are
+    # counted among the robots.
+    assert {name for name in files if data_file(f"/{name}")} == data
 
 
 def test_the_source_of_a_table_is_escaped_on_the_page() -> None:

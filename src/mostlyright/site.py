@@ -4829,20 +4829,29 @@ PRIVACY = (
 
 #: What the page About says of a site whose visits are counted (`visits.py`).  Every
 #: clause states a setting of the web server or a step of the count: change them together.
+#: What the notes are counted by must stand, in the same words, among what is noted.
 #: `{how}` is what the notes of a day are counted by: `BY_PAGE` or `BY_COUNTRY`.
 VISITS = (
     "To learn whether the guide is read and from where, the web server notes each request "
-    "for one day: the time, the page that was asked for and whether it was found, the site "
-    "that linked to it, the name that the browser gives itself, and the network of the "
-    "address, which is the address without its last part. After midnight (UTC) the notes of "
-    "the day are counted {how}, and deleted. Only the counts are kept."
+    "for one day: the time, the page or file that was asked for and whether it was found, "
+    "the site that linked to it, the name that the browser or other program gives itself, "
+    "and the network of the address, which is the address without its last part. After "
+    "midnight (UTC) the notes of the day are counted {how}, and deleted. Only the counts "
+    "are kept, and with them the number of subscribers that a feed reader states in its "
+    "name."
 )
 
 #: What the notes of a day are counted by when the count has no table of countries.
-BY_PAGE = "by page and by linking site"
+BY_PAGE = (
+    "by page or file, by linking site and by the kind or name of the program that asked "
+    "(such as a browser, a search engine’s robot, a feed reader or a script)"
+)
 
 #: What they are counted by when it has one.
-BY_COUNTRY = "by page, by country and by linking site"
+BY_COUNTRY = (
+    "by page or file, by country, by linking site and by the kind or name of the program that "
+    "asked (such as a browser, a search engine’s robot, a feed reader or a script)"
+)
 
 
 def visits_note(table: tuple[str, str] | None = None) -> str:
