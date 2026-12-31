@@ -21,6 +21,15 @@ question had the same fault."""
 [[change]]
 date = 2026-12-31
 part = "pages"
+text = """A question file may give a students’ wrong answer that holds an absolute value, \
+such as ln|2x+1| for an antiderivative. Before, the program refused such a file, and it \
+made no wrong answer of its own for a function such as 1/x, although the rule of the \
+wrong-suggestion test gives one. The wrong answers for the guide’s own questions are the \
+same as before."""
+
+[[change]]
+date = 2026-12-31
+part = "pages"
 text = """A page In brief, to read or to print on about two sheets, says what the guide \
 is, what it has measured and found, how an answer is checked and what the results do not \
 show."""

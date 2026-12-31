@@ -185,7 +185,7 @@ def _given(question: Question) -> Suggestion:
     integrand = None
     if question.kind == "antiderivative":
         variable = _symbols(question)[question.variables[0]]
-        integrand = _reference_text(sp.diff(_scalar(text, question), variable))
+        integrand = _slope_text(_scalar(text, question), variable)
     return Suggestion(text, text, integrand, GIVEN)
 
 
@@ -313,6 +313,16 @@ def _reference_text(value: Any) -> str:
     return sp.sstr(value)
 
 
+def _slope_text(value: Any, variable: Any) -> str:
+    """Write the derivative of an antiderivative as a reference answer.
+
+    SymPy writes the derivative of |u| with sign(u), which the answer reader does not know.
+    u/|u| is the same wherever |u| has a derivative.
+    """
+    slope = sp.diff(value, variable).replace(sp.sign, lambda inner: inner / sp.Abs(inner))
+    return _reference_text(slope)
+
+
 def _shown(text: str, question: Question) -> str:
     """Write a reference text as a student would type it: ^ for powers, ln for logarithms."""
     constants = _INTEGRATION_CONSTANTS if question.kind == "antiderivative" else ()
@@ -338,7 +348,7 @@ def _written(question: Question, change: str, value: Any) -> Suggestion | None:
     integrand = None
     if question.kind == "antiderivative":
         variable = _symbols(question)[question.variables[0]]
-        integrand = _reference_text(sp.diff(value, variable))
+        integrand = _slope_text(value, variable)
     return Suggestion(_shown(reference, question), reference, integrand, change)
 
 

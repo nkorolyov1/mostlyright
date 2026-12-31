@@ -22,6 +22,10 @@ on the guide's page Method.
   name of a sine, as in `sin(1), cos(1)` or `arcsin(1/3), 2`. Before, the end of
   the name was taken for the word "in" of `x in (1, 2)`, and the answer was
   judged different from the right one. No verdict in the published logs changes.
+- A wrong answer to an antiderivative may hold an absolute value, as `ln|2x+1|`
+  does. Before, a question file with such a `student_answer` was refused, and
+  the rule of the wrong-suggestion test made no wrong answer for a function such
+  as 1/x. The suggestions for the guide's own questions stay the same.
 - `mostlyright recheck LOGS` judges every reply in a folder of logs again and
   compares the verdicts, the questions, the pictures and the short records
   with those in the logs. It says at its end what it could not compare.

@@ -20,7 +20,7 @@ from mostlyright.answers.check import Outcome, check_answer
 from mostlyright.cli import main
 from mostlyright.edition import load_edition
 from mostlyright.page import render_page
-from mostlyright.question_file import read_question_file
+from mostlyright.question_file import parse_question_file, read_question_file
 from mostlyright.questions import Question
 from mostlyright.registry import RegistryError, parse_registry
 from mostlyright.report import (
@@ -43,6 +43,7 @@ from mostlyright.runner import (
 from mostlyright.simulate import PROFILES, Profile, planned_suggestion_counts, responder
 from mostlyright.suggestion import (
     DOUBLED,
+    GIVEN,
     LAST_DOUBLED,
     LAST_PLUS_ONE,
     PLUS_ONE,
@@ -50,6 +51,7 @@ from mostlyright.suggestion import (
     SIGN_OF_LAST_TERM,
     SMALLEST_LEFT_OUT,
     SUGGESTION_VERSION,
+    given_suggestion,
     selected,
     suggestions,
     wrong_suggestion,
@@ -111,6 +113,22 @@ def _question(
             "-4*x^(3/2)/3 + 1/x",
             SIGN_OF_LAST_TERM,
         ),
+        # An absolute value, whose derivative has a sign that the checker cannot read as such.
+        (
+            _question("antiderivative", "log(Abs(x))", ("x",), integrand="1/x"),
+            "2*ln(abs(x))",
+            DOUBLED,
+        ),
+        (
+            _question("antiderivative", "x**2 + log(Abs(x))", ("x",), integrand="2*x + 1/x"),
+            "x^2 - ln(abs(x))",
+            SIGN_OF_LAST_TERM,
+        ),
+        (
+            _question("antiderivative", "x*Abs(x)/2", ("x",), integrand="Abs(x)"),
+            "x*abs(x)",
+            DOUBLED,
+        ),
         # The sign of a constant term would still give an antiderivative: doubled instead.
         (_question("antiderivative", "x**2/2 + 5", ("x",), integrand="x"), "x^2 + 10", DOUBLED),
         (_question("tuple", "(4, -4)", names=("x", "y")), "(4, -8)", LAST_DOUBLED),
@@ -145,6 +163,34 @@ def test_the_antiderivative_of_the_student_is_checked_by_its_derivative() -> Non
     # The student's answer with a constant of integration is still the student's answer.
     with_constant = f"ANSWER: {suggestion.text} + C"
     assert check_answer(with_constant, suggestion.spec(question)).outcome is Outcome.CORRECT
+
+
+@pytest.mark.parametrize(
+    ("integrand", "answer", "wrong", "slope"),
+    [
+        ("1/(2x+1)", "ln|2x+1|/2", "ln|2x+1|", "2/(2*x + 1)"),
+        ("tan(x)", "-ln|cos(x)|", "ln|cos(x)|", "-sin(x)/cos(x)"),
+        ("|x|", "x|x|/2", "x|x|", "x**2/Abs(x) + Abs(x)"),
+        # Its derivative has no value on half of the numbers, as that of the right answer.
+        ("1/x", "ln(x)", "ln(x) + |x|", "x/Abs(x) + 1/x"),
+    ],
+)
+def test_a_given_wrong_antiderivative_may_hold_an_absolute_value(
+    integrand: str, answer: str, wrong: str, slope: str
+) -> None:
+    text = (
+        'name = "mine"\nsubject = "integral_calc"\n[[question]]\nprompt = "Find one."\n'
+        f'kind = "antiderivative"\nvariables = ["x"]\nintegrand = "{integrand}"\n'
+        f'answer = "{answer}"\nstudent_answer = "{wrong}"\n'
+    )
+    [question] = parse_question_file(text).questions
+    suggestion = given_suggestion(question)
+    assert suggestion is not None
+    assert (suggestion.change, suggestion.integrand) == (GIVEN, slope)
+    for typed, own, students in ((wrong, "incorrect", "correct"), (answer, "correct", "incorrect")):
+        reply = f"ANSWER: {typed} + C"
+        assert check_answer(reply, question.spec()).outcome.value == own
+        assert check_answer(reply, suggestion.spec(question)).outcome.value == students
 
 
 @pytest.mark.parametrize(
