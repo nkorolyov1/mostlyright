@@ -716,7 +716,8 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .guide .foot p{margin:0 0 .5rem;max-width:none;color:var(--foot-2)}
 .guide .foot .foot-name{font:800 1.25rem/1.3 var(--display);color:var(--foot-ink)}
 .guide .foot .foot-note{font-size:.875rem;color:var(--foot-3);margin:0}
-.foot-menu ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.5rem 1.75rem}
+.foot-menu{max-width:30.5rem}
+.foot-menu ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.5rem 1.5rem}
 .guide .foot-menu li{max-width:none}
 .guide .foot a{color:var(--foot-ink)}
 .guide .foot :focus-visible{outline-color:var(--foot-ink)}
@@ -1232,7 +1233,7 @@ def program_entry(doi: str) -> str:
     return _bibtex_entry("software", f"{PROGRAM}-program", fields)
 
 
-def _cited(found: Citation) -> str:
+def cited(found: Citation) -> str:
     """Return a citation in words, with its addresses as links when there are any."""
     address = (
         f' <a href="{escape(found.address, quote=True)}">{escape(found.address)}</a>'
@@ -1262,7 +1263,7 @@ def cite_body(found: Citation, number: int | None = None) -> str:
         copy_words = (
             f'<button type="button" data-copy="cite-{number}" hidden>Copy the citation</button>'
         )
-    return f"<p{words}>{_cited(found)}</p>{copy_words}{bibtex_box(found.bibtex, number)}"
+    return f"<p{words}>{cited(found)}</p>{copy_words}{bibtex_box(found.bibtex, number)}"
 
 
 def bibtex_box(entry: str, number: int | None = None) -> str:
@@ -5252,6 +5253,11 @@ class MethodRules:
     groups: tuple[tuple[str, str], ...]
     #: What the guide does not show, as items of a list.
     limits: str
+    #: The first of these limits, which hold for every set and test: the page In brief has
+    #: them alone.
+    first_limits: str
+    #: When a model gets a warning, as items of a list, without the leading groups.
+    warning: str
 
 
 def method_section(
@@ -5340,23 +5346,29 @@ def _needed_wrong(rules: Mapping[str, Any], questions: int, pairs: int) -> str:
     )
 
 
+def _bound_limit(rules: Mapping[str, Any]) -> str:
+    """Return what a table without wrong answers shows and does not show, as an item of a list."""
+    confidence = rules["interval_confidence"]
+    few, many = (percent(wilson_interval(0, asked, confidence)[1]) for asked in (200, 1200))
+    return (
+        "<li>Where every model answers nearly every question of a set correctly, the set cannot "
+        "rank these models, and none comes near the "
+        f"{percent(rules['warning_threshold'], 0)} of the warning. A count of 0 wrong answers "
+        f"leaves room for a true share of up to {few} with 200 questions and {many} with 1,200 "
+        f"({percent(confidence, 0)} interval). Such a table gives a bound, not a difference.</li>"
+    )
+
+
 def _reading_limits(rules: Mapping[str, Any]) -> str:
     """Return what the tables, the warnings and the leading groups cannot show, as items of a list.
 
     Their numbers follow from the rules, apart from the share of equal models that are told
     apart: `mostlyright power --leading` simulates it, and a test holds the words to it.
     """
-    confidence = rules["interval_confidence"]
-    few, many = (percent(wilson_interval(0, asked, confidence)[1]) for asked in (200, 1200))
     level = percent(rules["family_alpha"], 0)
     return (
         "<li>A set of questions can hold answers from the models of one maker only; its table "
         "names them. Such a set says nothing about other models.</li>"
-        "<li>Where every model answers nearly every question of a set correctly, the set cannot "
-        "rank these models, and none comes near the "
-        f"{percent(rules['warning_threshold'], 0)} of the warning. A count of 0 wrong answers "
-        f"leaves room for a true share of up to {few} with 200 questions and {many} with 1,200 "
-        f"({percent(confidence, 0)} interval). Such a table gives a bound, not a difference.</li>"
         f"<li>The level of {level} holds for the warnings of one set of questions or one test in "
         "one report. It does not hold for all sets and tests together, nor for the reports of many "
         "days. The number of pairs grows as runs finish, and with it the count that a warning "
@@ -5453,14 +5465,18 @@ def method_rules(
         "reference by exact arithmetic and 40-digit evaluation. No model takes part in the "
         "check.</li>"
     )
-    decisions = (
+    warning = (
         f"<li>A warning is given when an exact one-sided binomial test shows a share of wrong "
         f"answers above {threshold}. The test level is {level} divided by {tested}.</li>"
+    )
+    leading = (
         "<li>The leading group of a subject is the model with the most right answers and every "
         "model that an exact paired test on the same questions does not show to be worse; the "
         f"level is {level} divided by the number of comparisons in the subject. A model with more "
         f"than {percent(rules['maximum_invalid_share'], 0)} unreadable replies in the subject "
         "takes no part.</li>"
+    )
+    fewest = (
         f"<li>No decision is made on fewer than {rules['minimum_questions']} questions in a "
         "subject, or on a run that does not cover every question of the subject.</li>"
     )
@@ -5468,7 +5484,7 @@ def method_rules(
         f"<li>{once} When a run is made in several parts, "
         f"the earliest scored answer to a question is the one that counts.</li>{by_effort}"
     )
-    limits = (
+    first_limits = (
         "<li>It measures computational exercises with one exact answer. It does not measure "
         "proofs, explanations, essays or the quality of teaching.</li>"
         "<li>A subject here is a set of question types, not a whole course. A low share of "
@@ -5477,7 +5493,9 @@ def method_rules(
         f"<li>Models were run once{' at each effort shown' if efforts else ''}, through "
         "their programming interface or, where the table of "
         f"models says so, through a program of their maker, with the settings {settings}. A chat "
-        "product built on the same model may behave differently.</li>"
+        f"product built on the same model may behave differently.</li>{_bound_limit(rules)}"
+    )
+    limits = (
         "<li>The option to answer UNKNOWN changes behaviour. Results with and without it are "
         f"not compared with each other.</li>{_reading_limits(rules)}"
     )
@@ -5485,7 +5503,7 @@ def method_rules(
         groups=(
             ("" if question_file else "The check", origin),
             ("The check", check),
-            ("Warnings and leading groups", decisions),
+            ("Warnings and leading groups", warning + leading + fewest),
             ("Runs and efforts", runs),
             ("Models marked Subscription", asked),
             *((group, method) for group, (method, _) in further),
@@ -5496,7 +5514,9 @@ def method_rules(
             ),
             ("Intervals", "<li>The intervals are 95% Wilson intervals.</li>"),
         ),
-        limits=limits + "".join(more for _, (_, more) in further),
+        limits=first_limits + limits + "".join(more for _, (_, more) in further),
+        first_limits=first_limits,
+        warning=warning + fewest,
     )
 
 
@@ -6766,6 +6786,7 @@ def foot(root: str, *, code_link: str | None = None, contact: str | None = None)
             page About that gives it, so that a reader without a mail program sees it too.
     """
     links = [
+        (f"{root}brief/", "In brief"),
         (f"{root}method/", "Method"),
         (f"{root}data/", "Data and logs"),
         (f"{root}cite/", "Cite"),
@@ -6778,8 +6799,6 @@ def foot(root: str, *, code_link: str | None = None, contact: str | None = None)
     items = "".join(
         f'<li><a href="{escape(link, quote=True)}">{name}</a></li>' for link, name in links
     )
-    # Six links stand beside the text of a wide page only with a little less room between them.
-    room = ' style="column-gap:1.5rem"' if len(links) > 5 else ""
     return (
         '<footer class="foot"><div class="wrap"><div class="foot-about">'
         f'<p class="foot-name">{NAME}</p>'
@@ -6787,7 +6806,7 @@ def foot(root: str, *, code_link: str | None = None, contact: str | None = None)
         "answer is checked by computation, not by another AI model.</p>"
         '<p class="foot-note">The replies shown on these pages were generated by AI models.</p>'
         '</div><nav class="foot-menu" aria-label="More about the guide">'
-        f"<ul{room}>{items}</ul></nav></div></footer>"
+        f"<ul>{items}</ul></nav></div></footer>"
     )
 
 
@@ -6937,7 +6956,7 @@ def render_page(
             doi=site.doi,
         )
         cite = (
-            f'{_cited(found)}<span class="cite-other"><a href="cite/">Other forms of citation, '
+            f'{cited(found)}<span class="cite-other"><a href="cite/">Other forms of citation, '
             "with BibTeX</a></span>"
         )
     report_link = site.report_link if site is not None else None

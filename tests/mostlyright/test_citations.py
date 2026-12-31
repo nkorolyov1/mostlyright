@@ -43,6 +43,7 @@ ORCID = "0000-0002-1825-0097"
 AUTHOR = "A. Person"
 QUESTION = "pilot/integral_calc/definite_integral/017"
 CITE, ABOUT, DATA = "cite/index.html", "about/index.html", "data/index.html"
+BRIEF = "brief/index.html"
 SENTENCE = "The program that makes the guide is archived at"
 
 
@@ -222,10 +223,11 @@ def test_every_citation_on_the_pages_names_the_archive(guide: tuple[Report, Dail
     sentence = f'{SENTENCE} <a href="{ARCHIVE}" rel="noreferrer">{ARCHIVE}</a>'
     questions = {f"{question_address(key)}index.html" for key in guide[1].questions}
     assert questions and questions <= set(pages)
-    # The main page, the page of each question of the day, and Cite, which cites the guide
-    # and a question.
+    # The main page, the page In brief, the page of each question of the day, and Cite, which
+    # cites the guide and a question.
     assert {path: text.count(sentence) for path, text in pages.items() if sentence in text} == {
         "index.html": 1,
+        BRIEF: 1,
         CITE: 2,
         **dict.fromkeys(questions, 1),
     }
@@ -361,16 +363,22 @@ def _record(page: str) -> dict[str, Any]:
     return dict(json.loads(found))
 
 
-def test_the_orcid_id_stands_beside_the_name_on_two_pages_and_in_the_record(
+def test_the_orcid_id_stands_beside_the_name_on_the_pages_and_in_the_record(
     guide: tuple[Report, Daily],
 ) -> None:
     link = f"https://orcid.org/{ORCID}"
     shown = f'ORCID iD <a href="{link}" rel="noreferrer">{ORCID}</a>'
     pages = _pages(guide, Site(ADDRESS, orcid=ORCID))
-    assert f"<p>{NAME} is made by {AUTHOR} ({shown}).</p>" in pages[ABOUT]
+    for path in (ABOUT, BRIEF):
+        assert f"<p>{NAME} is made by {AUTHOR} ({shown}).</p>" in pages[path]
     assert f"</details><p>Its author is {AUTHOR}, {shown}.</p></div></section>" in pages[CITE]
     assert _record(pages[DATA])["creator"] == {"@type": "Person", "name": AUTHOR, "sameAs": link}
-    assert {path for path, text in pages.items() if "orcid" in text.lower()} == {ABOUT, CITE, DATA}
+    assert {path for path, text in pages.items() if "orcid" in text.lower()} == {
+        ABOUT,
+        BRIEF,
+        CITE,
+        DATA,
+    }
     # It is the iD of a person who is named: without the name it stands nowhere.
     for path, text in _pages(guide, Site(ADDRESS, orcid=ORCID), None).items():
         assert "orcid" not in text.lower(), path
@@ -378,7 +386,7 @@ def test_the_orcid_id_stands_beside_the_name_on_two_pages_and_in_the_record(
     plain = _pages(guide, Site(ADDRESS))
     assert f"<p>{NAME} is made by {AUTHOR}.</p>" in plain[ABOUT] and "Its author" not in plain[CITE]
     assert _record(plain[DATA])["creator"] == {"@type": "Person", "name": AUTHOR}
-    assert [path for path in plain if plain[path] != pages[path]] == [DATA, CITE, ABOUT]
+    assert [path for path in plain if plain[path] != pages[path]] == [DATA, CITE, BRIEF, ABOUT]
 
 
 def test_the_option_takes_an_orcid_id_only_with_its_right_check_digit(

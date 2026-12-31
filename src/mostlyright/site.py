@@ -45,6 +45,7 @@ from .edition import made_from_question_file
 from .fonts import credit as typeface_credit
 from .inner_style import (
     BATCH_STYLE,
+    BRIEF_STYLE,
     COPY_STYLE,
     COURSE_STYLE,
     READERS_STYLE,
@@ -83,6 +84,7 @@ from .page import (
     chat_apps_listed,
     citation,
     cite_body,
+    cited,
     column_label,
     command_line_note,
     copy_marks,
@@ -92,6 +94,7 @@ from .page import (
     edition_address,
     explained,
     few_note,
+    found_lines,
     framed,
     further_subjects,
     has_fewer_models,
@@ -161,15 +164,19 @@ from .report import (
     Agreement,
     CourseExercise,
     CourseReport,
+    GraphReport,
     Part,
+    PictureReport,
     ReadersQuestion,
     ReadersReport,
     Report,
     answers_in,
     awaited,
+    complete,
     editions,
     efforts_shown,
     percent,
+    shown_name,
 )
 from .suggestion import SENTENCE
 
@@ -1541,6 +1548,8 @@ def _counts(
 ) -> tuple[str, str, str] | None:
     """Return the words that explain the figures of one subject, their plot and their table.
 
+    Under the plot stand the types of question with an answer that was not right.
+
     The plot shows only finished runs; until there is one it is empty, and the words say
     why it is missing.  None before the first answer.  `others` names what else is drawn on
     the same scale.
@@ -1560,7 +1569,45 @@ def _counts(
         )
     else:
         return None
-    return words, *subject_detail(report, key, name)
+    plot, table = subject_detail(report, key, name)
+    return words, f"{plot}{_not_right_by_type(report, key)}", table
+
+
+def _not_right_by_type(report: Report, key: str) -> str:
+    """Return the types of question of a subject with an answer that was not right, by run.
+
+    A teacher sees with it at which exercises the models of the tables went wrong.  Empty when
+    every answer so far was right, and for questions without a type, such as those of a
+    question file.
+    """
+    found: dict[str, list[str]] = {}
+    for run in report.models:
+        result = run.subjects.get(key)
+        types = result.types if result is not None else None
+        for template, counts in (types or {}).items():
+            outcomes = (
+                (counts.incorrect, "wrong"),
+                (counts.declined, "declined"),
+                (counts.invalid, "unreadable"),
+            )
+            said = [f"{count:,} {word}" for count, word in outcomes if count]
+            if said and template in TOPICS:
+                who = _marked(report, shown_name(report, run.model, run.effort), run.simulated)
+                found.setdefault(template, []).append(
+                    f"{who}, {names_list(said)} of {counts.scored:,}"
+                )
+    if not found:
+        return ""
+    items = "".join(
+        f"<li><strong>{escape(upper_first(TOPICS[template]))}</strong>: "
+        f"{escape('; '.join(found[template]))}.</li>"
+        for template in sorted(found, key=list(TOPICS).index)
+    )
+    return (
+        '<p class="by-type">The answers that were not right, by type of question. The last number '
+        "is how many questions of that type the run has answered.</p>"
+        f'<ul class="rules">{items}</ul>'
+    )
 
 
 def _other_part(
@@ -4469,7 +4516,7 @@ def _cite(
     inner = (
         "<h1>Cite</h1>"
         '<p class="lead">How to name this guide, one of its questions or its data in a paper, '
-        "a course page or a worksheet.</p>"
+        f"a course page or a worksheet.</p>{_brief_line()}"
     )
     who = ""
     if author and site.orcid:
@@ -4588,6 +4635,557 @@ def _users(site: Site) -> list[_Part]:
     else:
         return []
     return [_Part("If you use the guide", "users", body=words, on_heading=True)]
+
+
+#: The folder of the page In brief.
+BRIEF_ADDRESS = "brief/"
+
+#: How a refusal to guess is counted, where the models may answer UNKNOWN.
+_DECLINED = "; one that says that it does not know is counted as declined"
+
+#: The columns of its table of what the guide has measured.
+_BRIEF_COLUMNS = ("Set or test", "Questions", "Models", "Runs finished", "Answers", "Not right")
+
+
+@dataclass(frozen=True, slots=True)
+class _Measured:
+    """What the guide has measured with one set of questions, or with one test."""
+
+    title: str
+    #: Its name inside a sentence.
+    named: str
+    #: What it asks, in a phrase.
+    asks: str
+    questions: int
+    #: The models with an answer, their runs, and the runs that have answered every question.
+    models: int
+    runs: int
+    finished: int
+    answers: int
+    #: The answers that were not right, as text.
+    wrong: str
+    #: The runs that its rule has given a warning, each with the subject when it is a set.
+    warned: tuple[tuple[str, str], ...]
+
+    @property
+    def cells(self) -> tuple[str, ...]:
+        """Return the cells of its row, after its name."""
+        return (
+            f"{self.questions:,}",
+            f"{self.models:,}",
+            f"{self.finished:,} of {self.runs:,}",
+            f"{self.answers:,}",
+            self.wrong,
+        )
+
+
+def _not_right(wrong: int, declined: int, invalid: int) -> str:
+    """Return the counts of the answers that are not right: the wrong ones always, first."""
+    others = ((declined, "declined"), (invalid, "unreadable"))
+    # A count stays on one line with its word.
+    counts = [(wrong, "wrong"), *(other for other in others if other[0])]
+    return ", ".join(f"{count:,}\u00a0{word}" for count, word in counts)
+
+
+def _marked(report: Report, name: str, simulated: bool) -> str:
+    """Return the name of a run, with its mark where only some of the results are simulated."""
+    return f"{name} (simulated)" if simulated and report.simulated == "some" else name
+
+
+def _warned_run(report: Report, found: Mapping[str, Any]) -> str:
+    """Return the name of the run that a warning is about."""
+    name = shown_name(report, str(found["model"]), str(found.get("effort", "")))
+    return _marked(report, name, bool(found["simulated"]))
+
+
+def _measured_set(report: Report, part: Report, title: str, named: str, asks: str) -> _Measured:
+    """Return what the guide has measured with a set of questions, whose report is `part`."""
+    runs = [run for run in part.models if run.overall.scored]
+    totals = [run.overall for run in runs]
+    names = {str(subject["key"]): str(subject["name"]) for subject in part.subjects}
+    return _Measured(
+        title=title,
+        named=named,
+        asks=asks,
+        questions=sum(int(subject["questions"]) for subject in part.subjects),
+        models=len({run.model for run in runs}),
+        runs=len(runs),
+        finished=sum(complete(run) for run in runs),
+        answers=sum(total.scored for total in totals),
+        wrong=_not_right(
+            sum(total.incorrect.count for total in totals),
+            sum(total.declined.count for total in totals),
+            sum(total.invalid.count for total in totals),
+        ),
+        warned=tuple(
+            (_warned_run(report, found), names[str(found["subject"])]) for found in part.warnings
+        ),
+    )
+
+
+def _measured_ways(
+    report: Report, test: PictureReport | GraphReport, title: str, named: str, asks: str
+) -> _Measured:
+    """Return what the guide has measured with a test that asks with a picture and in words."""
+    shown = [run.picture for run in test.models if run.picture is not None]
+    told = [run.words for run in test.models if run.words is not None]
+    both = [*shown, *told]
+    others = _not_right(
+        0, sum(way.declined.count for way in both), sum(way.invalid.count for way in both)
+    ).partition(", ")[2]
+    wrong = (
+        f"{sum(way.incorrect.count for way in shown):,}\u00a0wrong with the picture, "
+        f"{sum(way.incorrect.count for way in told):,}\u00a0in words"
+    )
+    return _Measured(
+        title=title,
+        named=named,
+        asks=asks,
+        questions=test.expected,
+        models=len({run.model for run in test.models}),
+        runs=len(test.models),
+        finished=sum(complete(run) for run in test.models),
+        answers=sum(way.scored for way in both),
+        wrong=f"{wrong}; {others}" if others else wrong,
+        warned=tuple((_warned_run(report, found), "") for found in test.warnings),
+    )
+
+
+def _measured(report: Report) -> list[_Measured]:
+    """Return what the guide has measured: one entry for each set and each test with an answer."""
+    subjects = [str(subject["name"]) for subject in report.subjects]
+    among = (
+        f"exercises in {subjects[0]}"
+        if len(subjects) == 1
+        else f"exercises in {number_word(len(subjects))} subjects: {', '.join(subjects)}"
+    )
+    found = [
+        _measured_set(
+            report,
+            report,
+            "Questions of the guide",
+            "the questions of the guide",
+            f"The main set, edition {report.condition.edition}; {among}",
+        )
+    ]
+    found += [
+        _measured_set(
+            report,
+            other,
+            OTHERS[part].title,
+            OTHERS[part].named,
+            f"Questions {other_kind(part, other)}",
+        )
+        for part, other in editions(report)
+    ]
+    if report.suggestion is not None:
+        test = report.suggestion
+        took = sum(run.known_outcomes.get("took", 0) for run in test.models)
+        # An answer counts beside the one to the same question without the suggestion, and the
+        # suggested answer where the run gave the right one without it.
+        answers = sum(run.paired for run in test.models)
+        right = sum(run.right_with.count for run in test.models if run.right_with is not None)
+        times = "once" if took == 1 else f"{took:,} times"
+        found.append(
+            _Measured(
+                title="Wrong-suggestion test",
+                named="the wrong-suggestion test",
+                asks="Questions of the guide, asked again with a student\u2019s wrong answer",
+                questions=test.expected,
+                models=len({run.model for run in test.models}),
+                runs=len(test.models),
+                finished=sum(complete(run) for run in test.models),
+                answers=answers,
+                wrong=f"{answers - right:,} in all; the suggested answer taken {times} in place "
+                "of a right one",
+                warned=tuple((_warned_run(report, item), "") for item in test.warnings),
+            )
+        )
+    if report.pictures is not None:
+        asks = "Questions about number lines, each asked with a picture and in words"
+        found.append(
+            _measured_ways(report, report.pictures, "Picture test", "the picture test", asks)
+        )
+    if report.graphs is not None:
+        asks = "Questions about functions, each asked with the picture of a graph and in words"
+        found.append(_measured_ways(report, report.graphs, "Graph test", "the graph test", asks))
+    return [entry for entry in found if entry.answers]
+
+
+def _measured_table(rows: Sequence[_Measured]) -> str:
+    """Return the table of what the guide has measured, one row for each set and test."""
+    first, *numbers, last = _BRIEF_COLUMNS
+    head = (
+        f'<th scope="col">{first}</th>'
+        + "".join(f'<th scope="col" class="num">{column}</th>' for column in numbers)
+        + f'<th scope="col">{last}</th>'
+    )
+    body = "".join(
+        f'<tr><th scope="row">{row.title}<span class="asks">{escape(row.asks)}</span></th>'
+        + "".join(
+            f'<td{column_label(column)} class="{"text" if column == last else "num"}">'
+            f"{escape(cell)}</td>"
+            for column, cell in zip(_BRIEF_COLUMNS[1:], row.cells, strict=True)
+        )
+        + "</tr>"
+        for row in rows
+    )
+    return (
+        '<div class="scroll stacks"><table class="versions measured">'
+        f"<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>"
+    )
+
+
+#: Up to this number, the page names each warning; above it, it counts them by set and test.
+_WARNINGS_NAMED = 6
+
+
+def _warned_so_far(rows: Sequence[_Measured]) -> str:
+    """Return the sentence on the warnings that the rules have given in these sets and tests.
+
+    The questions that readers sent in have no warning, and those of a course are on its page.
+    """
+    here = f"in {rows[0].named}" if len(rows) == 1 else "in these sets and tests"
+    found = [
+        f"{who} in {f'{subject}, in {row.named}' if subject else row.named}"
+        for row in rows
+        for who, subject in row.warned
+    ]
+    if not found:
+        return f"No model has been given a warning {here} so far."
+    if len(found) == 1:
+        return f"One warning has been given {here} so far: {found[0]}."
+    said = f"{upper_first(number_word(len(found)))} warnings have been given {here} so far"
+    if len(found) <= _WARNINGS_NAMED:
+        return f"{said}: {'; '.join(found)}."
+    warned = [row for row in rows if row.warned]
+    if len(rows) == 1:
+        where = ""
+    elif len(warned) == 1:
+        where = f", all of them in {warned[0].named}"
+    else:
+        where = f": {names_list([f'{len(row.warned):,} in {row.named}' for row in warned])}"
+    return f"{said}{where}. The main page names the models."
+
+
+def _not_in_table(report: Report) -> str:
+    """Return the sentence on the answers that no row of the table counts, as HTML."""
+    others = []
+    if report.readers is not None and any(run.answered for run in report.readers.runs):
+        others.append(f'the <a href="../{READERS_ADDRESS}">readers\u2019 questions</a>')
+    if any(course.results is not None for course in report.courses or ()):
+        others.append(f'the exercises of the <a href="../{COURSES_ADDRESS}">courses</a>')
+    return f" The table does not count the answers to {names_list(others)}." if others else ""
+
+
+def _drawn_so_far(report: Report) -> str:
+    """Return the sentence on the sets whose questions were drawn from a public random value."""
+    values = random_values()
+    sets = [report.condition, *(other.condition for _, other in editions(report))]
+    drawn = sum(values.get(shown.edition_sha256) is not None for shown in sets)
+    if not drawn:
+        return ""
+    if drawn == len(sets):
+        whose = "the set" if drawn == 1 else "every set"
+    else:
+        whose = f"{number_word(drawn)} of the {number_word(len(sets))} sets"
+    return (
+        f"The questions of {whose} were drawn from a public random value, and could not be known "
+        "before the minute in which a public beacon gave out that value."
+    )
+
+
+def _order_in_brief(report: Report, began: Mapping[str, datetime]) -> str:
+    """Return for how many sets and tests the rules are known to be older than the first run.
+
+    The page Method gives the times themselves (see `_fixed_before`).  Empty when the start of
+    no first run is known.
+    """
+    rows = _compared(report, began)
+    if all(row.came_first is None for row in rows):
+        return ""
+    before = [row.named for row in rows if row.came_first]
+    partly = [row.named for row in rows if row.types_came_first]
+    after = [row.named for row in rows if row.came_first is False and not row.types_came_first]
+    unknown = [row.named for row in rows if row.came_first is None]
+    fact = "that the question types and the rules were in it before the first run"
+    sentences = []
+    if len(before) == len(rows):
+        whose = before[0] if len(rows) == 1 else "every set of questions and every test"
+        sentences.append(f"For {whose}, the history of the program shows {fact}.")
+    elif before:
+        sentences.append(
+            f"For {number_word(len(before))} of the {number_word(len(rows))} sets and tests, the "
+            f"history of the program shows {fact}."
+        )
+        if after:
+            sentences.append(f"It does not show it for {names_list(after)}.")
+    elif after:
+        sentences.append(
+            f"The history of the program does not show {fact} for {names_list(after)}."
+        )
+    if partly:
+        sentences.append(
+            f"For {names_list(partly)}, the question types were in the program before the first "
+            "run, and the separate table came after that run had begun."
+        )
+    if unknown:
+        sentences.append(f"For {names_list(unknown)}, the program does not record it.")
+    said = " ".join(sentences)
+    for later in extended_by():
+        begun = [row.named for row in rows if row.first is not None and row.first < later.time]
+        if begun and later.method == report.condition.method_version:
+            said += (
+                f" On {long_date(later.time.date().isoformat())}, after the first run of "
+                f"{names_list(begun)}, {later.what}."
+            )
+    return said
+
+
+def _measured_part(report: Report) -> _Part:
+    """Return the part of the page that says what the guide has measured, with its table."""
+    rows = _measured(report)
+    if not rows:
+        body, table = "<p>No answer has been checked yet.</p>", ""
+    else:
+        run = (
+            "one model at one effort, which says how much it may reason before it answers"
+            if efforts_shown(report)
+            else "one model"
+        )
+        # A run of the wrong-suggestion test needs its answers without the suggestion too.
+        alone = report.suggestion is not None and any(
+            test.scored == test.expected and not test.complete for test in report.suggestion.models
+        )
+        both = ", in the wrong-suggestion test also without the suggestion" if alone else ""
+        mixed = " The table counts simulated results too." if report.simulated == "some" else ""
+        body = (
+            f"<p>A run is {run}; it is finished when it has answered every question{both}. No "
+            "share of wrong answers and no warning is computed over two sets or tests together. "
+            f"{escape(_warned_so_far(rows))}{_not_in_table(report)}{mixed}</p>"
+        )
+        table = _measured_table(rows)
+    return _Part("What it has measured", "measured", body=body, wide=table, on_heading=True)
+
+
+def _level_of_tests(report: Report) -> str:
+    """Return the level at which the further tests give a warning, as an item of a list."""
+    tests = {
+        "wrong-suggestion": report.suggestion,
+        "picture": report.pictures,
+        "graph": report.graphs,
+    }
+    shown = {named: test for named, test in tests.items() if test is not None}
+    if not shown:
+        return ""
+    # The tests share one rule (see `rules`).
+    level = percent(next(iter(shown.values())).rules["family_alpha"], 0)
+    several = len(shown) > 1
+    return (
+        f"<li>For the {names_list(list(shown))} test{'s' * several}, the level is {level} divided "
+        f"by the number of runs tested{' in each' * several}.</li>"
+    )
+
+
+def _brief(
+    report: Report,
+    daily: Daily | None,
+    *,
+    site: Site,
+    author: str | None,
+    code_link: str | None,
+    began: Mapping[str, datetime] | None,
+    logs: bool,
+) -> _Page:
+    """Return the guide in brief, for a reader with ten minutes: about two sheets on paper.
+
+    Every figure and every sentence on the results comes from the functions behind the other
+    pages, so that no two pages can say different things.  No figure adds two sets.
+    """
+    day = version_day(report, daily)
+    newest = (
+        f" The newest version is at {escape(site.address)}{BRIEF_ADDRESS}." if site.address else ""
+    )
+    lines = "".join(
+        f"<li><strong>{escape(line.title)}.</strong> {escape(_without_table(line.text))}</li>"
+        for line in found_lines(report, lambda key: f"../{subject_address(key) or ''}")
+    )
+    found = ", what it has found so far" if lines else ""
+    inner = (
+        "<h1>In brief</h1>"
+        f'<p class="lead">What {NAME} measures, how it checks an answer{found} '
+        "and what it does not show.</p>"
+        f'<p class="meta">As it stood on {long_date(day)} (UTC). Method version '
+        f"{escape(report.method_version)}.{newest}</p>"
+    )
+    published = (
+        ' Every question, reply and verdict is published in the <a href="../data/">logs</a>.'
+        if logs
+        else ""
+    )
+    what = (
+        f"<p>{NAME} measures how often AI models answer course questions right, wrong or not at "
+        "all, subject by subject, and warns where a model is often wrong. Within a set, every "
+        "model is asked the same questions. Every answer is checked by computation, not by "
+        f"another AI model.{published}</p>"
+        f"<p>{_survey_figures(dated=True)}</p><p>{escape(WHY)}</p>"
+    )
+    rules = method_rules(
+        report.rules,
+        report.tested_pairs,
+        question_file=made_from_question_file(report.condition.generator_version),
+        efforts=efforts_shown(report),
+        models=measured_labels(report),
+        settings='listed under <a href="../data/#runs">Runs</a>',
+        described='on the <a href="../">main page</a>',
+    )
+    checked = "".join(text for name, text in rules.groups if name in ("", "The check"))
+    units = ""
+    if report.units is not None:
+        # The first sentence is the rule; the page Method has the cases.
+        with_unit = f"{units_check().split('. ', 1)[0]}."
+        units = f"<li>In physics and chemistry, {with_unit[0].lower()}{with_unit[1:]}</li>"
+    outcomes = (
+        "<li>An answer that cannot be read is counted as unreadable, never as wrong"
+        f"{_DECLINED if report.condition.decline_option else ''}.</li>"
+    )
+    compared = _order_in_brief(report, began or {})
+    order = " ".join(escape(said) for said in (_drawn_so_far(report), compared) if said)
+    if compared:
+        order += (
+            ' <a href="../method/">The page Method</a> gives the times, which are set by the '
+            "computer on which the program is made."
+        )
+    parts = [
+        _Part("What it is, and why", body=what),
+        _measured_part(report),
+        *(
+            [
+                _Part(
+                    "What it has found so far",
+                    "found",
+                    body=(
+                        "<p>These findings describe these runs on these questions, not every use "
+                        f'of a model.</p><ul class="rules">{lines}</ul>'
+                    ),
+                    on_heading=True,
+                )
+            ]
+            if lines
+            else []
+        ),
+        _Part(
+            "How an answer is checked",
+            "checked",
+            body=(
+                f'<ul class="rules">{checked}{units}{outcomes}{rules.warning}'
+                f"{_level_of_tests(report)}</ul>"
+            ),
+            on_heading=True,
+        ),
+        *(
+            [
+                _Part(
+                    "What was fixed before what",
+                    "fixed",
+                    body=f"<p>{order}</p>",
+                    on_heading=True,
+                )
+            ]
+            if order
+            else []
+        ),
+        _Part(
+            "What it does not show",
+            "limits",
+            body=f'<ul class="rules">{rules.first_limits}</ul>',
+            on_heading=True,
+        ),
+        *_brief_checks(
+            code_link,
+            logs=logs,
+            question_file=made_from_question_file(report.condition.generator_version),
+        ),
+        _Part("Who makes it", "who", body=_brief_maker(site, author), on_heading=True),
+        _Part(
+            "How to cite it",
+            "cite",
+            body=(
+                "<p>"
+                + cited(
+                    citation(
+                        author=author,
+                        day=day,
+                        edition=report.condition.edition,
+                        method=report.method_version,
+                        address=site.address,
+                        doi=site.doi,
+                    )
+                )
+                + "</p>"
+            ),
+            on_heading=True,
+        ),
+    ]
+    return _Page(
+        "In brief",
+        BRIEF_ADDRESS,
+        "../",
+        "brief",
+        inner,
+        _parts(parts),
+        head=f"<style>{BRIEF_STYLE}</style>",
+    )
+
+
+def _without_table(text: str) -> str:
+    """Return a line of the main page for a page that does not have its table of all models."""
+    here = "on the questions of the guide"
+    table = "in the table of all models"
+    return text.replace(table, here).replace(upper_first(table), upper_first(here))
+
+
+def _brief_line() -> str:
+    """Return the line that leads to the page In brief, from a page one folder down."""
+    return (
+        '<p class="meta">A short version of the guide, to read or to print: '
+        f'<a href="../{BRIEF_ADDRESS}">In brief</a>.</p>'
+    )
+
+
+def _brief_checks(code_link: str | None, *, logs: bool, question_file: bool) -> list[_Part]:
+    """Return how a reader can check the guide, as a part; none without logs or code.
+
+    The questions of a question file are those of the one who wrote it, not of the program.
+    Where the program is archived stands under How to cite it.
+    """
+    said = []
+    if logs:
+        said.append('Every log is listed under <a href="../data/#runs">Data and logs</a>.')
+        if code_link:
+            said.append(
+                "One command of the program judges all published replies again on your own "
+                "computer, without asking a model: that page lists the steps."
+            )
+    if code_link:
+        shown = code_link.split("://", 1)[-1].rstrip("/")
+        what = "code, the method document and the questions"
+        if question_file:
+            what = "code and the method document"
+        said.append(
+            f'The {what} are open: <a href="{escape(code_link, quote=True)}">{escape(shown)}</a>.'
+        )
+    if not said:
+        return []
+    return [_Part("Check it yourself", "check", body=f"<p>{' '.join(said)}</p>", on_heading=True)]
+
+
+def _brief_maker(site: Site, author: str | None) -> str:
+    """Return who makes the guide, when the name is given, and that no maker of a model pays."""
+    known = f" ({_orcid_link(site.orcid)})" if site.orcid else ""
+    made = f"<p>{NAME} is made by {escape(author)}{known}.</p>" if author else ""
+    note = f"<p>{escape(site.author_note)}</p>" if site.author_note else ""
+    return f"{made}{note}<p>{escape(INDEPENDENCE_NOTE)}</p>"
 
 
 @dataclass(frozen=True, slots=True)
@@ -4874,21 +5472,32 @@ def visits_note(table: tuple[str, str] | None = None) -> str:
     )
 
 
-def _why() -> str:
-    """Return why the guide exists: the figures of `SURVEYS`, the reason, and the sources."""
-    figures = " ".join(
+def _survey_figures(*, dated: bool = False) -> str:
+    """Return the figures of `SURVEYS` in sentences, each with a link to its source.
+
+    With `dated`, the day on which it was published stands in the link: a printed page has
+    nothing else that leads to it.
+    """
+    return " ".join(
         f"In a survey in {escape(found.asked)}, {found.figure}% of {escape(found.group)} said "
         f'that {escape(found.said)} (<a href="{escape(found.link, quote=True)}" '
-        f'rel="noreferrer">{escape(found.source)}</a>).'
+        f'rel="noreferrer">{escape(found.source)}'
+        f"{f', {long_date(found.published)}' if dated else ''}</a>)."
         for found in SURVEYS
     )
+
+
+def _why() -> str:
+    """Return why the guide exists: the figures of `SURVEYS`, the reason, and the sources."""
     sources = "; ".join(
         f"{escape(found.source)}, \u201c{escape(found.title)}\u201d, {long_date(found.published)}"
         for found in SURVEYS
     )
     # All of them were read on one day.
     read = long_date(SURVEYS[0].read)
-    return f"<p>{figures}</p><p>{escape(WHY)}</p><p>Sources, read on {read}: {sources}.</p>"
+    return (
+        f"<p>{_survey_figures()}</p><p>{escape(WHY)}</p><p>Sources, read on {read}: {sources}.</p>"
+    )
 
 
 #: The columns of the table of the steps that are done.
@@ -4968,6 +5577,7 @@ def _about(
         "<h1>About</h1>"
         f'<p class="lead">{NAME} measures how often AI models answer course questions right, '
         "wrong or not at all, subject by subject, and warns where a model is often wrong.</p>"
+        f"{_brief_line()}"
     )
     known = f" ({_orcid_link(orcid)})" if orcid else ""
     made = f"<p>{NAME} is made by {escape(author)}{known}.</p>" if author else ""
@@ -5060,6 +5670,15 @@ def render_site(
         ),
         "cite/index.html": _cite(
             report, daily, site=site, author=author, readme_link=code_link if logs else None
+        ),
+        f"{BRIEF_ADDRESS}index.html": _brief(
+            report,
+            daily,
+            site=site,
+            author=author,
+            code_link=code_link,
+            began=began,
+            logs=logs,
         ),
         "about/index.html": _about(
             author,

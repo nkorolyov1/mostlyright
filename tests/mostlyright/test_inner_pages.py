@@ -297,6 +297,7 @@ def test_every_kind_of_page_is_written(built: dict[tuple[str, str], tuple[str, _
     kinds = {_kind(path) for state, path in built if state == "every test"}
     assert kinds == LONG | {
         "about",
+        "brief",
         "check",
         "cite",
         "graphs",
@@ -337,8 +338,10 @@ def test_the_style_of_the_layouts_is_on_the_inner_pages_only(
     states: dict[str, _State], built: dict[tuple[str, str], tuple[str, _Node]]
 ) -> None:
     for key, (page, _) in built.items():
-        # A page whose questions can be copied has the style of their buttons too.
-        more = page.count("<noscript>") + (" data-question=" in page)
+        # A page whose questions can be copied has the style of their buttons too, and the
+        # page In brief has one of its own.
+        own = (" data-question=" in page) or key[1] == "brief/index.html"
+        more = page.count("<noscript>") + own
         assert page.count(INNER_STYLE) == page.count("<style>") - more == 1, key
         assert f"{INNER_STYLE}</style></head>" in page, key
     for state in states.values():
@@ -539,7 +542,12 @@ def test_a_cell_that_carries_a_heading_carries_that_of_its_column(
                 assert "data-label" not in row.children[0].attrs
                 assert all("data-label" in cell.attrs for cell in row.children[1:]), (state, path)
             lists[path] += 1
-    listed = {"data/index.html", "method/index.html", "questions/all/index.html"}
+    listed = {
+        "brief/index.html",
+        "data/index.html",
+        "method/index.html",
+        "questions/all/index.html",
+    }
     # The page About has such a table as long as a step that it named is done.
     assert set(lists) == (listed | {"about/index.html"} if kept() else listed)
 

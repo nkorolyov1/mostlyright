@@ -206,7 +206,8 @@ def test_a_page_of_the_site_gets_its_typefaces_and_a_foot() -> None:
     assert f"<style>{fonts.faces('../')}" in page
     assert (
         '<nav class="foot-menu" aria-label="More about the guide"><ul>'
-        '<li><a href="../method/">Method</a></li><li><a href="../data/">Data and logs</a></li>'
+        '<li><a href="../brief/">In brief</a></li><li><a href="../method/">Method</a></li>'
+        '<li><a href="../data/">Data and logs</a></li>'
         '<li><a href="../cite/">Cite</a></li><li><a href="../about/">About</a></li>'
         '<li><a href="https://example.org/code">Code</a></li></ul></nav>'
     ) in page
@@ -850,6 +851,7 @@ def test_the_page_cite_names_the_doi_of_the_program(site_logs: Path, tmp_path: P
     assert [name for name, text in pages.items() if link in text] == [
         "data/index.html",
         "cite/index.html",
+        "brief/index.html",
     ]
     plain = render_site(report, None, site=Site(ADDRESS))["cite/index.html"]
     assert "There is no paper and no DOI yet." in plain and 'id="program"' not in plain
@@ -966,9 +968,11 @@ def test_the_page_about_shows_the_words_of_its_author_as_they_are(
     who = '<h2>Who makes it</h2></div><div class="part-body">'
     about = noted["about/index.html"]
     assert f"{who}{made}{words}" in about and about.count(words) == 1
-    # Without the option the page is the one without the words, and no other page has them.
+    assert f"{made}{words}" in noted["brief/index.html"]
+    # Without the option the pages are the ones without the words, and no other page has them.
     assert plain == {path: text.replace(words, "") for path, text in noted.items()}
-    assert [path for path in noted if noted[path] != plain[path]] == ["about/index.html"]
+    changed = [path for path in noted if noted[path] != plain[path]]
+    assert sorted(changed) == ["about/index.html", "brief/index.html"]
     # The words need no name beside them, and the option alone asks for the pages.
     alone = render_site(collect(site_logs), None, site=Site(author_note="Words."))
     assert f"{who}<p>Words.</p></div>" in alone["about/index.html"]

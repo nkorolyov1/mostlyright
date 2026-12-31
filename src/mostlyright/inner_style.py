@@ -45,6 +45,8 @@ INNER_STYLE = """
 
 .guide .part-body figure{margin-top:0}
 
+.guide .part-body p.by-type{margin-top:1.75rem}
+
 @media (min-width:62.0625rem){
   .part-head{position:sticky;top:1.5rem}
   .has-bar .part-head{top:4.75rem}
@@ -533,7 +535,7 @@ INNER_STYLE = """
 /* Tables on a phone.  Last in the file, so that no rule of a single table undoes it:
    the table of counts keeps its first column in view, the tables of runs and of versions
    become a list with the heading of the column before each value. */
-@media (max-width:48rem){
+@media screen and (max-width:48rem){
   .guide .tally tbody th,.guide .tally thead th:first-child{position:sticky;left:0;z-index:1;
     background:var(--surface);min-width:8.75rem;max-width:8.75rem;
     box-shadow:1px 0 0 var(--hairline)}
@@ -651,6 +653,55 @@ VERIFY_STYLE = """
   .verify-read{grid-template-columns:minmax(0,1fr);gap:0}
   .verify-read dd{margin:0 0 .5rem}
   .verify-actions button{flex:1 1 auto}
+}
+"""
+
+#: The page In brief: the table of what the guide has measured, and the whole page on paper,
+#: where it takes about two sheets.
+BRIEF_STYLE = """
+.k-brief .part-body a{overflow-wrap:anywhere}
+
+.guide .measured .asks{display:block;font-weight:400;color:var(--ink-2)}
+
+.guide .measured tbody th{min-width:13rem}
+
+.guide .measured td.text{min-width:0;max-width:none}
+
+@media screen and (max-width:48rem){
+  .guide .measured .asks{margin-top:.125rem}
+  .guide .measured td.num{display:inline-block;width:49%;vertical-align:top;padding:.25rem 0}
+}
+
+@page{margin:10mm 12mm}
+
+@media print{
+  :root{font-size:8.75pt}
+  .guide.k-brief{--ink:#000;--ink-2:#444;--hairline:#bbb;--axis:#777;--rule:#000;font-size:1.03rem;
+    line-height:1.3}
+  .k-brief .masthead .top{padding:0 0 .5rem}
+  .k-brief .wrap,.guide.k-brief main{max-width:none;padding:0}
+  .k-brief .band{background:none;border:0}
+  .k-brief.inner .band>.wrap{padding:.75rem 0 .5rem}
+  .guide.k-brief h1{font-size:1.875rem;margin:0 0 .25rem}
+  .guide.k-brief .lead{font-size:1.125rem;max-width:none;margin:0 0 .25rem}
+  .guide.k-brief p,.guide.k-brief li,.guide.k-brief .rules>li{max-width:none}
+  .k-brief .part{grid-template-columns:8rem minmax(0,1fr);column-gap:1rem;row-gap:.375rem;
+    padding:.375rem 0;border-top:1px solid var(--rule)}
+  .k-brief .part-body{grid-column:2}
+  .k-brief .part-head{grid-column:1;position:static}
+  .guide.k-brief .part-head h2{font-size:1.1rem;line-height:1.2}
+  .guide.k-brief .part-body p{margin:0 0 .3rem}
+  .guide.k-brief .rules>li{padding:0 0 .3rem;border:0;break-inside:avoid}
+  .guide.k-brief .rules>li:last-child{padding-bottom:0}
+  .guide.k-brief .rules+p{margin-top:.3rem}
+  .k-brief .scroll{overflow:visible;margin:0}
+  .guide.k-brief table{font-size:.94rem;line-height:1.3}
+  .guide.k-brief th,.guide.k-brief td{padding:.15rem .75rem .15rem 0}
+  .guide.k-brief .measured td.text{padding-right:0}
+  .guide.k-brief .measured tr{break-inside:avoid}
+  .guide.k-brief .measured .asks{display:inline}
+  .guide.k-brief .measured .asks::before{content:": "}
+  .k-brief .foot{display:none}
 }
 """
 

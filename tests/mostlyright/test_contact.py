@@ -65,7 +65,6 @@ _MAIL = rf'<a href="mailto:{re.escape(CONTACT)}(\?[^"]*)?">{re.escape(CONTACT)}<
 #: What the pages say of the address when they have every form, and nothing else of them.
 _ADDED = (
     r'<li><a href="(?:\.\./)*about/#contact">Contact</a></li>',
-    r'(?<=aria-label="More about the guide"><ul) style="column-gap:1\.5rem"(?=>)',
     rf'<p id="contact">Questions, corrections and a word on how you use the guide are welcome at '
     rf"{_MAIL}\.</p>",
     rf" Questions, corrections and a word on how you use the guide are welcome at {_MAIL}\.",
@@ -281,10 +280,6 @@ def test_the_foot_of_every_page_leads_to_the_sentence_with_the_address(
         '<li><a href="about/#contact">Contact</a></li></ul></nav></div></footer>'
     )
     assert "Contact" not in foot("") and "Contact" not in foot("", code_link=CODE)
-    # Six links, and only six, have less room between them: so they stay beside the text.
-    closer = '<ul style="column-gap:1.5rem">'
-    assert all(page.count(closer) == 1 for page in pages.values())
-    assert closer not in foot("", contact=CONTACT) + foot("", code_link=CODE)
 
 
 def test_the_page_of_one_question_gives_its_identifier_with_the_address(
