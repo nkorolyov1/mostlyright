@@ -1158,7 +1158,7 @@ def test_a_page_with_nothing_to_compare_leaves_the_part_out(
     assert bool(began) == (why != "no time in the logs")
     assert site_module._fixed_before(report, began) == []
     page = site_module._method_page(report, began=began)
-    assert "What was fixed before what" not in page.main and "#fixed" not in page.bar
+    assert 'id="fixed"' not in page.main and "#fixed" not in page.bar
 
 
 def test_the_page_method_lists_the_part_and_its_bar_leads_to_it(
@@ -1172,7 +1172,7 @@ def test_the_page_method_lists_the_part_and_its_bar_leads_to_it(
     assert places == sorted(places)
     # Without the starts of the first runs the page has nothing to say of them.
     without = render_site(report, None, site=Site())["method/index.html"]
-    assert "What was fixed before what" not in without and "#fixed" not in without
+    assert 'id="fixed"' not in without and "#fixed" not in without
 
 
 @pytest.mark.parametrize("code_link", [CODE, f"{CODE}/", f"{CODE}.git"])

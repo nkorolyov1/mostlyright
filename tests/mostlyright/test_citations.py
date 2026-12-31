@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 import yaml
+from packaging.version import Version
 
 from mostlyright.cli import main
 from mostlyright.daily import Daily, build_daily
@@ -344,14 +345,19 @@ def test_the_program_names_its_author_and_its_guide_as_the_repository_does() -> 
         assert f"https://orcid.org/{words[words.index('--orcid') + 1]}" == author["orcid"], name
 
 
-def test_the_release_is_the_same_in_the_citation_file_the_package_and_the_list_of_changes() -> None:
+def test_the_citation_file_names_the_newest_release_and_a_changed_program_another_version() -> None:
     file = _citation_file()
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     changes = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     # The newest release stands on top; changes that wait for one stand under another heading.
     version, day = re.findall(r"^## (\d+\.\d+\.\d+) \((.+)\)$", changes, re.MULTILINE)[0]
-    assert file["version"] == project["version"] == version
+    assert file["version"] == version
     assert long_date(str(file["date-released"])) == day
+    # The data files name the version of the program that wrote them: a program with changes that
+    # wait for a release does not carry the number of the one that is archived.
+    waiting = changes.partition("## Not released yet")[2].partition("\n## ")[0].strip()
+    assert (project["version"] == version) == (not waiting)
+    assert Version(project["version"]) >= Version(version)
 
 
 # --------------------------------------------------------------------------

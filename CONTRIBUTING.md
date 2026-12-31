@@ -29,6 +29,13 @@ the type yourself:
 [docs/ADDING-A-QUESTION-TYPE.md](docs/ADDING-A-QUESTION-TYPE.md) shows how,
 with an example to copy.
 
+## Say that you use it
+
+If you use the guide, its questions or its program in a course, a paper, an
+office or a product, open an issue with the form "Tell the guide how you use
+it". A few lines are enough. A page of the guide names your course, your paper
+or your project only if you say in the form that it may.
+
 ## Change the program
 
 ```bash

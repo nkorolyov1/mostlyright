@@ -48,6 +48,7 @@ from mostlyright.site import (
     COURSE_SHOW,
     COURSE_STEPS,
     COURSE_WITHDRAWING,
+    changes,
     render_site,
 )
 
@@ -66,6 +67,8 @@ COURSES = '<a href="../courses/">Courses</a>'
 PAGE, FIRST = "courses/index.html", "courses/1/index.html"
 USE, QUESTIONS, DATA = "use/index.html", "questions/index.html", "data/index.html"
 LISTS, METHOD = "questions/all/index.html", "method/index.html"
+#: How often the list of what changed at the guide, on the page Method, names the page Courses.
+NOTED = sum(change.text.count("Courses") for change in changes())
 TITLE = "Calculus &lt;1&gt;: practice &amp; revision"
 #: A reason with signs that a page has to escape.
 MARKED = "Its wording was wrong: <b>x < 1</b> & so on."
@@ -180,7 +183,8 @@ def test_the_option_adds_a_page_and_changes_five(logs: Path, tmp_path: Path) -> 
     assert after["sitemap.xml"].decode().count(f"<loc>{SITE.address}courses/</loc>") == 1
     for path, content in before.items():
         for words in (b"courses/", b"Courses", b"course.yml", b"second-asking"):
-            assert content.count(words) == ((path, words) == (METHOD, b"Courses")), (path, words)
+            noted = NOTED if (path, words) == (METHOD, b"Courses") else 0
+            assert content.count(words) == noted, (path, words)
     # The page Method lists what changed at the guide, and one change is the page Courses.
     assert b"A page Courses: " in before[METHOD]
 
@@ -200,7 +204,8 @@ def test_without_a_course_and_the_form_nothing_names_them(taken: dict[str, _Take
     assert not any(path.startswith("courses/") for path in pages)
     for path, page in pages.items():
         # Only the list of what changed at the guide, on the page Method, names the page.
-        assert "courses/" not in page and page.count("Courses") == (path == METHOD), path
+        noted = NOTED if path == METHOD else 0
+        assert "courses/" not in page and page.count("Courses") == noted, path
         assert "second-asking" not in page, path
     assert "A page Courses: " in pages[METHOD]
     assert state.report.courses is None

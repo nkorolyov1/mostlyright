@@ -268,10 +268,11 @@ around the main page, each in a folder of its own:
 | `questions/EDITION/SUBJECT/` and `questions/EDITION/SUBJECT/TYPE/` | the past questions of one subject, and of one of its topics |
 | `questions/EDITION/SUBJECT/TYPE/NUMBER/` | one question: its page keeps the address made of the question's identifier, so a link on a worksheet stays good; beside it, its facts, the questions of the days before and after it, and its citation |
 | `use/` | how students and teachers can use the guide |
-| `method/` | the method, the rule of the question of the day, the versions in use and what changed (`src/mostlyright/changes.toml`) |
-| `data/` | the published files, the runs with their logs, and the licence |
-| `cite/` | how to cite the guide, one question, or the data |
-| `about/` | why the guide exists, who makes it, what comes next (`src/mostlyright/plan.toml`), its independence, and what the pages keep of a reader's data |
+| `method/` | the method, the rule of the question of the day, the versions in use, what was fixed before what (`src/mostlyright/commits.toml`) and what changed (`src/mostlyright/changes.toml`) |
+| `data/` | the published files and what their words mean, how many models have answered the questions as their reference says, what the table of the answers holds, the runs with their logs, the commands that check the results again, and the licence |
+| `cite/` | how to cite the guide, one question, the data or the program |
+| `about/` | why the guide exists, who makes it, its independence, and what the pages keep of a reader's data; on the guide at mostlyright.org also what comes next and which steps named before are done (`src/mostlyright/plan.toml`) |
+| `brief/` | the guide in brief, to read or to print: what it is, what it has measured and found, how an answer is checked, and what the results do not show |
 
 Beside the main page come two image files of the sign of the guide,
 `favicon.ico` and `apple-touch-icon.png`, for the programs that look for an
@@ -280,23 +281,28 @@ allows only images held in the page. In the folder `fonts` come the two
 typefaces of the pages with their licence texts. In the folder `editions`
 come the files of the editions at hand, `editions/EDITION.jsonl`, which the
 page of data leads to. `Caddyfile.example` names them as plain text, so that a
-browser shows them instead of downloading them. The policy has to allow
+browser shows them instead of downloading them. With `--publish-logs` come the
+table of the answers, `answers.csv.gz`, and in the folder `logs` the logs with
+their list, `manifest.json`. The policy has to allow
 fonts from the site itself (`font-src 'self'`, as in `Caddyfile.example`);
-without that the pages are shown in the typefaces of the reader's device.
+without that the pages are shown in the typefaces of the reader's device. The
+page How to use it tells teachers that the pages do not open inside the frame of
+another site. That is true while the policy holds `frame-ancestors 'none'`, as
+in `Caddyfile.example`; a test ties the two together.
 
 `--address` is the public address of the main page; the citations carry it.
 With it, every page names its own address in its head, and `sitemap.xml`, the
 list of the pages for search engines, is written beside the main page. When
-the address is the top of a site, two more files are: `robots.txt`, which names
-that list, and `404.html`, the page for an address that does not exist.
+the address is the top of a site, two more files are: `robots.txt`, which
+names that list, and `404.html`, the page for an address that does not exist.
 `Caddyfile.example` shows how the web server gives it; ask for such an address
 once after a change of the settings, and see that the answer is this page and
-its status 404. Without `--address`, `--pages` writes the same pages with citations
-that name no address. A question's page is never removed: when it is no longer among the
-questions of the day, it stays as it was last written. When the method or the
-pages change, add the change to `src/mostlyright/changes.toml`, the newest
-first; a test checks that the newest change of the method names the version
-in use.
+its status 404. Without `--address`, `--pages` writes the same pages with
+citations that name no address. A question's page is never removed: when it is
+no longer among the questions of the day, it stays as it was last written.
+When the method or the pages change, add the change to
+`src/mostlyright/changes.toml`, the newest first; a test checks that the
+newest change of the method names the version in use.
 
 The two service files of this folder carry the options of the guide at
 mostlyright.org: its maker's name, its address, its links, `--every-day`,
@@ -321,14 +327,25 @@ exercises of a whole course,
 `https://github.com/OWNER/REPO/issues/new?template=course.yml`. With it the
 site has the page Courses, and the pages Questions and How to use it lead
 there. Create the label `course` first (`gh label create course`), and give
-the option only when somebody will answer what is sent in. While a
-repository is private, leave all four out: the forms open for nobody else.
+the option only when somebody will answer what is sent in.
+`--users-link` is the address of the form where a teacher, a researcher or an
+office says how they use the guide,
+`https://github.com/OWNER/REPO/issues/new?template=use.yml`. With it the pages
+How to use it and Cite ask for such a note. Create the label `use` first
+(`gh label create use`). While a repository is private, leave all five out: the
+forms open for nobody else.
 
-Two more options are added in the same way when there is something to give:
-`--contact` with an e-mail address that readers can write to, which the pages
-About, How to use it, Cite and Method then show, and `--doi` with the DOI of an
-archived release of the program, which the page Cite then names. The address
-must be one that is read: the pages promise that each report of a mistake is.
+Four more options are added in the same way when there is something to give:
+`--contact` with an e-mail address that readers can write to, to which the foot
+of every page then leads and which every page gives that says that a GitHub
+account is needed; `--doi` with the DOI of an archived release of the program,
+which every citation then names (it can stay in the service files of a guide of
+your own: the entry of the program names the author of the program, not the
+maker of the guide); `--orcid` with the ORCID iD of the person that
+`--author` names; and `--author-note "TEXT"` with a few sentences of that person
+for the page About. In a service file write a percent sign in a text as `%%`.
+The address must be one that is read: the pages promise that each report of a
+mistake is.
 
 To rehearse a run before a key exists, put a model whose identifier begins
 with `mockllm/` into a file of models of its own and give the command
@@ -357,20 +374,20 @@ nothing until the steps below are taken.
    the page before the second step. The page must say what the server does,
    no more and no less.
 2. **The web server writes the notes.** `Caddyfile.example` has the lines.
-   With them a note holds the time; the request, which is its method (such
-   as GET), the name of the site and the page that was asked for; whether
-   the page was found; the site of the page that linked to it; the name that
-   the browser gives itself; and the network of the address: its first 24
-   bits for IPv4, its first 48 bits for IPv6. The rest of what a browser
-   sends is left out, and so are the size of the answer and the time it
-   took. Of a linking address only the site is kept, and nothing at all when
-   the address does not begin like `https://site`. At midnight UTC the file
-   of the day is closed and a new one begins, whether a request comes or
+   With them a note holds the time; the request, which is its method (such as
+   GET), the name of the site and the page or file that was asked for; whether
+   it was found; the site of the page that linked to it; the name that the
+   browser or other program gives itself; and the network of the address: its
+   first 24 bits for IPv4, its first 48 bits for IPv6. The rest of what a
+   browser sends is left out, and so are the size of the answer and the time
+   it took. Of a linking address only the site is kept, and nothing at all
+   when the address does not begin like `https://site`. At midnight UTC the
+   file of the day is closed and a new one begins, whether a request comes or
    not: `roll_at` follows the clock of the web server, which has to run in
    UTC, as it does in a container unless a time zone was set. The lines were
    tried with Caddy 2.11; an older version may not know `roll_at`, and then
-   refuses them. Give `output file` a folder that the web server can write
-   to and that it does not show.
+   refuses them. Give `output file` a folder that the web server can write to
+   and that it does not show.
 3. **The notes are counted.** Write that folder into
    `/etc/mostlyright/site.env` as `VISIT_NOTES=DIR`, then
    `systemctl enable --now mostlyright-visits.timer`. Twenty minutes after
@@ -393,10 +410,19 @@ nothing until the steps below are taken.
    you install another.
 
 A day's file of counts holds how many pages browsers were shown and from how
-many networks, by page, by country and by linking site; which files were
-fetched; and which robots came, the known ones by name. Requests from the
-addresses listed in `/etc/mostlyright/own-addresses.txt` (one on a line) are
-counted apart, so that the maker's own reading is not taken for a reader's.
+many networks, by page, by country and by linking site, and which files they
+fetched; which data files programs fetched (the reports, the feed, the files
+of the editions, the table of answers, the logs), by file, by kind of program
+(such as curl, Python or R) and by the country of their networks; the same for
+feed readers, by their names, with the largest number of subscribers that each
+of them stated; and which robots came, the known ones by name. What a program
+that is on no list writes into its name is not kept: it counts among the
+"other programs", the "other feed readers" or the "other robots". Requests
+from the addresses listed in `/etc/mostlyright/own-addresses.txt` (one on a
+line) are counted apart, so that the maker's own reading is not taken for a
+reader's. List your own connections there, and the server's own address if you
+check the site from it: otherwise a data file that you fetch with `curl`
+counts as one that a program fetched.
 
 ```bash
 /opt/mostlyright/venv/bin/mostlyright visits --counts /var/lib/mostlyright-visits --table   # month by month
@@ -408,6 +434,20 @@ is counted as a browser, several readers behind one network are one network,
 and the networks of a month are added up day by day, so that a reader who
 comes on three days is counted three times. They show whether the guide is
 read at all, from where, and which sites send readers.
+
+A data file fetched by a program is not yet a person who uses it: the program
+can be a test, or a robot. A robot that does not say what it is counts as a
+program here, under the tool that it names, such as Python, or among the
+"other programs". So these numbers are no numbers of people, and the "other
+programs" are the least certain of them. The other way round, a program that
+is of no known kind and gives the address of a page about itself, as crawlers
+do, counts among the robots, also when a person runs it. One program that
+fetches every log is counted once for each log, and only the number of
+networks shows that it was one. Its country is that of the computer it runs
+on, which can be in a data centre. The functions that come with R call
+themselves only `libcurl`, so that kind can be R or any other program that
+uses this library. Days that were counted before programs were told from
+robots stay as they are, and the table says so for a month that has such days.
 
 ## Looking at what happened
 
@@ -592,11 +632,11 @@ suggestion_test = true
 ```
 
 Without the line, or with `false`, there is no test. A model gets the
-questions of the test in the sessions after its run is finished: 600 more
-questions with the pilot edition, inside the same daily limits and spending
-limits. The page shows the results in a section of its own once they are
-in. The dry run of
-the first start (`mostlyright_dry`) says, for each model, how far its test
+questions of the test in the sessions after it has answered the questions of
+the guide and, if they are asked, the harder questions: 600 more questions
+with the pilot edition, inside the same daily limits and spending limits. The
+page shows the results in a section of its own once they are in. The dry run
+of the first start (`mostlyright_dry`) says, for each model, how far its test
 is and what the next session would ask.
 
 ## The picture test
@@ -659,12 +699,34 @@ question goes to the providers of the models that are switched on, and the
 logs hold the questions: an unpublished exam does not belong on a page that
 others can open.
 
+## Published logs stay
+
+A log that was published stays in the folder `logs` of the site, also when a
+newer run takes its place or when it is moved out of the folder of the logs.
+The page of data then lists it with the reason why the tables have no answer
+from it. So keep the folder `/var/lib/mostlyright/site` between two builds:
+`publish.sh` makes the folder of the web server equal to it, and a log that is
+missing there disappears from the site.
+
+To take a log off the site on purpose, for example because its model must not
+be shown or its questions are not public, move it out of
+`/var/lib/mostlyright/logs` and delete its copy:
+
+```bash
+rm /var/lib/mostlyright/site/logs/NAME.eval
+```
+
+The next build writes the pages and the list without it. Say so in
+`src/mostlyright/changes.toml`, with the day.
+
 ## Measuring a model again
 
 A question that has a scored answer is never asked again. To measure a model
 afresh, for example a month later, move its logs out of
 `/var/lib/mostlyright/logs` into a folder of their own and start a session.
 Do not delete them: they are the evidence for the page that was shown before.
+Their published copies stay on the site, and the page of data says that the
+tables have no answer from them.
 
 ## Stopping and removing
 

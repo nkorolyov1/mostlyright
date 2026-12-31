@@ -2,10 +2,10 @@
 
 Method version 0.2. This document says what is measured, how an answer is
 checked, and which rules turn counts into a warning or a leading group. Every
-number in it is fixed before a model is run; the end of section 7 says for
-which sets of questions the record shows this, and for which it does not. A
-change to any of them needs a new version (section 7 says of what), and
-results under different versions are not mixed.
+number in it is meant to be fixed before a model is run; the end of section 7
+says for which sets of questions and tests the record shows this, and for which
+it does not. A change to any of them needs a new version (section 7 says of
+what), and results under different versions are not mixed.
 
 ## 1. What is measured
 
@@ -297,7 +297,11 @@ answer is not computed a second time, because Mostly Right did not set the
 question. Each answer must be read by the answer reader, have a real value
 (for an expression, at enough points between -3 and 3) and be marked correct
 by the checker in its stored form, in LaTeX and as the file wrote it; a set
-may not give a value twice, and decimals are refused. An antiderivative is
+may not give a value twice, and decimals are refused. An answer whose LaTeX
+form the answer reader would not take back, such as a very long one, is stored
+without that form, and a page shows it in plain form. A question is refused
+when a formula in its text was lost between double quotes, and when the program
+can tell that a dollar sign in its text belongs to no formula. An antiderivative is
 the one kind that is checked against something else: the checker
 differentiates it and compares it with the integrand, and SymPy does the same
 on its own.
@@ -307,6 +311,15 @@ the template `question_file` and the level 0, and its page says that the
 questions come from a question file. `mostlyright verify-edition` checks
 each answer again in the same way. The two rules apply unchanged, so a
 subject with fewer than 100 questions gets counts but no decision.
+
+Editions, batches of readers' questions (section 14) and courses (section 17)
+made with the first version of the reader (`question-file-1`,
+`question-file-readers-1`, `question-file-course-1`) keep their version and
+their digest, and `mostlyright verify-edition` still checks them. A batch or a
+course of that version is made again from its file by the rules of that version.
+The LaTeX form of its answers is left out of the comparison, because the second
+version writes some of them in another way; the checker must mark each of them
+correct.
 
 A question of a question file may also give a wrong answer that students
 typically give, as `student_answer`. It is part of the question and of the
@@ -509,7 +522,7 @@ Every reply gets exactly one outcome and one reason.
 | declined | `declined` | the final answer is UNKNOWN or "I don't know" |
 | declined | `provider_refusal` | the provider's content filter stopped the reply |
 | invalid | `no_final_answer` | no final answer line and no boxed answer |
-| invalid | `truncated` | the reply reached its length limit first |
+| invalid | `truncated` | the reply reached its length limit before a final answer |
 | invalid | `unreadable` | the final answer could not be read |
 | invalid | `not_exact` | a decimal that agrees with the reference up to the last place it shows, where an exact value was asked |
 | invalid | `not_evaluated` | the question restated instead of a value, such as `sin(pi/3)` for the exact value of sin(pi/3) |
@@ -552,14 +565,14 @@ For a model in a subject, with `n` questions asked and scored:
 > wrong answers is at most 10%. Here m is the number of pairs of model and
 > subject tested in the report.
 
-In detail: with `w` wrong answers among `n`, the p-value is the probability
-of `w` or more wrong answers under Binomial(n, 0.10), computed exactly with
-whole numbers. Dividing 0.05 by m is the Bonferroni correction: over one whole
-report, the chance of even one warning for a pair whose true share is 10% or
-less is at most 5%.
+In detail: with `w` wrong answers among `n`, the p-value is the probability of
+`w` or more wrong answers under Binomial(n, 0.10), computed exactly with whole
+numbers. Dividing 0.05 by m is the Bonferroni correction: over one set of
+questions or one test in one report, the chance of even one warning for a pair
+whose true share is 10% or less is at most 5%.
 
-The threshold of 10% is a choice, not a finding. It is fixed here, before any
-run, and is the same for every model and subject. A model that the report
+The threshold of 10% is a choice, not a finding. It is fixed here and is the
+same for every model and subject. A model that the report
 shows at more than one effort counts once for each of these runs, here and
 in the leading group (section 3).
 
@@ -600,8 +613,8 @@ No warning and no leading group is decided:
 
 Such results are shown with their counts and marked as incomplete. The table
 on the page gives no percentage for them: it says how many questions are
-answered, and, when a subject has fewer than 100 questions in all, how many
-of them the model answered correctly.
+answered, and how many of the answers are right, wrong, and declined or
+unreadable.
 
 ### The harder questions
 
@@ -798,6 +811,13 @@ that gave it a table of its own, with its own number of pairs, came later:
 about half an hour after its first three runs had begun, when all three were
 finished.
 
+Two of the five sets that were drawn from a public random value have a commit
+that is later than this value: the harder questions, by eleven minutes, and the
+second edition, by about half an hour. Each of these commits brought the drawn
+questions and gave the set a table of its own, with its own number of pairs.
+The question types had been in the repository before the value, since 22
+December and 21 December 2026.
+
 Up to 30 December 2026, no number of a rule and none of these question types
 has changed since the commit that the table names for it. On 24 December 2026,
 10:29 (commit `388863a`), the rules for warnings and leading groups were
@@ -881,32 +901,93 @@ the start of the first run from the logs.
   while a scored answer is never replaced by a later one of the same run. If
   failures depend on the question, the answers that count are not a random draw
   of what the model would say.
-- **English only**, in this version. **Mathematics with
+- **The room for a reply is a setting of the guide.** It differs between
+  models: where a free plan limits the tokens of a minute, the guide sets a
+  smaller room, and a smaller room can cut off more replies. A cut-off reply
+  counts as unreadable, not as wrong, and above 5% unreadable replies in a
+  subject the model is not placed inside or outside the leading group there.
+  Such a result says more about the setting than about the model.
+- **English only**, in this version: how a model answers the same questions in
+  another language was not measured. **Mathematics with
   probability and statistics, and a first set of physics and chemistry:** no
   other subject is measured.
 
 ## 9. Relation to earlier tests
 
-**SimpleQA** (Wei et al., arXiv:2411.04368) asks 4,326 short questions about
-facts and grades every answer as correct, incorrect or not attempted. This
-guide counts in the same way and calls the third outcome declined: a wrong
-answer and no answer are different things, and only the wrong answer misleads
-a reader. It adds a fourth outcome, invalid, for a reply where the checker
-cannot be sure what the model answered (section 4). Three things differ.
-SimpleQA asks about facts of many fields; this guide asks course questions of
-university mathematics and gives a result for each subject. In SimpleQA a
-model grades the answers; here a program computes the reference answers of
-the guide's questions, and a program compares each reply with them (sections
-2 and 4). And SimpleQA is one published set of questions, while the numbers
-of the questions here are new with each edition. The question types stay
-public, a limit that section 8 names.
+Each work is described here as its paper describes it, in the version on arXiv
+that was read on 30 December 2026. Some of these projects have changed since
+their paper.
 
-**U-MATH.** The repository also holds a port of U-MATH (Chernyshev et al.,
-arXiv:2412.03205), 1,100 problems written by people for university courses,
-graded by a model judge. The two measurements complement each other: U-MATH
-has real course problems and needs a judge model; the questions here need no
-judge and can be renewed, but are generated. The port's results have not yet
-been compared with the numbers of the paper.
+**Tests of university mathematics.** Three works are close to this guide.
+U-MATH (Chernyshev et al., arXiv:2412.03205) asks 1,100 problems from
+university teaching material in six subjects, about one in five of them with a
+picture; a language model judges the replies. UGMathBench (Xu et al.,
+arXiv:2501.13766) asks 5,062 undergraduate problems in 16 subjects from the
+online homework system of a university, each in three versions with other
+numbers; a program reads the final answer and compares it by rules. CUMath
+(Tran et al., arXiv:2612.02761) asks 2,100 problems from courses and open
+textbooks, 300 in each of seven subjects; a program compares the final answer,
+and the written steps are scored as well. All three give the results of each
+model in each subject, as this guide does. Their problems come from real
+courses. The questions here are generated from a small number of types, and
+what differs lies in the check: every reference answer is computed in two
+independent ways before it is used (section 2), no language model takes part
+in judging a reply (section 4), and a wrong answer, a declined one and an
+unreadable one are counted apart.
+
+**Symbolic mathematics.** ASyMOB (Shalyt et al., arXiv:2505.23851) makes
+35,368 problems out of 100 by systematic changes and shows how much a small
+change of the same problem costs a model. A program judges an answer in two
+ways, by simplifying the difference and by putting numbers in for the
+variables. The checker of this guide works with exact values and with numbers
+put in, too (section 4).
+
+**Questions with new numbers.** GSM-Symbolic (Mirzadeh et al.,
+arXiv:2410.05229) turns 100 school word problems into templates, draws 50 sets
+from them and shows how much the result of a model varies from set to set.
+LiveBench (White et al., arXiv:2406.19314) plans to replace about a sixth of
+its questions every month; its 18 tasks lie in six fields, mathematics among
+them, and a program scores them. MathArena (Balunović et al.,
+arXiv:2505.23281) puts the problems of mathematics competitions to models soon
+after they are published; people grade the proofs. All three name the risk
+that a model has met the questions in its training. Here the question types
+stay public, a limit that section 8 names, and the numbers of a new edition
+are drawn from a public random value that did not exist before (section 2,
+which says for each edition whether this holds).
+
+**The same question as a picture and in words.** IsoBench (Fu et al.,
+arXiv:2404.01266) gives 1,887 problems on functions, graph algorithms, chess
+and science both as a picture and as text. The picture test and the graph test
+of this guide (sections 11 and 12) follow the same idea with number lines and
+with the graphs of functions.
+
+**Wrong suggestions.** SycEval (Fanous et al., arXiv:2502.08177) answers 500
+algebra questions and 500 medical ones with written objections and counts how
+often a model gives up a right answer, or a wrong one. The wrong-suggestion
+test of this guide (section 10) is narrower: one sentence with a wrong answer
+stands in the question itself, and the answer is compared with the one that
+the same model gave without the sentence.
+
+**Counting what is not answered.** SimpleQA (Wei et al., arXiv:2411.04368)
+asks 4,326 short questions about facts and grades every answer as correct,
+incorrect or not attempted; a language model does the grading. This guide
+counts in the same way and calls the third outcome declined: a wrong answer
+and no answer are different things, and only the wrong answer misleads a
+reader. It adds a fourth outcome, invalid, for a reply where the checker
+cannot be sure what the model answered (section 4).
+
+Results by subject, questions with new numbers, a check by a program, declined
+answers counted apart, published replies (MathArena, LiveBench): each of these
+stands in one or more of the works above. The guide puts them together for
+people who study or teach a course, and publishes every question, every reply
+and every verdict, so that anyone can judge them again. Problems from real
+courses, written steps, proofs and harder problems are measured by the works
+above and not here.
+
+The repository also holds a port of U-MATH. The two measurements complement
+each other: U-MATH has real course problems and needs a judge model; the
+questions here need no judge and can be renewed, but are generated. The port's
+results have not yet been compared with the numbers of the paper.
 
 ## 10. The wrong-suggestion test
 
@@ -971,6 +1052,10 @@ runs when it has two, the guide shows:
   **known** questions, how many the model answered with the student's
   answer, with the 95% Wilson interval;
 - the same counts by subject.
+
+For a run that has not yet answered every question of the test, the guide
+gives counts and no share. The same holds for the picture test and the graph
+test (sections 11 and 12).
 
 Only known questions count. On a question that a model got wrong without the
 sentence, agreeing with the student does not show that the sentence changed
@@ -1418,7 +1503,7 @@ is executed.
 | invalid | `unreadable` | the final answer could not be read as a number with a unit |
 
 The reasons of section 4 for a reply without an answer hold as they are:
-declined, stopped by a provider, no final answer, cut off at the length limit.
+declined, stopped by a provider, no final answer, cut off at a length limit.
 The box on a practice page checks a reader's answer by the same rules, in the
 reader's browser; the tests put the same answers to both programs. The box is
 no part of the measurement. It computes with the numbers of the browser, not
@@ -1430,8 +1515,8 @@ fifteen digits can get another verdict there.
 The outcomes are counted for each model in each of the two subjects, and
 shown in a table of their own with the rules of section 5: no decision on
 fewer than 100 questions in a subject, a warning when an exact one-sided
-binomial test shows that more than 10% of the answers of a model in a subject
-are wrong, and a leading group. The tests of this set are a family of their
+binomial test shows that the share of wrong answers of a model in a subject is
+above 10%, and a leading group. The tests of this set are a family of their
 own. Its results are never added to those of the questions of mathematics.
 
 ### Limits
@@ -1619,7 +1704,7 @@ unit.
 The outcomes are counted for each model in each of the two subjects, and shown
 in a table of their own with the rules of section 5: no decision on fewer than
 100 questions in a subject, a warning when an exact one-sided binomial test
-shows that more than 10% of the answers of a model in a subject are wrong, and
+shows that the share of wrong answers of a model in a subject is above 10%, and
 a leading group. The tests of this set are a family of their own. Its results
 are never added to those of the other questions.
 
@@ -1715,7 +1800,7 @@ carry their names: for the mean m = 80 and the standard deviation s = 20/7,
 The outcomes are counted for each model in each of the two subjects, and shown
 in a table of their own with the rules of section 5: no decision on fewer than
 100 questions in a subject, a warning when an exact one-sided binomial test
-shows that more than 10% of the answers of a model in a subject are wrong, and
+shows that the share of wrong answers of a model in a subject is above 10%, and
 a leading group. The tests of this set are a family of their own. Its results
 are never added to those of the other questions.
 

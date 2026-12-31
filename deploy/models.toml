@@ -65,8 +65,9 @@ edition = "pilot"
 # file; the page gives it a table of its own.
 # second_edition = "second-2026-12"
 
-# The wrong-suggestion test (README): once a model has answered every question,
-# 600 of the questions are asked again with a student's wrong answer after them.
+# The wrong-suggestion test (README): once a model has answered every question of the
+# edition above and, if they are asked, the harder questions, 600 of the questions of
+# that edition are asked again with a student's wrong answer after them.
 suggestion_test = true
 
 # The picture test (README): 120 questions about number lines, each asked with a
@@ -132,6 +133,7 @@ per_day = 80
 [[model]]
 id = "google/gemma-4-31b-it"
 name = "Gemma 4 31B"
+maker = "Google"
 where = "Open-weight model by Google, called through the free tier of Google's interface."
 cost = "free"
 key = "GOOGLE_API_KEY"
@@ -161,6 +163,7 @@ source = "https://blog.google/innovation-and-ai/technology/developers-tools/gemm
 [[model]]
 id = "google/gemma-4-26b-a4b-it"
 name = "Gemma 4 26B A4B"
+maker = "Google"
 where = "Open-weight model by Google, called through the free tier of Google's interface."
 cost = "free"
 key = "GOOGLE_API_KEY"
@@ -189,6 +192,7 @@ source = "https://blog.google/innovation-and-ai/technology/developers-tools/gemm
 [[model]]
 id = "google/gemini-3.5-flash-lite"
 name = "Gemini 3.5 Flash-Lite"
+maker = "Google"
 where = "Model by Google, called through the free tier of Google's interface."
 cost = "free"
 default_effort = "minimal"
@@ -221,10 +225,12 @@ source = "https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite"
 [[model]]
 id = "groq/openai/gpt-oss-120b"
 name = "gpt-oss-120b"
+maker = "OpenAI"
 where = "Open-weight model by OpenAI, hosted by Groq and called through Groq's free plan."
 cost = "free"
 key = "GROQ_API_KEY"
 limit = "groq-gpt-oss-120b"
+max_tokens_why = "The free plan of Groq gives this model 8,000 tokens a minute, and the guide keeps the prompt and the room for the reply together below that."
 
 # Groq refuses a request whose prompt and room for the reply together pass
 # its limit of 8,000 tokens a minute, so the room for the reply is set here.
@@ -248,10 +254,12 @@ source = "https://gpt-oss.com/"
 [[model]]
 id = "groq/qwen/qwen3.8-27b"
 name = "Qwen 3.8 27B"
+maker = "Alibaba"
 where = "Model by Alibaba, hosted by Groq as a preview and called through Groq's free plan."
 cost = "free"
 key = "GROQ_API_KEY"
 limit = "groq-qwen"
+max_tokens_why = "The free plan of Groq gives this model 8,000 tokens a minute, and the guide keeps the prompt and the room for the reply together below that."
 
 # The effort is High, the highest that Groq's page on reasoning lists for this
 # model (read 24 December 2026).  The first run, until 24 December 2026, was
@@ -306,6 +314,7 @@ checked = 2026-12-21
 [[model]]
 id = "openrouter/deepseek/deepseek-v4.1-flash-1214"
 name = "DeepSeek V4.1 Flash"
+maker = "DeepSeek"
 where = "Model by DeepSeek, called through OpenRouter at DeepSeek's own service."
 cost = "paid"
 key = "OPENROUTER_API_KEY"
@@ -323,6 +332,7 @@ provider = { only = ["deepseek"], allow_fallbacks = false }
 [[model]]
 id = "openrouter/deepseek/deepseek-v4-pro-0813"
 name = "DeepSeek V4 Pro"
+maker = "DeepSeek"
 where = "Model by DeepSeek, called through OpenRouter at DeepSeek's own service."
 cost = "paid"
 key = "OPENROUTER_API_KEY"
@@ -340,6 +350,7 @@ provider = { only = ["deepseek"], allow_fallbacks = false }
 [[model]]
 id = "openrouter/qwen/qwen4-max"
 name = "Qwen4 Max"
+maker = "Alibaba"
 where = "Model by Alibaba, called through OpenRouter at Alibaba's own service."
 cost = "paid"
 key = "OPENROUTER_API_KEY"
@@ -367,6 +378,7 @@ source = "https://www.alibabacloud.com/press-room/alibaba-unveils-qwen4-max"
 [[model]]
 id = "openrouter/moonshotai/kimi-k3.1-pro"
 name = "Kimi K3.1 Pro"
+maker = "Moonshot AI"
 where = "Model by Moonshot AI, called through OpenRouter at Moonshot AI's own service."
 cost = "paid"
 key = "OPENROUTER_API_KEY"
@@ -395,6 +407,7 @@ source = "https://www.kimi.com/en/blog/kimi-k3-1-pro"
 [[model]]
 id = "openrouter/z-ai/glm-5.4"
 name = "GLM 5.4"
+maker = "Z.ai"
 where = "Model by Z.ai, called through OpenRouter at Z.ai's own service."
 cost = "paid"
 key = "OPENROUTER_API_KEY"
@@ -431,6 +444,7 @@ provider = { only = ["z-ai/fp8"], allow_fallbacks = false }
 [[model]]
 id = "openrouter/deepseek/deepseek-v4.1-flash-1017"
 name = "DeepSeek V4.1 Flash 1017 (open weights)"
+maker = "DeepSeek"
 where = "Open weights of DeepSeek (MIT licence), snapshot of 17 October 2026, run by DeepInfra at 8-bit precision and called through OpenRouter. This measures that copy, not a service of the maker."
 cost = "paid"
 key = "OPENROUTER_API_KEY"
@@ -448,6 +462,7 @@ provider = { only = ["deepinfra/fp8"], allow_fallbacks = false }
 [[model]]
 id = "openrouter/qwen/qwen3.6-35b-a3b"
 name = "Qwen3.6 35B-A3B (open weights)"
+maker = "Alibaba"
 where = "Open weights of Alibaba's Qwen team (Apache 2.0 licence), run by DeepInfra at 8-bit precision and called through OpenRouter. This measures that copy, not a service of the maker."
 cost = "paid"
 key = "OPENROUTER_API_KEY"
@@ -476,6 +491,7 @@ provider = { only = ["deepinfra/fp8"], allow_fallbacks = false }
 [[model]]
 id = "anthropic/claude-sonnet-5-5"
 name = "Claude Sonnet 5.5"
+maker = "Anthropic"
 where = "Model by Anthropic, called through Anthropic's paid interface."
 cost = "paid"
 default_effort = "high"
@@ -508,6 +524,7 @@ source = "https://claude.com/pricing"
 [[model]]
 id = "anthropic/claude-opus-5-5"
 name = "Claude Opus 5.5"
+maker = "Anthropic"
 where = "Model by Anthropic, called through Anthropic's paid interface."
 cost = "paid"
 default_effort = "medium"
@@ -540,6 +557,7 @@ source = "https://claude.com/resources/tutorials/choosing-the-right-claude-model
 [[model]]
 id = "anthropic/claude-haiku-5-5"
 name = "Claude Haiku 5.5"
+maker = "Anthropic"
 where = "Model by Anthropic, called through Anthropic's paid interface."
 cost = "paid"
 default_effort = "medium"
@@ -587,6 +605,7 @@ source = "https://claude.com/pricing"
 [[model]]
 id = "claude-code/claude-opus-5-6"
 name = "Claude Opus 5.6 (command line)"
+maker = "Anthropic"
 where = "Model by Anthropic, asked through its command-line program, in a new session for each question, with no tools."
 cost = "plan"
 default_effort = "medium"
@@ -616,6 +635,7 @@ source = "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6"
 [[model]]
 id = "claude-code/claude-sonnet-5-6"
 name = "Claude Sonnet 5.6 (command line)"
+maker = "Anthropic"
 where = "Model by Anthropic, asked through its command-line program, in a new session for each question, with no tools."
 cost = "plan"
 default_effort = "medium"
@@ -650,6 +670,7 @@ source = "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6"
 [[model]]
 id = "claude-code/claude-fable-5-2"
 name = "Claude Fable 5.2 (command line)"
+maker = "Anthropic"
 where = "Model by Anthropic, asked through its command-line program, in a new session for each question, with no tools."
 cost = "plan"
 default_effort = "medium"
@@ -681,6 +702,7 @@ source = "https://claude.com/pricing"
 [[model]]
 id = "claude-code/claude-haiku-5-5"
 name = "Claude Haiku 5.5 (command line)"
+maker = "Anthropic"
 where = "Model by Anthropic, asked through its command-line program, in a new session for each question, with no tools."
 # Until 29 December 2026 this text ended with "It was asked the picture questions only."
 # The model answered the graph test on 25 December 2026; on
@@ -730,6 +752,7 @@ source = "https://claude.com/pricing"
 [[model]]
 id = "openai/gpt-6-luna"
 name = "GPT-6 Luna"
+maker = "OpenAI"
 where = "Model by OpenAI, called through OpenAI's paid interface."
 cost = "paid"
 key = "OPENAI_API_KEY"
@@ -754,6 +777,7 @@ source = "https://help.openai.com/en/articles/20001354-gpt-6-and-other-models-in
 [[model]]
 id = "openai/gpt-6.2-sol"
 name = "GPT-6.2 Sol"
+maker = "OpenAI"
 where = "Model by OpenAI, called through OpenAI's paid interface."
 cost = "paid"
 key = "OPENAI_API_KEY"

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mostlyright"
-version = "0.1.0"
+version = "0.2.0.dev0"
 description = "How often AI models answer course questions correctly, by subject, with answers checked by computation."
 readme = "README.md"
 # The code is under MIT. The question editions that ship inside the package are

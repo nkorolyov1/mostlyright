@@ -291,9 +291,9 @@ of models with which the guide is made.
 ### `references`: has any model answered as the reference says?
 
 A reference can be wrong. A question that no model has answered as its
-reference says is hard, or its reference is wrong, so these questions are
-listed. The list is for reading: no program changes or removes a question
-because of it.
+reference says can be a hard one, its replies can be unreadable or cut off, or
+its reference can be wrong, so these questions are listed. The list is for
+reading: no program changes or removes a question because of it.
 
 The parts are named as in the column `part` of `answers.csv.gz`. The
 wrong-suggestion test has no entry, because it asks questions of another part
