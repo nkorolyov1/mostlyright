@@ -904,7 +904,30 @@ def _position(value: float, top: float) -> str:
     return f"{100 * min(value, top) / top:.2f}%"
 
 
-def banner(report: Report) -> str:
+def _until_note(report: Report, *, alone: bool) -> str:
+    """Return the note above a page that later logs are not in it; empty when all were taken."""
+    if report.until is None:
+        return ""
+    # Its style stands in the note: a page of all the logs, which has no such note, needs none.
+    return (
+        '<div role="note" style="background:var(--notice);color:var(--notice-ink);'
+        'font:600 .9375rem/1.45 var(--sans)"><div class="wrap" style="padding-top:.75rem;'
+        f'padding-bottom:.75rem">{"This page shows" if alone else "These pages show"} the results '
+        f"from the logs that were begun by the end of {long_date(report.until)} (UTC), with every "
+        "answer in them.</div></div>"
+    )
+
+
+def banner(report: Report, *, alone: bool = True) -> str:
+    """Return the notes above a page: which logs its results are from, and that they are simulated.
+
+    Each is empty for a report of all the logs and for real models.  The first note speaks of
+    this page, or without `alone` of all the pages: one of them need not show a result.
+    """
+    return f"{_until_note(report, alone=alone)}{_simulated_note(report)}"
+
+
+def _simulated_note(report: Report) -> str:
     """Return the note above a page that its results are simulated; empty for real models."""
     if report.simulated == "none":
         return ""
@@ -6004,9 +6027,14 @@ def render_feed(report: Report, daily: Daily, *, author: str | None = None) -> s
 
 
 def version_day(report: Report, daily: Daily | None) -> str:
-    """Return the day (UTC) of the page as it is written: the day of its question of the day."""
+    """Return the day (UTC) of the page as it is written: the day of its question of the day.
+
+    A page with the results of an earlier day has that day (see `report.Report.until`).
+    """
     from .report import utc_day
 
+    if report.until is not None:
+        return report.until
     return daily.today if daily is not None else utc_day(report.latest_run)
 
 

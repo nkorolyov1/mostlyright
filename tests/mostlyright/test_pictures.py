@@ -70,6 +70,8 @@ from mostlyright.simulate import PROFILES, Profile, planned_picture_counts, resp
 from mostlyright.site import Site, render_site
 from mostlyright.stats import binomial_upper_tail, smallest_count_with_tail_below
 
+from .test_harder_table import apart_from
+
 ALL = sum(ASKED.values())
 METHOD = Path(__file__).resolve().parents[2] / "docs" / "METHOD.md"
 
@@ -456,9 +458,10 @@ def test_the_guide_is_the_same_with_and_without_the_test(
     assert alone.pictures is None
     assert "pictures" not in json.loads(to_json(alone))
     # The labels and the efforts cover the models of every part, the picture test included.
-    ignore = {"pictures", "labels", "efforts"}
+    ignore = {"labels", "efforts"}
     first = {key: value for key, value in asdict(alone).items() if key not in ignore}
-    assert first == {key: value for key, value in asdict(report).items() if key not in ignore}
+    without = asdict(apart_from(report, "pictures"))
+    assert first == {key: value for key, value in without.items() if key not in ignore}
     page = render_page(alone)
     assert 'id="pictures"' not in page
     assert "picture test" not in page
@@ -620,7 +623,7 @@ def test_the_picture_test_comes_last_and_only_for_models_that_see(
     assert f"; picture test finished, {ALL} of {ALL}, {ALL} asked now" in output
     assert "mockllm/reads: finished" in output
     assert len(read_parts(logs, PICTURE_TASK_NAME)[0]) == 1
-    published = {path.name for path in (site / "logs").iterdir()}
+    published = {path.name for path in (site / "logs").glob("*.eval")}
     assert published == {path.name for path in logs.iterdir()}
     assert (site / "pictures" / "index.html").is_file()
     status = json.loads((state / "status.json").read_text(encoding="utf-8"))

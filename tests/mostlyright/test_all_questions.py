@@ -1133,7 +1133,9 @@ def test_the_files_of_the_editions_are_beside_the_page(
         '<a href="#questions">The questions</a>',
         '<a href="../feed.xml">feed.xml</a>',
     ]
-    assert tiles[2][1] == "Every question with its right answer, one file for each edition."
+    assert tiles[2][1] == (
+        "The questions of each edition with their right answers, one file for each."
+    )
     # The page Cite names the editions, too, but has no word on their files.
     assert "Its file" not in (site / "cite" / "index.html").read_text(encoding="utf-8")
 

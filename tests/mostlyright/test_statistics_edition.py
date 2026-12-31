@@ -79,6 +79,8 @@ from mostlyright.simulate import PROFILES, planned_counts, responder
 from mostlyright.site import render_site
 from mostlyright.tasks import form_hint
 
+from .test_harder_table import apart_from
+
 ROOT = Path(__file__).resolve().parents[2]
 METHOD = ROOT / "docs" / "METHOD.md"
 IN_DEMO, IN_HARDER, IN_UNITS = 120, 30, 20
@@ -254,9 +256,9 @@ def test_the_sets_are_never_added_up(logs: Path, files: dict[str, Path]) -> None
     every = _collect(logs, files, *files)
     assert alone.statistics is None
     # Every other table is the same with and without this set.
-    assert replace(both, statistics=None, skipped=[]) == replace(alone, skipped=[])
+    assert replace(apart_from(both, "statistics"), skipped=[]) == replace(alone, skipped=[])
     without = _collect(logs, files, "harder", "units", "geometry", "second")
-    assert replace(every, statistics=None, skipped=[]) == replace(without, skipped=[])
+    assert replace(apart_from(every, "statistics"), skipped=[]) == replace(without, skipped=[])
     names = ["harder", "units", "geometry", "statistics", "second"]
     assert [name for name, _ in editions(every)] == names == list(EDITIONS)
     statistics = every.statistics

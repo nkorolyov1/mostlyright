@@ -1,7 +1,9 @@
 """The guide: read evaluation logs, apply the rules and write the results.
 
 The report is a pure function of the logs it is given: it contains no clock
-time of its own, so the same logs always give the same report.
+time of its own, so the same logs always give the same report.  What a
+published report says of itself, the day of its version among it, is given to
+it by the command that publishes it (see `about_guide`).
 
 A run may be made in several parts, for example when a provider allows only
 so many requests in a day.  Logs of the same model with the same settings are
@@ -22,24 +24,30 @@ so do logs of the graph test.
 
 from __future__ import annotations
 
+import csv
+import io
 import json
-import zipfile
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from fractions import Fraction
+from functools import cache
+from itertools import combinations
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
 from inspect_ai.log import list_eval_logs, read_eval_log, read_eval_log_sample_summaries
 
+from . import __version__
 from .answers.quantity import QUANTITY_TOLERANCE
 from .graphs import GRAPH_VERSION
 from .graphs import KINDS as GRAPH_KINDS
 from .graphs import TEMPLATES as GRAPH_TEMPLATES
-from .naming import earlier_name
+from .log_files import begun_after, check, local_file
+from .naming import NAME, PROGRAM, TITLE, earlier_name
 from .pictures import PICTURE, PICTURE_VERSION, RECORD, WORDS
+from .published import without_accounts
 from .questions import LEVELS, SUBJECTS, Question
 from .rules import (
     DEFAULT_RULES,
@@ -75,6 +83,8 @@ SUGGESTION_TASK_NAME = "mostlyright_suggestion"
 SUGGESTION_SCORER_NAME = "suggestion_check"
 PICTURE_TASK_NAME = "mostlyright_pictures"
 GRAPH_TASK_NAME = "mostlyright_graphs"
+#: The tasks of the further tests, whose logs lie beside those of the guide.
+TEST_TASK_NAMES = (SUGGESTION_TASK_NAME, PICTURE_TASK_NAME, GRAPH_TASK_NAME)
 OUTCOMES = ("correct", "incorrect", "declined", "invalid")
 SIMULATED_PREFIX = "mockllm/"
 #: What the identifier of a model that is asked with a subscription begins with.  It
@@ -127,8 +137,8 @@ _EFFORT_NAMES = {"xhigh": "Extra-high", "none": "No"}
 #: argument is never shown.
 _SECRET_WORDS = ("key", "token", "secret", "password")
 
-#: What reading a log that is damaged, or still being written, can raise.
-_UNREADABLE = (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile)
+#: What the report says first of a log that could not be read (see `read_parts`).
+NOT_READ = "could not be read"
 
 
 class ReportError(Exception):
@@ -337,6 +347,17 @@ class Share:
     high: float
 
 
+@dataclass(frozen=True, slots=True)
+class Counts:
+    """How many scored answers some questions of a subject have, and by what the checker found."""
+
+    scored: int
+    correct: int
+    incorrect: int
+    declined: int
+    invalid: int
+
+
 @dataclass(slots=True)
 class SubjectResult:
     """One model in one subject."""
@@ -353,6 +374,10 @@ class SubjectResult:
     incorrect_of_answered: Share | None
     warning: WarningDecision | None = None
     leading: LeaderDecision | None = None
+    #: The counts of the subject by type of question and by level.  None for all subjects
+    #: together and in the tests with pictures, which are not split in this way.
+    types: dict[str, Counts] | None = None
+    levels: dict[str, Counts] | None = None
 
 
 @dataclass(slots=True)
@@ -429,6 +454,63 @@ class Report:
     #: For every model, the efforts of its runs in any part of the guide, the highest
     #: first.  A model with more than one is named with its effort wherever a run is meant.
     efforts: dict[str, list[str]] = field(default_factory=dict)
+    #: For each set of questions, how many models have answered them as their reference
+    #: says, by the names that the file of the answers gives the sets (see `ANSWER_PARTS`).
+    #: Only the report of the guide has it, for all its parts.
+    references: dict[str, Agreement] | None = None
+    #: What a published report says of itself (see `about_guide`).  It does not follow from
+    #: the logs, so a report that was only collected from them has none.
+    about: dict[str, Any] | None = None
+    #: Every two runs of one model in `models`, compared question by question.
+    effort_pairs: list[EffortPair] = field(default_factory=list)
+    #: The last day (UTC) of which logs were taken, when a day was named (see `read_parts`).
+    #: Only the report of the guide has it, for all its parts.
+    until: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EffortPair:
+    """Two runs of one model at two efforts, by the questions on which only one is wrong.
+
+    It counts the questions to which both runs have a scored answer.  These are counts and no
+    test: the guide does not test whether the efforts of a model differ.
+    """
+
+    model: str
+    #: The texts that name the two runs (see `row_key`), in the order of the report.
+    first: str
+    second: str
+    #: The questions that both have answered, and those answered wrongly by the first run
+    #: only, by the second only and by both.
+    questions: int
+    wrong_only_first: int
+    wrong_only_second: int
+    wrong_in_both: int
+
+
+@dataclass(slots=True)
+class Agreement:
+    """How many models have answered the questions of a set as their reference says.
+
+    The reference is the right answer that the guide holds for a question.  A model counts
+    once for a question, also when it was asked at two efforts.
+    """
+
+    #: The questions with an answer in the tables, and how many of them at least one, two
+    #: and three models have answered as their reference says.
+    questions: int
+    as_reference: dict[str, int]
+    #: How many models have answered a question as its reference says, where they are fewest.
+    fewest_models: int
+    #: The questions that no model has answered as their reference says: they are hard, the
+    #: replies to them are unreadable or cut off, or their reference is wrong.
+    by_no_model: list[str]
+    #: The questions on which two or more models gave the same other answer, with that answer
+    #: and the models.
+    same_other_answer: list[dict[str, Any]]
+    #: The questions that were answered as their reference says by models of one maker only.
+    #: None when the maker of such a model is not known (see `registry`).
+    one_maker: int | None = None
 
 
 @dataclass(slots=True)
@@ -499,6 +581,19 @@ class SuggestionReport:
     tested: int
 
 
+@dataclass(frozen=True, slots=True)
+class TwoWays:
+    """One run of a test with pictures: where only one of its two ways of asking went wrong.
+
+    It counts the questions with a scored answer in both ways.
+    """
+
+    questions: int
+    wrong_only_with_picture: int
+    wrong_only_in_words: int
+    wrong_in_both: int
+
+
 @dataclass(slots=True)
 class PictureResult:
     """One model in the picture test."""
@@ -523,6 +618,8 @@ class PictureResult:
     #: The effort of the run and the text that names it, as in `ModelResult`.
     effort: str = ""
     row: str = ""
+    #: The two ways of asking compared, question by question.
+    two_ways: TwoWays | None = None
 
 
 @dataclass(slots=True)
@@ -537,6 +634,8 @@ class PictureReport:
     warnings: list[dict[str, Any]]
     #: The number of models on which the warning rule was applied.
     tested: int
+    #: Every two runs of one model, compared by their answers to the questions with a picture.
+    effort_pairs: list[EffortPair] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -563,6 +662,8 @@ class GraphResult:
     #: The effort of the run and the text that names it, as in `ModelResult`.
     effort: str = ""
     row: str = ""
+    #: The two ways of asking compared, question by question.
+    two_ways: TwoWays | None = None
 
 
 @dataclass(slots=True)
@@ -577,6 +678,8 @@ class GraphReport:
     warnings: list[dict[str, Any]]
     #: The number of models on which the warning rule was applied.
     tested: int
+    #: Every two runs of one model, compared by their answers to the questions with a picture.
+    effort_pairs: list[EffortPair] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -770,14 +873,7 @@ def _read_header(info: Any, task: str = TASK_NAME) -> Part | None:
         log_file=Path(str(info.name)).name,
         created=str(log.eval.created),
         status=str(log.status),
-        condition=Condition(
-            edition=str(metadata["edition"]),
-            edition_sha256=str(metadata["edition_sha256"]),
-            generator_version=str(metadata.get("generator_version", "")),
-            prompt_version=str(metadata.get("prompt_version", "")),
-            method_version=str(metadata.get("method_version", "")),
-            decline_option=bool(metadata.get("decline_option", True)),
-        ),
+        condition=_condition(metadata),
         edition_subjects=dict(metadata.get("edition_subjects") or {}),
         settings=settings,
         versions=dict(log.eval.packages or {}),
@@ -795,6 +891,18 @@ def _read_header(info: Any, task: str = TASK_NAME) -> Part | None:
             or {}
         ),
         completed=str(log.stats.completed_at or "") if log.stats else "",
+    )
+
+
+def _condition(metadata: Mapping[str, Any]) -> Condition:
+    """Return the condition of a log, from what its header says of its task."""
+    return Condition(
+        edition=str(metadata["edition"]),
+        edition_sha256=str(metadata["edition_sha256"]),
+        generator_version=str(metadata.get("generator_version", "")),
+        prompt_version=str(metadata.get("prompt_version", "")),
+        method_version=str(metadata.get("method_version", "")),
+        decline_option=bool(metadata.get("decline_option", True)),
     )
 
 
@@ -854,34 +962,89 @@ def _read_answers(part: Part) -> None:
     )
 
 
+def _read_part(info: Any, task: str, until: str | None) -> Part | None:
+    """Read a log, or return None when it is of another task or was begun after the last day.
+
+    What is read is compared before that with the checksums in the file (see `check`).
+    """
+    file = local_file(str(info.name))
+    if file.is_file():
+        # In the address, Inspect would take the number sign of a folder C# for the end of the
+        # path, and find nothing.  A path it takes as it stands.
+        info = info.model_copy(update={"name": str(file)})
+    check(file)
+    part = _read_header(info, task)
+    if part is None or (until is not None and utc_day(part.created) > until):
+        return None
+    check(file, answers=True)
+    _read_answers(part)
+    return part
+
+
 def read_parts(
-    log_dir: str | Path, task: str = TASK_NAME
+    log_dir: str | Path, task: str = TASK_NAME, until: str | None = None
 ) -> tuple[list[Part], list[dict[str, str]]]:
     """Read every log of a task in a folder, oldest first.
 
     The task is the guide's own unless another is named, such as the
-    wrong-suggestion test.  A log that cannot be read is not an error of the
-    report: it is returned in the second list, with the reason, and the other
-    logs are used.
+    wrong-suggestion test.  With until, a day such as 2026-12-24, only the logs
+    are read that were begun by the end of that day in UTC, as in `history`: such
+    a log counts whole, with the answers that were given after it.
+
+    A log that cannot be read is not an error of the report: it is returned in
+    the second list, with the reason, and the other logs are used.
     """
     parts: list[Part] = []
     unread: list[dict[str, str]] = []
     for info in list_eval_logs(str(log_dir)):
         name = Path(str(info.name)).name
         try:
-            part = _read_header(info, task)
-            if part is not None:
-                _read_answers(part)
-        except _UNREADABLE as problem:
+            part = _read_part(info, task, until)
+        except Exception as problem:  # a damaged log can fail at any step of the reader
+            if until is not None and begun_after(name, until):
+                continue
             unread.append({
                 "log": name,
-                "why": f"could not be read ({type(problem).__name__}); it may be damaged, "
+                "why": f"{NOT_READ} ({type(problem).__name__}); it may be damaged, "
                 "or a run may still be writing it",
             })
             continue
         if part is not None:
             parts.append(part)
     return sorted(parts, key=lambda part: (part.began, part.created, part.log_file)), unread
+
+
+def unread_words(unread: Sequence[Mapping[str, str]]) -> tuple[str, str]:
+    """Return what a sentence on logs that are missing needs when some could not be read.
+
+    The first text stands behind the logs of which the sentence speaks, and the second behind
+    the sentence: it names a log and says what to do.  Both are empty when every log was read.
+    `unread` is what `read_parts` returned.
+    """
+    if not unread:
+        return "", ""
+    first, others = min(unread, key=lambda item: item["log"]), len(unread) - 1
+    more, copies = "", "a whole copy in its place"
+    if others:
+        more = f" {others:,} other log{'s' * (others != 1)} {NOT_READ} either."
+        copies = "whole copies in their places"
+    return " that can be read", f" {first['log']} {first['why']}.{more} Wait, or put {copies}."
+
+
+def no_log(log_dir: str | Path, every: Sequence[Part], unread: Sequence[Mapping[str, str]]) -> str:
+    """Say why a folder has no log with the questions of the guide.
+
+    `every` log of the task in it and those that are `unread` are given as `read_parts`
+    returned them.
+    """
+    can, note = unread_words(unread)
+    if every:
+        return (
+            f"Every log of the task {TASK_NAME} in {log_dir}{can} is of a set of questions that "
+            "was named to have a table of its own. For a report of that set alone, leave out "
+            f"what names it, such as the option --harder.{note}"
+        )
+    return f"There is no log of the task {TASK_NAME} in {log_dir}{can}.{note}"
 
 
 def join_runs(parts: list[Part], condition: Condition) -> tuple[list[Run], list[dict[str, str]]]:
@@ -975,6 +1138,17 @@ def _result(subject: str, answers: list[Answer], expected: int, rules: Rules) ->
     )
 
 
+def _counts_by(answers: Sequence[Answer], group: Callable[[Answer], str]) -> dict[str, Counts]:
+    """Return the counts of each group of answers, by the name that ``group`` gives it."""
+    found: dict[str, Counter[str]] = {}
+    for answer in answers:
+        found.setdefault(group(answer), Counter())[answer.outcome] += 1
+    return {
+        name: Counts(counts.total(), *(counts[outcome] for outcome in OUTCOMES))
+        for name, counts in sorted(found.items())
+    }
+
+
 def _model_result(run: Run, rules: Rules) -> ModelResult:
     by_subject: dict[str, list[Answer]] = {}
     for answer in run.answers.values():
@@ -984,6 +1158,9 @@ def _model_result(run: Run, rules: Rules) -> ModelResult:
         for subject in SUBJECTS
         if subject in by_subject
     }
+    for subject, result in subjects.items():
+        result.types = _counts_by(by_subject[subject], lambda answer: answer.template)
+        result.levels = _counts_by(by_subject[subject], lambda answer: str(answer.level))
     everything = list(run.answers.values())
     reasons: dict[str, Counter[str]] = {outcome: Counter() for outcome in OUTCOMES}
     notes: Counter[str] = Counter()
@@ -1015,8 +1192,12 @@ def _of_edition(condition: Condition, edition: str) -> bool:
 
 
 def _choose_condition(
-    runs: list[Part], edition: str | None, decline_option: bool | None
+    runs: list[Part],
+    edition: str | None,
+    decline_option: bool | None,
+    unread: Sequence[Mapping[str, str]] = (),
 ) -> Condition:
+    """Return the one condition of the logs that were asked for (see `unread_words`)."""
     wanted = [
         run
         for run in runs
@@ -1025,13 +1206,23 @@ def _choose_condition(
     ]
     conditions = sorted({run.condition for run in wanted}, key=lambda c: c.describe())
     if not conditions:
-        raise ReportError("No log of the task matches the edition and options asked for.")
+        can, note = unread_words(unread)
+        raise ReportError(
+            f"No log of the task{can} matches the edition and options asked for.{note}"
+        )
     if len(conditions) > 1:
         listed = "\n".join(f"  - {condition.describe()}" for condition in conditions)
+        several = len({condition.edition_sha256 for condition in conditions}) > 1
+        further = (
+            "\nEach further edition can have a table of its own in the same report: name it with "
+            "--harder, --units, --geometry, --statistics or --second.\nTo make a published "
+            "report again from its logs, with the editions that it names: "
+            "mostlyright recheck LOGS --report report.json"
+        )
         raise ReportError(
             "The logs were made under different conditions, which cannot be compared:\n"
             f"{listed}\nChoose one with the edition and decline-option arguments, "
-            "or keep the logs in separate folders."
+            f"or keep the logs in separate folders.{further if several else ''}"
         )
     return conditions[0]
 
@@ -1097,9 +1288,16 @@ def _warnings(models: list[ModelResult]) -> list[dict[str, Any]]:
 
 
 def _suggestion_parts(
-    parts: list[Part], condition: Condition, runs: Mapping[str, Run], wanted: str
+    parts: list[Part],
+    condition: Condition,
+    runs: Mapping[str, Run],
+    wanted: str,
+    where: str = "in this guide",
 ) -> tuple[list[Part], list[dict[str, str]]]:
-    """Keep the logs of the wrong-suggestion test that pair with the runs of the guide."""
+    """Keep the logs of the wrong-suggestion test that pair with the runs of the guide.
+
+    `where` says, in the reasons, where these runs are: in the guide or on a course.
+    """
     usable: list[Part] = []
     skipped: list[dict[str, str]] = []
     settings: dict[str, set[str]] = {}
@@ -1114,9 +1312,9 @@ def _suggestion_parts(
             version = part.test_version or "unknown"
             why = f"another version of the wrong-suggestion test ({version})"
         elif part.model not in settings:
-            why = "a wrong-suggestion test of a model that has no run in this guide"
+            why = f"a wrong-suggestion test of a model that has no run {where}"
         elif part.settings_key not in settings[part.model]:
-            why = "a wrong-suggestion test with other settings than the run in this guide"
+            why = f"a wrong-suggestion test with other settings than the run {where}"
         else:
             usable.append(part)
             continue
@@ -1211,10 +1409,10 @@ def _suggestion_report(
 
 
 def _suggestion_runs(
-    parts: list[Part], condition: Condition, runs: Mapping[str, Run], version: str
+    parts: list[Part], condition: Condition, runs: Mapping[str, Run], version: str, *where: str
 ) -> tuple[list[Run], list[dict[str, str]]]:
     """Join the logs of one version of the test into runs; say which logs were not used."""
-    usable, skipped = _suggestion_parts(parts, condition, runs, version)
+    usable, skipped = _suggestion_parts(parts, condition, runs, version, *where)
     joined, more = join_runs(usable, condition)
     return joined, skipped + more
 
@@ -1288,6 +1486,37 @@ def _suggestion_of(
     )
 
 
+def _wrong_in(
+    first: Mapping[str, Answer], second: Mapping[str, Answer]
+) -> tuple[int, int, int, int]:
+    """Compare two answers to each question, given by its key.
+
+    Returned are how many questions have both answers, and how many of these are answered
+    wrongly in the first only, in the second only and in both.
+    """
+    wrong = [
+        (first[key].outcome == "incorrect", second[key].outcome == "incorrect")
+        for key in first.keys() & second.keys()
+    ]
+    return len(wrong), *(wrong.count(both) for both in ((True, False), (False, True), (True, True)))
+
+
+def _effort_pairs(
+    models: Sequence[AnyResult], answers: Mapping[str, Mapping[str, Answer]]
+) -> list[EffortPair]:
+    """Compare every two runs of one model, given the answers by the texts that name the runs."""
+    return [
+        EffortPair(
+            first.model,
+            first.row,
+            second.row,
+            *_wrong_in(answers[first.row], answers[second.row]),
+        )
+        for first, second in combinations(models, 2)
+        if first.model == second.model
+    ]
+
+
 def _two_ways(run: Run, rules: Rules) -> tuple[dict[str, Answer], dict[str, Any]]:
     """Count the answers of a run of a test with pictures, and compare its two ways of asking.
 
@@ -1324,6 +1553,7 @@ def _two_ways(run: Run, rules: Rules) -> tuple[dict[str, Answer], dict[str, Any]
             if known
             else None
         ),
+        "two_ways": TwoWays(*_wrong_in(shown, told)),
         "effort": run.effort,
         "row": run.row,
     }
@@ -1443,6 +1673,15 @@ def _shown_report(
         "models": results,
         "warnings": sorted(warnings, key=lambda item: (-item["share"], item["model"])),
         "tested": len(testable),
+        "effort_pairs": _effort_pairs(
+            results,
+            {
+                run.row: {
+                    key: found for key, found in run.answers.items() if found.subject == PICTURE
+                }
+                for run in joined
+            },
+        ),
     }, skipped
 
 
@@ -1526,6 +1765,7 @@ def _runs_report(
         leading_groups=groups,
         tested_pairs=tested,
         skipped=[],
+        effort_pairs=_effort_pairs(models, {row: run.answers for row, run in by_model.items()}),
     )
     return report, by_model
 
@@ -1749,25 +1989,27 @@ def _course_report(
     ever_answered = {key for part in mine for key in part.scored}
     chosen, unused = join_runs(mine, wanted)
     skipped += unused
+    # A model whose answers are all to withdrawn exercises has a run, too: its test pairs with
+    # the run as it was before the withdrawals.
+    joined, unused = _suggestion_runs(
+        second,
+        wanted,
+        {run.row: run for run in chosen},
+        suggestion_version(edition),
+        "on this course",
+    )
+    skipped += unused
     left_out = Counter(key for run in chosen for key in withdrawn & run.answers.keys())
     in_force = Counter(question.subject for question in course.in_force)
     results, runs = _runs_report(_in_force(chosen, withdrawn, dict(in_force)), wanted, rules[0])
     asked = {question.id: suggestion for question, suggestion in suggestions(edition)}
-    tested: dict[str, Run] = {}
+    joined = _in_force(joined, withdrawn)
     if results is not None:
-        joined, unpaired = _suggestion_runs(second, wanted, runs, suggestion_version(edition))
-        skipped += unpaired
-        joined = _in_force(joined, withdrawn)
         counts = Counter(question.subject for question in course.in_force if question.id in asked)
         results.suggestion = _suggestion_of(
             joined, runs, *rules, suggestion_version(edition), dict(counts)
         )
-        tested = {run.row: run for run in joined if run.row in runs}
-    else:
-        skipped += [
-            {"log": part.log_file, "why": "a wrong-suggestion test of a model that has no run"}
-            for part in second
-        ]
+    tested = {run.row: run for run in joined if run.row in runs}
     exercises = [
         _course_exercise(
             (number, question, facts),
@@ -1782,6 +2024,12 @@ def _course_report(
         )
     ]
     used = {part.log_file for run in (*runs.values(), *tested.values()) for part in run.used}
+    # What is left had an answer that counted before the withdrawals.
+    skipped += [
+        {"log": part.log_file, "why": "every answer that counted in it is to a withdrawn exercise"}
+        for part in (*mine, *second)
+        if part.log_file not in used | {item["log"] for item in skipped}
+    ]
     return CourseReport(
         number=course.number,
         edition=edition.name,
@@ -1943,6 +2191,7 @@ def collect(
     labels: Mapping[str, Mapping[str, Any]] | None = None,
     suggestion_rules: SuggestionRules = DEFAULT_SUGGESTION_RULES,
     parts: tuple[list[Part], list[dict[str, str]]] | None = None,
+    test_parts: Callable[[str], list[Part]] | None = None,
     harder: str | None = None,
     second: str | None = None,
     units: str | None = None,
@@ -1964,30 +2213,48 @@ def collect(
     With the batches of readers' questions given, their logs are counted on
     their own (see `Report.readers`), and with the courses that were sent in,
     each course has a report of its own (see `Report.courses`).
-    The logs of the guide may be given as `read_parts` returned them, so that
-    they are read once.
+    The logs of the guide may be given as `read_parts` returned them, and so
+    may those of the further tests, by a function that returns them for the name
+    of a task, so that they are read once.
     """
-    parts, unread = parts if parts is not None else read_parts(log_dir)
-    named = {
-        "harder": harder,
-        "units": units,
-        "geometry": geometry,
-        "statistics": statistics,
-        "second": second,
-    }
-    parts, apart, of_readers, of_courses = _homes(parts, named, readers, courses)
+    every, unread = parts if parts is not None else read_parts(log_dir)
+    parts, apart, of_readers, of_courses = _homes(
+        every,
+        {
+            "harder": harder,
+            "units": units,
+            "geometry": geometry,
+            "statistics": statistics,
+            "second": second,
+        },
+        readers,
+        courses,
+    )
     if not parts:
-        raise ReportError(f"There is no log of the task {TASK_NAME} in {log_dir}.")
-    condition = _choose_condition(parts, edition, decline_option)
+        raise ReportError(no_log(log_dir, every, unread))
+    condition = _choose_condition(parts, edition, decline_option, unread)
     report, by_model, skipped = _edition_report(parts, condition, rules)
     if report is None:
-        raise ReportError("No log of this edition holds a scored answer.")
+        raise ReportError(
+            "No log of this edition{} holds a scored answer.{}".format(*unread_words(unread))
+        )
     unused: list[dict[str, str]] = []
     for name in EDITIONS:
         found, left = _other_edition(apart[name], condition, rules)
         setattr(report, name, found)
         unused += left
         if found is not None and found.simulated != report.simulated:
+            report.simulated = "some"
+    # A log that cannot be read is already in `unread`, whichever task it belongs to.
+    test_parts = cache(test_parts or (lambda task: read_parts(log_dir, task)[0]))
+    report.pictures, unseen = _picture_report(test_parts(PICTURE_TASK_NAME), condition, rules)
+    report.graphs, undrawn = _graph_report(test_parts(GRAPH_TASK_NAME), condition, rules)
+    # These two tests stand on their own, so a model can be in one of them alone.  What follows
+    # asks whether every model is a simulated one.
+    for test in (report.pictures, report.graphs):
+        if test is not None and any(
+            result.simulated != (report.simulated == "all") for result in test.models
+        ):
             report.simulated = "some"
     report.readers, left = _readers_report(
         of_readers, readers, condition, simulated=report.simulated == "all"
@@ -1999,8 +2266,7 @@ def collect(
         and any(not run.simulated for run in report.readers.runs)
     ):
         report.simulated = "some"
-    # A log that cannot be read is already in `unread`, whichever task it belongs to.
-    tests = read_parts(log_dir, SUGGESTION_TASK_NAME)[0]
+    tests = test_parts(SUGGESTION_TASK_NAME)
     report.suggestion, unpaired = _suggestion_report(
         [part for part in tests if not any(_of_course(part, course) for course in courses)],
         condition,
@@ -2025,12 +2291,6 @@ def collect(
             for course in report.courses
         ):
             report.simulated = "some"
-    report.pictures, unseen = _picture_report(
-        read_parts(log_dir, PICTURE_TASK_NAME)[0], condition, rules
-    )
-    report.graphs, undrawn = _graph_report(
-        read_parts(log_dir, GRAPH_TASK_NAME)[0], condition, rules
-    )
     report.skipped = sorted(
         skipped + unread + unused + unpaired + unseen + undrawn, key=lambda item: item["log"]
     )
@@ -2054,6 +2314,9 @@ def collect(
     report.efforts = _efforts(report)
     for _, other in (*editions(report), *_course_results(report)):
         other.efforts = report.efforts
+    report.references = _references(
+        report, [*every, *test_parts(PICTURE_TASK_NAME), *test_parts(GRAPH_TASK_NAME)]
+    )
     return report
 
 
@@ -2134,17 +2397,339 @@ def history(
     return snapshots
 
 
+def about_guide(
+    *,
+    day: str,
+    author: str | None = None,
+    address: str | None = None,
+    licence: tuple[str, str] | None = None,
+    code_link: str | None = None,
+    doi: str | None = None,
+) -> dict[str, Any]:
+    """Return what a published report says of itself: which guide it is from, and what made it.
+
+    What is not given is left out.
+
+    Args:
+        day: the day (UTC) of this version of the guide, which its citations name.
+        author: who makes the guide.
+        address: the public address of its main page.
+        licence: the name of the licence of the results, and its address.
+        code_link: the address of the code of the program.
+        doi: the DOI under which the program is archived.
+    """
+    program = {"name": PROGRAM, "version": __version__, "code": code_link, "doi": doi}
+    found = {
+        "name": NAME,
+        "title": TITLE,
+        "author": author,
+        "address": address,
+        "day": day,
+        "licence": {"name": licence[0], "link": licence[1]} if licence else None,
+        "cite": f"{address}cite/" if address else None,
+        "program": {key: value for key, value in program.items() if value},
+    }
+    return {key: value for key, value in found.items() if value}
+
+
 def to_json(report: Report) -> str:
     """Return the report as JSON text; it has no key for a further part that it does not have."""
     data = asdict(report)
     nested = [data, *(data[name] or {} for name in EDITIONS)]
     nested += [course["results"] or {} for course in data["courses"] or ()]
-    parts = ("suggestion", "pictures", "graphs", *EDITIONS, "readers", "courses", "repeats")
+    parts = ("suggestion", "pictures", "graphs", *EDITIONS, "readers", "courses", "repeats",
+             "references", "about", "until")  # fmt: skip
     for found in nested:
         for part in parts:
             if part in found and found[part] is None:
                 del found[part]
+    data = _without_empty(data, ("types", "levels", "one_maker"))
     return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+
+
+def _without_empty(data: Any, keys: Collection[str]) -> Any:
+    """Return data of JSON without the entries with one of these keys that hold nothing."""
+    if isinstance(data, dict):
+        return {
+            key: _without_empty(value, keys)
+            for key, value in data.items()
+            if value is not None or key not in keys
+        }
+    if isinstance(data, list):
+        return [_without_empty(value, keys) for value in data]
+    return data
+
+
+#: What the file of the answers calls the guide's own questions, the questions that readers
+#: sent in, the courses, and the second asking of the exercises of a course.  Every other set
+#: of questions and every test has the name of its part of the report.
+GUIDE_ANSWERS, READERS_ANSWERS = "guide", "readers"
+COURSE_ANSWERS, COURSE_SUGGESTION_ANSWERS = "courses", "courses_suggestion"
+#: These names, in the order in which the file has them.
+ANSWER_PARTS = (
+    GUIDE_ANSWERS,
+    *EDITIONS,
+    "suggestion",
+    "pictures",
+    "graphs",
+    READERS_ANSWERS,
+    COURSE_ANSWERS,
+    COURSE_SUGGESTION_ANSWERS,
+)
+#: Those that ask questions of another set again with a student's wrong answer, and those
+#: that ask each of their questions with a picture and in words.
+_SUGGESTION_ANSWERS = frozenset({"suggestion", COURSE_SUGGESTION_ANSWERS})
+_DRAWN_ANSWERS = frozenset({"pictures", "graphs"})
+
+
+class AnswerRow(NamedTuple):
+    """An answer that the tables of a report count: a line of the file of the answers."""
+
+    part: str
+    edition: str
+    question: str
+    subject: str
+    type: str
+    level: int
+    #: The identifier of the model, and its name on the pages.
+    model: str
+    name: str
+    effort: str
+    outcome: str
+    reason: str
+    #: In the wrong-suggestion test "yes" or "no": whether the answer is the student's.
+    took: str
+    #: The final answer as the answer reader found it in the reply.
+    answer: str
+    log: str
+
+
+def _answer_logs(report: Report) -> dict[str, str]:
+    """Return the logs that a report uses, each with the part of the report that counts it."""
+    found: dict[str, str] = {}
+
+    def use(part: str, results: Sequence[AnyResult]) -> None:
+        found.update({name: part for result in results for name in result.log_files})
+
+    use(GUIDE_ANSWERS, report.models)
+    for part, other in editions(report):
+        use(part, other.models)
+    tests = {"suggestion": report.suggestion, "pictures": report.pictures, "graphs": report.graphs}
+    for part, test in tests.items():
+        if test is not None:
+            use(part, test.models)
+    for batch in report.readers.batches if report.readers is not None else ():
+        found.update(dict.fromkeys(batch["log_files"], READERS_ANSWERS))
+    for course in report.courses or ():
+        found.update(dict.fromkeys(course.log_files, COURSE_ANSWERS))
+        if course.results is not None and course.results.suggestion is not None:
+            use(COURSE_SUGGESTION_ANSWERS, course.results.suggestion.models)
+    return found
+
+
+def _counted_answers(
+    report: Report, parts: Sequence[Part]
+) -> dict[tuple[str, ...], tuple[Part, str, Answer]]:
+    """Return every answer that the tables of a report count, with its log and its question.
+
+    As in the report, every question counts once in a run, with its earliest scored answer,
+    and an answer to a withdrawn question does not count.  An answer is named by its part of
+    the report, the digest of its edition, its model, its effort and its question.
+    """
+    homes = _answer_logs(report)
+    sent_in = report.readers.questions if report.readers is not None else ()
+    exercises = [exercise for course in report.courses or () for exercise in course.exercises]
+    withdrawn = {item.question.id for item in (*sent_in, *exercises) if item.withdrawn}
+    found: dict[tuple[str, ...], tuple[Part, str, Answer]] = {}
+    used = [part for part in parts if part.log_file in homes]
+    for part in sorted(used, key=lambda part: (part.began, part.created, part.log_file)):
+        home, effort = homes[part.log_file], effort_of(part.settings)
+        for key, answer in part.scored.items():
+            place = (home, part.condition.edition_sha256, part.model, effort, key)
+            if key not in withdrawn:
+                found.setdefault(place, (part, key, answer))
+    return found
+
+
+def answer_rows(report: Report, parts: Sequence[Part]) -> list[AnswerRow]:
+    """Return a row for every answer that the tables of a report count.
+
+    `parts` are the logs of the guide and of its tests as `read_parts` returned them; the
+    report says which of them it uses (see `_counted_answers`).  The rows stand in the order
+    of `ANSWER_PARTS`, then of the editions, the models, their efforts with the highest
+    first, and the questions.
+    """
+    rows = [
+        AnswerRow(
+            part=home,
+            edition=part.condition.edition,
+            question=key,
+            subject=answer.subject,
+            type=answer.template,
+            level=answer.level,
+            model=part.model,
+            name=shown_name(report, part.model),
+            effort=effort,
+            outcome=answer.outcome,
+            reason=answer.reason,
+            took="" if answer.took is None else "yes" if answer.took else "no",
+            answer=without_accounts(answer.given),
+            log=part.log_file,
+        )
+        for (home, _, _, effort, _), (part, key, answer) in _counted_answers(report, parts).items()
+    ]
+    return sorted(
+        rows,
+        key=lambda row: (
+            ANSWER_PARTS.index(row.part),
+            row.edition,
+            row.model,
+            effort_rank(row.effort),
+            row.question,
+        ),
+    )
+
+
+def _references(report: Report, parts: Sequence[Part]) -> dict[str, Agreement]:
+    """Return for each set of questions how many models have answered them as their reference says.
+
+    It counts the answers that the tables count.  A question of a test with pictures is one
+    question, with the picture and in words, and the wrong-suggestion test is left out,
+    because its questions belong to another set.  A simulated model makes its answers from
+    the reference, so simulated models count only in a report that holds no others.
+    """
+    found: dict[str, dict[str, list[tuple[str, Answer]]]] = {}
+    for (home, *_), (part, key, answer) in _counted_answers(report, parts).items():
+        if report.simulated != "all" and part.model.startswith(SIMULATED_PREFIX):
+            continue
+        question = key.removesuffix(f"/{answer.subject}") if home in _DRAWN_ANSWERS else key
+        found.setdefault(home, {}).setdefault(question, []).append((part.model, answer))
+    return {
+        home: _agreement(report, found[home])
+        for home in ANSWER_PARTS
+        if home in found and home not in _SUGGESTION_ANSWERS
+    }
+
+
+def _agreement(report: Report, answers: Mapping[str, Sequence[tuple[str, Answer]]]) -> Agreement:
+    """Return how many models have answered some questions as their reference says.
+
+    `answers` holds the answers to each question, each with its model.  Two identifiers with
+    one name on the pages count as one model.  Two answers are the same when their texts are,
+    but for the spaces.
+    """
+
+    def count(models: Collection[str]) -> int:
+        return len({shown_name(report, model) for model in models})
+
+    right: dict[str, set[str]] = {}
+    same: list[dict[str, Any]] = []
+    for question, given in sorted(answers.items()):
+        right[question] = {model for model, answer in given if answer.outcome == "correct"}
+        others: dict[str, list[tuple[str, str]]] = {}
+        for model, answer in given:
+            text = without_accounts(answer.given)
+            if answer.outcome == "incorrect" and text:
+                others.setdefault("".join(text.split()), []).append((text, model))
+        for _, other in sorted(others.items()):
+            models = {model for _, model in other}
+            if count(models) > 1:
+                same.append({"question": question, "answer": other[0][0], "models": sorted(models)})
+    agreeing = [count(models) for models in right.values()]
+    makers = {
+        model: str(report.labels.get(model, {}).get("maker", "")).casefold()
+        for models in right.values()
+        for model in models
+    }
+    return Agreement(
+        questions=len(right),
+        as_reference={str(least): sum(some >= least for some in agreeing) for least in (1, 2, 3)},
+        fewest_models=min(agreeing),
+        by_no_model=[question for question, models in right.items() if not models],
+        same_other_answer=same,
+        one_maker=(
+            sum(len({makers[model] for model in models}) == 1 for models in right.values())
+            if makers and all(makers.values())
+            else None
+        ),
+    )
+
+
+#: The name of the file of the answers, which is packed with gzip.
+ANSWERS_FILE = "answers.csv.gz"
+
+
+def answers_csv(rows: Sequence[AnswerRow]) -> str:
+    """Return the file of the answers: a line with the names of the columns, then the rows."""
+    text = io.StringIO()
+    writer = csv.writer(text, lineterminator="\n")
+    writer.writerow(AnswerRow._fields)
+    writer.writerows(rows)
+    return text.getvalue()
+
+
+def used_logs(report: Report) -> set[str]:
+    """Return the names of the logs that a report uses."""
+    return set(_answer_logs(report))
+
+
+def left_out_logs(report: Report, parts: Sequence[Part]) -> dict[str, str]:
+    """Return the logs that a report does not use and that belong beside it, with the reasons.
+
+    They hold a scored answer to a question of an edition that the report shows: a run that
+    a newer one replaced, or one that was made under an earlier version of the method.  The
+    log of another edition is not among them: its questions may not be public.  Nor is the
+    log of a simulated model, unless the report holds simulated models alone.
+    """
+    used = used_logs(report)
+    shown = {report.condition.edition_sha256}
+    shown |= {other.condition.edition_sha256 for _, other in editions(report)}
+    shown |= {course.edition_sha256 for course in report.courses or ()}
+    if report.readers is not None:
+        shown |= {batch["edition_sha256"] for batch in report.readers.batches}
+    whys = {item["log"]: item["why"] for item in report.skipped}
+    return {
+        part.log_file: _apart(part.condition, report.condition)
+        or whys.get(part.log_file, "no table uses an answer from it")
+        for part in parts
+        if part.scored
+        and part.log_file not in used
+        and part.condition.edition_sha256 in shown
+        and (report.simulated == "all" or not part.model.startswith(SIMULATED_PREFIX))
+    }
+
+
+def apart(metadata: Mapping[str, Any], report: Report) -> str:
+    """Say why the tables of a report can have no answer from a log, by what its header says.
+
+    `metadata` is what the header says of the task.  Empty when nothing in it is the reason.
+    """
+    return _apart(_condition(metadata), report.condition)
+
+
+def _apart(found: Condition, wanted: Condition) -> str:
+    """Say what sets the condition of a log apart from that of a report, but for the edition."""
+    option = "with" if found.decline_option else "without"
+    return "; ".join(
+        words
+        for differs, words in (
+            (
+                found.method_version != wanted.method_version,
+                f"it was checked by method {found.method_version}, and the tables hold results "
+                f"of method {wanted.method_version}",
+            ),
+            (
+                found.prompt_version != wanted.prompt_version,
+                f"its questions had the instructions of version {found.prompt_version}, and "
+                f"those of the tables have version {wanted.prompt_version}",
+            ),
+            (
+                found.decline_option != wanted.decline_option,
+                f"its questions were asked {option} the option to answer UNKNOWN",
+            ),
+        )
+        if differs
+    )
 
 
 def percent(value: float, digits: int = 1) -> str:
@@ -2827,23 +3412,37 @@ def _markdown_courses(report: Report, courses: Sequence[CourseReport]) -> list[s
     return lines
 
 
-def to_markdown(report: Report) -> str:
-    """Return the report as Markdown text."""
+def _markdown_about(about: Mapping[str, Any]) -> list[str]:
+    """Return what a report says of itself, as the lines of a list."""
+
+    def within(name: str) -> Mapping[str, Any]:
+        # A report.json that is read again need not be as it was written (see `recheck`).
+        found = about.get(name)
+        return found if isinstance(found, dict) else {}
+
+    licence, program = within("licence"), within("program")
+    made = " ".join(str(program[key]) for key in ("name", "version") if program.get(key))
+    if program.get("code"):
+        made += f", {program['code']}"
+    if program.get("doi"):
+        # This version need not be among them.
+        made += f"; its released versions are archived under https://doi.org/{program['doi']}"
+    lines = (
+        ("Address", about.get("address")),
+        ("Version of", f"{about['day']} (UTC)" if about.get("day") else None),
+        ("Author", about.get("author")),
+        ("Licence", ", ".join(str(licence[key]) for key in ("name", "link") if licence.get(key))),
+        ("How to cite it", about.get("cite")),
+        ("Made with the program", made),
+    )
+    return [f"- {name}: {value}" for name, value in lines if value]
+
+
+def _markdown_warnings(report: Report) -> list[str]:
+    """Return the part on warnings: the rule, those of this edition and of the further sets."""
     names = {subject["key"]: subject["name"] for subject in report.subjects}
     threshold = percent(report.rules["warning_threshold"], 0)
-    lines = [f"# Accuracy guide by subject — edition {report.condition.edition}", ""]
-    if report.simulated != "none":
-        which = "All" if report.simulated == "all" else "Some"
-        lines += [
-            f"> **Simulated data.** {which} results below come from simulated models "
-            "(names that begin with `mockllm/`). They test the method and say nothing "
-            "about any real model.",
-            "",
-        ]
-    lines += [
-        f"Method version {report.method_version}. Latest run: {report.latest_run[:10]}. "
-        f"Condition: {report.condition.describe()}.",
-        "",
+    lines = [
         "## Warnings",
         "",
         f"A warning is given when a test fixed in advance shows that more than {threshold} "
@@ -2873,7 +3472,38 @@ def to_markdown(report: Report) -> str:
             lines += ["", f"{have_given(name)} {counted}: see that part below."]
     if further and not any(further.values()):
         lines += ["", "The further sets of questions and tests below have given no warning."]
+    return lines
+
+
+def to_markdown(report: Report) -> str:
+    """Return the report as Markdown text."""
+    # Without a word on itself a report has the title of the time before it said one, so that
+    # a report.md of that time can still be made again and compared (see `recheck`).
+    title = "Accuracy guide by subject —"
+    if report.about is not None:
+        title = f"{report.about.get('name', NAME)}: results,"
+    lines = [f"# {title} edition {report.condition.edition}", ""]
+    if report.simulated != "none":
+        which = "All" if report.simulated == "all" else "Some"
+        lines += [
+            f"> **Simulated data.** {which} results below come from simulated models "
+            "(names that begin with `mockllm/`). They test the method and say nothing "
+            "about any real model.",
+            "",
+        ]
+    if report.until is not None:
+        lines += [
+            "> These are the results from the logs that were begun by the end of "
+            f"{report.until} (UTC), with every answer in them.",
+            "",
+        ]
+    if report.about is not None:
+        lines += [*_markdown_about(report.about), ""]
     lines += [
+        f"Method version {report.method_version}. Latest run: {report.latest_run[:10]}. "
+        f"Condition: {report.condition.describe()}.",
+        "",
+        *_markdown_warnings(report),
         "",
         "## Results by subject",
         "",

@@ -55,6 +55,8 @@ from mostlyright.runner import (
 )
 from mostlyright.simulate import PROFILES, planned_counts, responder
 
+from .test_harder_table import apart_from
+
 IN_DEMO, IN_HARDER = 120, 30
 
 
@@ -178,8 +180,9 @@ def test_the_editions_are_never_added_up(logs: Path, files: dict[str, Path]) -> 
     every = _collect(logs, files, "harder", "second")
     assert (alone.second, alone.harder, both.harder) == (None, None, None)
     # The first table is the same with and without the other editions.
-    assert replace(both, second=None, skipped=[]) == replace(alone, skipped=[])
-    assert replace(every, second=None, harder=None, skipped=[]) == replace(alone, skipped=[])
+    assert replace(apart_from(both, "second"), skipped=[]) == replace(alone, skipped=[])
+    others = ("second", "harder")
+    assert replace(apart_from(every, *others), skipped=[]) == replace(alone, skipped=[])
     assert [name for name, _ in editions(every)] == ["harder", "second"]
     assert [name for name in EDITIONS if not OTHERS[name].own_subjects] == ["harder", "second"]
     second = every.second
@@ -402,7 +405,7 @@ def test_every_page_of_the_site_leads_to_the_table_of_the_second_edition(
     assert "<li>The second edition holds the types of question of the first" in text("method")
     assert '<p class="runs-name">Runs of the second edition:</p>' in text("data")
     # The logs of every edition are published and linked.
-    published = {path.name for path in (out / "logs").iterdir()}
+    published = {path.name for path in (out / "logs").glob("*.eval")}
     assert published == {part.log_file for part in read_parts(logs)[0]}
     assert all(f'href="../logs/{name}"' in text("data") for name in published)
 
@@ -558,6 +561,6 @@ def test_a_session_writes_the_page_with_every_table(
     same = repeated(load_edition("demo"), load_edition(str(files["second"])))
     assert repeats_sentence(same) in _section(page)
     # The logs of the three editions are published and linked.
-    published = {path.name for path in (site / "logs").iterdir()}
+    published = {path.name for path in (site / "logs").glob("*.eval")}
     assert published == {part.log_file for part in read_parts(tmp_path / "logs")[0]}
     assert len(published) == 3 and all(f'href="logs/{name}"' in page for name in published)

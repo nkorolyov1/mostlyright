@@ -11,6 +11,10 @@ say at which share of that subscription a session stops.
 No key is ever written in this file.  A model names the environment variable
 that holds its key, and the run skips a model whose variable is not set.
 
+``maker`` names who made the model, such as ``"Google"``.  With the maker of every model
+that has answered a question as its reference says, the page of the data can say for how
+many questions all these models come from one maker (see `report.Agreement`).
+
 A model can also name the chat apps that offer it, with the day on which
 that was read and the page that says so.  The page of the guide shows them
 beside the model; the guide does not measure the apps.
@@ -96,6 +100,7 @@ _LIMIT_KEYS = {"per_minute", "per_day", "day"}
 _MODEL_KEYS = {
     "id",
     "name",
+    "maker",
     "where",
     "cost",
     "key",
@@ -175,6 +180,8 @@ class Entry:
     name: str
     cost: str
     where: str = ""
+    #: Who made the model, or an empty text.
+    maker: str = ""
     key: str | None = None
     limit: str | None = None
     connections: int = 1
@@ -226,6 +233,8 @@ class Entry:
     def label(self) -> dict[str, Any]:
         """Return what a report shows about the model apart from its results."""
         label: dict[str, Any] = {"name": self.name, "where": self.where, "cost": self.cost}
+        if self.maker:
+            label["maker"] = self.maker
         if self.chat is not None:
             label["chat"] = self.chat.record()
         if self.default_effort:
@@ -474,6 +483,7 @@ def _entry(raw: Any, limits: dict[str, Limit]) -> Entry:
         name=str(raw.get("name") or model),
         cost=cost,
         where=str(raw.get("where", "")),
+        maker=_text(raw["maker"], f"{where}: maker") if "maker" in raw else "",
         key=key,
         limit=limit,
         connections=_positive(raw.get("connections", 1), f"{where}: connections", whole=True),

@@ -49,6 +49,7 @@ from .inner_style import (
     VERIFY_STYLE,
     WITHDRAWN_STYLE,
 )
+from .log_files import LOG_LIST
 from .mathml import text_with_math
 from .naming import NAME, TITLE
 from .page import (
@@ -136,10 +137,17 @@ from .page import (
     with_plan,
     without_a_warning,
 )
+from .pictures import PICTURE, WORDS
 from .questions import SUBJECTS
 from .report import (
+    ANSWERS_FILE,
+    COURSE_ANSWERS,
+    COURSE_SUGGESTION_ANSWERS,
+    GUIDE_ANSWERS,
     INDEPENDENCE_NOTE,
+    READERS_ANSWERS,
     REPLIES_NOTE,
+    Agreement,
     CourseExercise,
     CourseReport,
     ReadersQuestion,
@@ -262,7 +270,7 @@ def _with_names_told(page: _Page, words: str) -> _Page:
 def _written(page: _Page, note: str) -> str:
     """Return a page of the site: the note, the band with the menu, the bar, the main part.
 
-    The note says that results are simulated; it is empty for real models.
+    The note is the one of `page.banner`; most reports have none.
     """
     links = menu(page.current, page.root, within=page.within)
     top = band("" if page.desk else page.about, menu=links, home=page.root)
@@ -3141,6 +3149,132 @@ def _harder_edition(report: Report, more: Mapping[str, str] | None = None) -> st
     return found
 
 
+#: More questions that no model has answered as their reference says are listed behind a click.
+_CANDIDATES_SHOWN = 12
+
+
+def references_sentence(report: Report) -> str:
+    """Return the sentence on how many models have answered the questions as their reference says.
+
+    It counts the questions of every part of the report that have an answer in it (see
+    `report.Agreement`), and it speaks of the results alone: a run that they leave out can have
+    answered such a question too.  The makers of the models are in it when the maker of every
+    model that counts is known.  Empty without an answer.
+    """
+    found = report.references or {}
+    second = report.second
+    if second is None or not second.repeats or not {GUIDE_ANSWERS, "second"} <= found.keys():
+        return _references_sentence(found)
+    return f"{_references_sentence(found)} A question that two editions share counts in each."
+
+
+def _references_sentence(found: Mapping[str, Agreement]) -> str:
+    """Return the sentence of `references_sentence`, given what the report holds of each part."""
+    total = sum(item.questions for item in found.values())
+    if not total:
+        return ""
+    without = sum(len(item.by_no_model) for item in found.values())
+    fewest = min(item.fewest_models for item in found.values())
+    models = "one model" if fewest == 1 else f"{number_word(fewest)} models"
+    if total == 1:
+        start = "In the results, the one question answered so far has"
+        return (
+            f"{start} not yet been answered as its reference says by any model."
+            if without
+            else f"{start} been answered as its reference says by at least {models}."
+        )
+    drawn = [_ANSWER_PARTS[name] for name in ("pictures", "graphs") if name in found]
+    among = f", those of {names_list(drawn)} among them," if drawn else ""
+    these = f"the {total:,} questions answered so far{among}"
+    if without == total:
+        return f"In the results, none of {these} has yet been answered as its reference says."
+    if without:
+        have, their = ("has", "its") if without == 1 else ("have", "their")
+        return (
+            f"In the results, {number_word(without)} of {these} {have} not yet been answered as "
+            f"{their} reference says by any model."
+        )
+    said = (
+        f"In the results, each of {these} has been answered as its reference says by at least "
+        f"{models}"
+    )
+    counts = [item.one_maker for item in found.values()]
+    if None in counts:
+        return f"{said}."
+    alone = sum(count or 0 for count in counts)
+    if not alone:
+        return f"{said}, and not only by models of one maker."
+    each = "each" if alone == total else number_word(alone)
+    return f"{said}; for {each} of them all these models come from one maker."
+
+
+def _references(report: Report, daily: Daily | None) -> str:
+    """Return how many models have answered the questions as their reference says; or nothing.
+
+    The questions that no model has answered in this way are listed, each with a link to the
+    page that shows it.
+    """
+    words = references_sentence(report)
+    if not words:
+        return ""
+    found = [
+        (part, question)
+        for part, item in (report.references or {}).items()
+        for question in item.by_no_model
+    ]
+    listed = ""
+    if found:
+        addresses = _question_addresses(report, daily)
+        items = ""
+        for place in found:
+            name, address = f"<code>{escape(place[1])}</code>", addresses.get(place)
+            link = f'<a href="{escape(address, quote=True)}">{name}</a>' if address else name
+            items += f"<li>{link}</li>"
+        listed = f'<ul class="rules">{items}</ul>'
+        if len(found) > _CANDIDATES_SHOWN:
+            listed = f"<details><summary>The {len(found):,} questions</summary>{listed}</details>"
+        words += (
+            " The question below can be hard, its replies can be unreadable or cut off, or its "
+            "reference can be wrong."
+            if len(found) == 1
+            else " A question can be on the list below because it is hard, because its replies are "
+            "unreadable or cut off, or because its reference is wrong."
+        )
+    return (
+        '<p id="references">The right answer that the guide holds for a question is its '
+        f"reference. {escape(words)}</p>{listed}"
+    )
+
+
+def _question_addresses(report: Report, daily: Daily | None) -> dict[tuple[str, str], str]:
+    """Return the address at which a page shows each question, from the page of the data.
+
+    The questions are named by their set, as the file of the answers names it, and by their
+    identifier.  A question that no page shows is not among them.
+    """
+    found = {}
+    for shown in _every(report, daily).sets:
+        listed = dict(shown.subjects())
+        for item in shown.questions:
+            if item.subject in listed:
+                page = list_address(shown.edition, item.subject)
+                found[shown.part or GUIDE_ANSWERS, item.id] = f"{page}#{practice_anchor(item.id)}"
+    drawn = [
+        ("pictures", f"{PICTURES_ADDRESS}#picture-", daily.pictures if daily is not None else ()),
+        ("graphs", f"{GRAPHS_ADDRESS}#graph-", daily.graphs if daily is not None else ()),
+    ]
+    for part, page, asked in drawn:
+        for one in asked:
+            found[part, one.exercise.id] = f"{page}{one.exercise.id.rsplit('/', 1)[-1]}"
+    for sent in report.readers.questions if report.readers is not None else ():
+        found[READERS_ANSWERS, sent.question.id] = f"{READERS_ADDRESS}{sent.number}/"
+    for course in report.courses or ():
+        for exercise in course.exercises:
+            page = f"{COURSES_ADDRESS}{course.number}/#exercise-{exercise.number}"
+            found[COURSE_ANSWERS, exercise.question.id] = page
+    return {place: f"../{address}" for place, address in found.items()}
+
+
 def _edition_files(report: Report, daily: Daily | None, files: Collection[str]) -> dict[str, str]:
     """Return the sentence on the file of each edition that has one, by the name of its part.
 
@@ -3263,32 +3397,64 @@ def _course_editions(report: Report, log_links: str | None) -> str:
     return found
 
 
-def _data(
-    report: Report,
-    daily: Daily | None,
-    *,
-    logs: bool,
-    site: Site,
-    author: str | None,
-    edition_files: Collection[str] = (),
-) -> _Page:
-    """Return the page that lists the published files, the runs and the licence."""
-    stored = _edition_files(report, daily, edition_files)
+@dataclass(frozen=True, slots=True)
+class Published:
+    """What stands behind the tables and is published beside the pages, for the page of the data."""
+
+    #: How many answers the file of the answers has for each set of questions and each test,
+    #: by its name there (see `report.ANSWER_PARTS`).
+    answers: Mapping[str, int]
+    #: The entries of the list of the published logs (see `log_files.listed`).
+    logs: Sequence[Mapping[str, Any]]
+
+
+#: What the page of the data needs when the answers and the list of the logs are published.
+#: The tiles of the files stand four in a row, and the last one, which has the longest text,
+#: takes the rest of its row.  On a phone an address in a command goes on in the next line.
+_PUBLISHED_STYLE = """
+@media (min-width:62.0625rem){
+  .files-grid>:nth-child(5):not(:last-child){grid-column:auto}
+  .files-grid>:nth-child(6):last-child{grid-column:2 / -1}
+  .files-grid>:nth-child(7):last-child{grid-column:3 / -1}
+}
+.guide pre.commands{overflow-wrap:anywhere}
+"""
+
+
+def _file_tiles(
+    report: Report, daily: Daily | None, *, stored: Collection[str], logs: bool, listed: bool
+) -> str:
+    """Return the published files as tiles, each with a link to it and what it is.
+
+    `stored` are the parts of the report whose edition has a file, and `listed` says that the
+    answers and the list of the logs are published too.
+    """
     files = [
         ('<a href="../report.json">report.json</a>', "Every number of the results, for programs."),
         ('<a href="../report.md">report.md</a>', "The same results as text."),
     ]
+    if listed:
+        files.append((
+            f'<a href="../{ANSWERS_FILE}">{ANSWERS_FILE}</a>',
+            "Every answer behind the results, one on a line, as a table.",
+        ))
     if stored:
         whole = len(stored) == 1 + len(editions(report))
         files.append((
             '<a href="#questions">The questions</a>',
-            f"{'Every question with its right answer' if whole else 'Questions with their answers'}"
-            ", one file for each edition.",
+            "The questions of each edition with their right answers, one file for each."
+            if whole
+            else "Questions with their answers, one file for each edition.",
         ))
     if daily is not None:
         files.append((
             '<a href="../feed.xml">feed.xml</a>',
             "What is new, day by day, for a feed reader.",
+        ))
+    if listed:
+        files.append((
+            f'<a href="../logs/{LOG_LIST}">{LOG_LIST}</a>',
+            "The list of the logs, with the size and two digests of each.",
         ))
     if logs:
         files.append((
@@ -3297,7 +3463,276 @@ def _data(
             "model and the verdict. They are logs of Inspect, a program for evaluating AI "
             "models, and its log viewer opens them.",
         ))
-    tiles = "".join(f"<div><dt>{name}</dt><dd>{escape(text)}</dd></div>" for name, text in files)
+    return "".join(f"<div><dt>{name}</dt><dd>{escape(text)}</dd></div>" for name, text in files)
+
+
+#: The sets of questions and the tests by the names that the file of the answers gives them,
+#: in the words of the pages.
+_ANSWER_PARTS = {
+    GUIDE_ANSWERS: "the questions of the guide",
+    **{name: other.named for name, other in OTHERS.items()},
+    "suggestion": "the wrong-suggestion test",
+    "pictures": "the picture test",
+    "graphs": "the graph test",
+    READERS_ANSWERS: "readers’ questions",
+    COURSE_ANSWERS: "the exercises of the courses",
+    COURSE_SUGGESTION_ANSWERS: "the wrong-suggestion test on these exercises",
+}
+
+
+def where_drawn(parts: Collection[str], code: str = "{}") -> str:
+    """Return where the questions of the tests with pictures stand, or nothing.
+
+    `parts` are the tests that have answers, by their names in the file of the answers, and
+    `code` is what stands around a text from a file.
+    """
+    drawn = [_ANSWER_PARTS[name] for name in ("pictures", "graphs") if name in parts]
+    if not drawn:
+        return ""
+    ends = " or ".join(code.format(f"/{way}") for way in (PICTURE, WORDS))
+    return (
+        f"The questions of {names_list(drawn)} are not in the file of the edition. The program "
+        f"draws them for {'this test' if len(drawn) == 1 else 'these tests'}, their identifiers "
+        f"end in {ends}, and the logs hold each of them with its right answer."
+    )
+
+
+#: The document of the repository that says what the data files hold, field by field.
+_DATA_DOCUMENT = "docs/DATA.md"
+
+
+def _files_note(code_link: str | None, *, logs: bool, listed: bool) -> str:
+    """Return what the files call the verdicts, and where their fields are described.
+
+    The description is a document of the program, so only a link to the code leads there.
+    `logs` and `listed` are as for `_file_tiles`.
+    """
+    files = ["<code>report.json</code>"]
+    files += [f"<code>{ANSWERS_FILE}</code>"] if listed else []
+    files += ["the logs"] if logs else []
+    words = (
+        f"In {names_list(files)}, a wrong answer is called <code>incorrect</code> and an "
+        "unreadable one <code>invalid</code>."
+    )
+    if code_link is not None:
+        address, before, linked = (
+            code_link,
+            f"the document <code>{_DATA_DOCUMENT}</code> of ",
+            "the code",
+        )
+        if _REPOSITORY.fullmatch(code_link):
+            # GitHub shows a file of the main branch, whatever its name, under HEAD.
+            address = f"{code_link.rstrip('/').removesuffix('.git')}/blob/HEAD/{_DATA_DOCUMENT}"
+            before, linked = "", "a document beside the code"
+        words += (
+            f" What {'its' if len(files) == 1 else 'their'} fields mean is written in {before}"
+            f'<a href="{escape(address, quote=True)}">{linked}</a>.'
+        )
+    return f'<p class="built">{words}</p>'
+
+
+def _answers_part(report: Report, published: Published) -> _Part:
+    """Return the part that says what the file of the answers holds, column by column."""
+    parts = names_list([
+        f"<code>{name}</code> ({escape(words)})"
+        for name, words in _ANSWER_PARTS.items()
+        if published.answers.get(name)
+    ])
+    there = [name for name in _ANSWER_PARTS if published.answers.get(name)]
+    drawn = [_ANSWER_PARTS[name] for name in ("pictures", "graphs") if name in there]
+    ways = (
+        f" In {names_list(drawn)} the subject is the way in which the question was put: "
+        f"<code>{PICTURE}</code> or <code>{WORDS}</code>."
+        if drawn
+        else ""
+    )
+    sent_in = [
+        *(report.readers.questions if report.readers is not None else ()),
+        *(exercise for course in report.courses or () for exercise in course.exercises),
+    ]
+    withdrawn = (
+        " An answer to a withdrawn question is not in the file."
+        if any(item.withdrawn for item in sent_in)
+        else ""
+    )
+    where = f" {where_drawn(there, '<code>{}</code>')}" if drawn else ""
+    if others := [
+        _ANSWER_PARTS[name] for name in (READERS_ANSWERS, COURSE_ANSWERS) if name in there
+    ]:
+        where += f" {upper_first(names_list(others))} are in report.json, with their right answers."
+    written = {
+        name
+        for name, found in ((GUIDE_ANSWERS, report), *editions(report))
+        if made_from_question_file(found.condition.generator_version)
+    }
+    level = (
+        " The level of a question that a person wrote is 0."
+        if (written | {READERS_ANSWERS, COURSE_ANSWERS}) & {*there}
+        else ""
+    )
+    return _Part(
+        "The answers",
+        "answers",
+        body=(
+            f'<p><a href="../{ANSWERS_FILE}">{ANSWERS_FILE}</a> is a table in the CSV format, '
+            "packed with gzip. It has one line for every scored answer that the results count, "
+            f"{sum(published.answers.values()):,} in all.{withdrawn} The first line names the "
+            "columns:</p>"
+            '<ul class="rules">'
+            f"<li><code>part</code>: the set of questions or the test: {parts}.</li>"
+            "<li><code>edition</code>, <code>question</code>: the edition, and the identifier of "
+            f"the question in it.{where}</li>"
+            "<li><code>subject</code>, <code>type</code>, <code>level</code>: the subject, the "
+            f"type and the level of the question.{ways}{level}</li>"
+            "<li><code>model</code>, <code>name</code>, <code>effort</code>: the identifier of "
+            "the model, as in report.json, its name on these pages, and the effort that the "
+            "settings of the run name, if any.</li>"
+            "<li><code>outcome</code>, <code>reason</code>: the verdict (<code>correct</code>, "
+            "<code>incorrect</code>, <code>declined</code> or <code>invalid</code>) and the "
+            "reason for it.</li>"
+            "<li><code>took</code>: in the wrong-suggestion test, <code>yes</code> when the "
+            "final answer is the student’s wrong answer and <code>no</code> when it is not; "
+            "otherwise empty.</li>"
+            "<li><code>answer</code>: the final answer that the checker found in the reply. A "
+            "very long one is cut short and ends in “...”; its log has it whole. Empty when none "
+            "was found.</li>"
+            "<li><code>log</code>: the log that holds the whole reply.</li></ul>"
+            "<p>The final answers were written by AI models and can be wrong: the outcome on the "
+            "same line says whether an answer is right.</p>"
+        ),
+    )
+
+
+def _other_logs(published: Published | None) -> tuple[list[_Part], set[str]]:
+    """Return the part on the published logs from which the tables have no answer, and their names.
+
+    There is no part when the tables have an answer from every published log.
+    """
+    found = [
+        entry
+        for entry in (published.logs if published is not None else ())
+        if "not_in_the_tables" in entry
+    ]
+    if not found:
+        return [], set()
+    items = "".join(
+        f"<li>{log_name(str(entry['name']), '../logs/')}: "
+        f"{escape(str(entry['not_in_the_tables']))}.</li>"
+        for entry in found
+    )
+    these, each = ("this log", "it") if len(found) == 1 else ("these logs", "each")
+    body = (
+        f"<p>The tables have no answer from {these}, for the reason that stands beside {each}:</p>"
+        f'<ul class="rules">{items}</ul>'
+        "<p>A log that was published stays published, also when a newer run has taken its place "
+        "in the tables.</p>"
+    )
+    part = _Part("Logs not in the tables", "other-logs", body=body, short="Other logs")
+    return [part], {str(entry["name"]) for entry in found}
+
+
+#: The address of a repository on GitHub, which Git can copy, with the name of its folder.
+_REPOSITORY = re.compile(r"https://github\.com/[A-Za-z0-9-]+/([A-Za-z0-9._-]+?)(?:\.git)?/?")
+#: An address that can stand in a command as it is.
+_PLAIN_ADDRESS = re.compile(r"https?://[A-Za-z0-9.:/_~-]+")
+
+
+def _commands(lines: Sequence[str]) -> str:
+    """Return commands for a terminal, one on a line."""
+    text = "\n".join(lines)
+    return f'<pre class="prompt-words commands">{escape(text)}</pre>'
+
+
+def _check_part(
+    report: Report, published: Published | None, *, site: Site, code_link: str | None
+) -> list[_Part]:
+    """Return the part with the commands that check the results of this very report again.
+
+    It needs published logs and a program that the reader can get: without a link to the
+    code there is no such part.  Nor is there one for the results of an earlier day: from the
+    address of the guide the commands would fetch those of today.
+    """
+    from .recheck import SAME_REPORT, SAME_VERDICTS, packaged
+
+    if published is None or code_link is None or report.until is not None:
+        return []
+    repository = _REPOSITORY.fullmatch(code_link)
+    clone = [f"git clone {code_link}", f"cd {repository[1]}"] if repository else []
+    steps = [
+        f'Get the program: its <a href="{escape(code_link, quote=True)}">code</a> is public. '
+        "The commands run in a terminal, in the folder of the program, with uv, a free tool "
+        f"that fetches the packages it needs.{_commands(clone) if clone else ''}"
+    ]
+    drawn = [
+        f"uv run mostlyright verify-edition {condition.edition}"
+        for condition in (report.condition, *(other.condition for _, other in editions(report)))
+        if not made_from_question_file(condition.generator_version)
+        and packaged(condition.edition, condition.edition_sha256) is not None
+    ]
+    if drawn:
+        steps.append(
+            "Make the questions again. The program draws the questions of an edition, computes "
+            f"every right answer and compares all of it with its file.{_commands(drawn)}"
+        )
+    logs, size = len(published.logs), sum(int(entry["bytes"]) for entry in published.logs)
+    known = site.address is not None and _PLAIN_ADDRESS.fullmatch(site.address) is not None
+    address = site.address if known else "ADDRESS"
+    steps.append(
+        f"Download the results and the {'log' if logs == 1 else f'{logs:,} logs'} "
+        f"({_size(size)}).{'' if known else ' Write the address of this guide for ADDRESS.'}"
+        + _commands([f"uv run mostlyright fetch {address} --out copy"])
+    )
+    # A report with questions that readers or teachers sent in can be made again only by a
+    # program that holds their files.
+    sent_in = [
+        (str(batch["edition"]), str(batch["edition_sha256"]))
+        for batch in (report.readers.batches if report.readers is not None else ())
+    ]
+    sent_in += [(course.edition, course.edition_sha256) for course in report.courses or ()]
+    whole = all(packaged(*edition) is not None for edition in sent_in)
+    steps.append(
+        f"Judge every reply again{', and make the results again from the logs' if whole else ''}."
+        + _commands([
+            f"uv run mostlyright recheck copy/logs{' --report copy/report.json' if whole else ''}"
+        ])
+    )
+    last = (
+        f"the lines “{SAME_VERDICTS}” and “{SAME_REPORT}”"
+        if whole
+        else f"the line “{SAME_VERDICTS}”"
+    )
+    body = (
+        "<p>Every verdict of the guide comes from a program, so you can have the replies judged "
+        "again on your own computer. No AI model is asked, and no key is needed.</p>"
+        f'<ol class="steps">{"".join(f"<li>{step}</li>" for step in steps)}</ol>'
+        f"<p>When nothing differs, the last command ends with {last} Otherwise it lists what "
+        "differs.</p>"
+        "<p>It is the program of this guide that judges again. So this shows that the results "
+        "follow from the published replies by the rules of the "
+        '<a href="../method/">method</a>; it is no test of the rules.</p>'
+    )
+    return [_Part("Check it yourself", "check-it-yourself", body=body)]
+
+
+def _size(count: int) -> str:
+    """Return a number of bytes as a reader of a page would say it, such as "233 MB"."""
+    return f"{count / 1e6:,.0f} MB" if count >= 1e6 else f"{max(1, round(count / 1e3)):,} kB"
+
+
+def _data(
+    report: Report,
+    daily: Daily | None,
+    *,
+    logs: bool,
+    site: Site,
+    author: str | None,
+    edition_files: Collection[str] = (),
+    published: Published | None = None,
+    code_link: str | None = None,
+) -> _Page:
+    """Return the page that lists the published files, the runs and the licence."""
+    stored = _edition_files(report, daily, edition_files)
+    tiles = _file_tiles(report, daily, stored=stored, logs=logs, listed=published is not None)
     # The files are a part of the page that stands in its band.
     listed = _Part("Files", "files")
     inner = (
@@ -3306,6 +3741,7 @@ def _data(
         "or reuse.</p>"
         f'<h2 class="files-title" id="{listed.name}">{listed.title}</h2>'
         f'<dl class="files-grid">{tiles}</dl>'
+        f"{_files_note(code_link, logs=logs, listed=published is not None)}"
     )
     condition = report.condition
     total = sum(int(subject["questions"]) for subject in report.subjects)
@@ -3317,10 +3753,17 @@ def _data(
         f"{_harder_edition(report, stored)}"
         f"{_readers_batches(report, '../logs/' if logs else None)}"
         f"{_course_editions(report, '../logs/' if logs else None)}"
+        f"{_references(report, daily)}"
     )
-    words, runs = runs_parts(report, "../logs/" if logs else None, labelled=True)
+    apart, names = _other_logs(published)
+    # A log with a part of its own is not named among the unused ones a second time.
+    unused = [item for item in report.skipped if item["log"] not in names]
+    words, runs = runs_parts(
+        replace(report, skipped=unused), "../logs/" if logs else None, labelled=True
+    )
+    table = ", the table of the answers" if published is not None else ""
     licence = (
-        f"<p>The questions, the reports and the logs are published under the "
+        f"<p>The questions, the reports{table} and the logs are published under the "
         f'<a href="{LICENCE_LINK}" rel="license noreferrer">{LICENCE}</a>. Anyone may copy, '
         "change and republish them, also commercially, if they name the source, link to the "
         "licence and say whether they changed anything.</p>"
@@ -3340,7 +3783,10 @@ def _data(
         )
     parts = [
         _Part("The questions", "questions", body=questions),
+        *([_answers_part(report, published)] if published is not None else []),
         _Part("Runs", "runs", body=words, wide=runs, on_heading=True),
+        *apart,
+        *_check_part(report, published, site=site, code_link=code_link),
         _Part("Licence", "licence", body=licence),
     ]
     return _Page(
@@ -3356,12 +3802,24 @@ def _data(
             f"<style>{BATCH_STYLE}</style>"
             if report.readers is not None or report.courses is not None
             else ""
-        ),
+        )
+        + (f"<style>{_PUBLISHED_STYLE}</style>" if published is not None else ""),
     )
 
 
-def _cite(report: Report, daily: Daily | None, *, site: Site, author: str | None) -> _Page:
-    """Return the page on how to cite the guide, a question and the data."""
+def _cite(
+    report: Report,
+    daily: Daily | None,
+    *,
+    site: Site,
+    author: str | None,
+    readme_link: str | None = None,
+) -> _Page:
+    """Return the page on how to cite the guide, a question and the data.
+
+    With readme_link, the address of the readme of the program, it also says how to build the
+    results of a cited day; that needs the logs, so it is given when they are published.
+    """
     day = version_day(report, daily)
     condition = report.condition
     common = {
@@ -3405,12 +3863,24 @@ def _cite(report: Report, daily: Daily | None, *, site: Site, author: str | None
                 "<p>The results change as new answers come in, every day. A citation names the "
                 "day (UTC) of the version you read; the logs listed under "
                 '<a href="../data/#runs">Data and logs</a> hold every answer behind it. There is '
-                f"no paper{'' if site.doi else ' and no DOI'} yet.</p>"
+                f"no paper{'' if site.doi else ' and no DOI'} yet.</p>{_cited_day(readme_link)}"
             ),
         ),
         *_users(site),
     ]
     return _Page("Cite", "cite/", "../", "cite", inner, _parts(parts))
+
+
+def _cited_day(readme_link: str | None) -> str:
+    """Return how to build the results of a cited day from the logs; empty without the readme."""
+    if readme_link is None:
+        return ""
+    return (
+        "<p>The results of a cited day can be built from the logs: with the option "
+        "<code>--until</code> and that day, the program takes the logs that were begun by the end "
+        f'of the day, in UTC. Its <a href="{escape(readme_link, quote=True)}">readme</a> says '
+        "how.</p>"
+    )
 
 
 def _program(site: Site) -> list[_Part]:
@@ -3696,10 +4166,12 @@ def render_site(
     code_link: str | None = None,
     logs: bool = False,
     edition_files: Collection[str] = (),
+    published: Published | None = None,
 ) -> dict[str, str]:
     """Return the pages around the main page, by their path from its folder.
 
-    When the report has simulated models, every page says so at its top, as the main page does.
+    When the report has simulated models, or only the logs until some day, every page says so
+    at its top, as the main page does.
 
     Args:
         report: the report of the main page.
@@ -3711,6 +4183,7 @@ def render_site(
         edition_files: the editions whose files are written into the folder `editions`
             beside the main page, by the names of their parts of the report; empty for the
             edition of the guide.
+        published: the answers and the list of the logs, when they are published with them.
     """
     pages = {
         "questions/index.html": _archive(report, daily, site=site),
@@ -3720,9 +4193,18 @@ def render_site(
             report, report_link=site.report_link, contact=site.contact
         ),
         "data/index.html": _data(
-            report, daily, logs=logs, site=site, author=author, edition_files=edition_files
+            report,
+            daily,
+            logs=logs,
+            site=site,
+            author=author,
+            edition_files=edition_files,
+            published=published,
+            code_link=code_link,
         ),
-        "cite/index.html": _cite(report, daily, site=site, author=author),
+        "cite/index.html": _cite(
+            report, daily, site=site, author=author, readme_link=code_link if logs else None
+        ),
         "about/index.html": _about(
             author,
             code_link,
@@ -3789,7 +4271,7 @@ def render_site(
     told = command_line_note(report, report.labels)
     pages = {path: _with_names_told(page, told) for path, page in pages.items()}
     # A page about one set of questions, too, says what holds for the whole report.
-    note = banner(report)
+    note = banner(report, alone=False)
     return {
         path: addressed(
             framed(_written(page, note), "../" * path.count("/"), code_link=code_link),

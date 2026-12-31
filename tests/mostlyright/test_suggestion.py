@@ -556,7 +556,7 @@ def test_the_command_reports_the_test_and_publishes_its_logs(
     ) in output
     page = (site / "index.html").read_text(encoding="utf-8")
     assert 'id="suggestion"' in page
-    published = sorted(path.name for path in (site / "logs").iterdir())
+    published = sorted(path.name for path in (site / "logs").glob("*.eval"))
     assert published == sorted(path.name for path in (tmp_path / "logs").iterdir())
     assert any("mostlyright-suggestion" in name for name in published)
     status = json.loads((tmp_path / "state" / "status.json").read_text(encoding="utf-8"))

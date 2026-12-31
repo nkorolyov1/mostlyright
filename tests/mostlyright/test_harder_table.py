@@ -220,11 +220,20 @@ def test_the_harder_questions_count_against_the_spending_limit(
 # The report.
 
 
+def apart_from(report: Report, *parts: str) -> Report:
+    """Return a report without some of its further parts, to compare what is left of it.
+
+    A part has its results, and its count of the answers that agree with their references.
+    """
+    kept = {name: found for name, found in (report.references or {}).items() if name not in parts}
+    return replace(report, references=kept, **dict.fromkeys(parts))
+
+
 def test_the_two_sets_are_never_added_up(logs: Path, editions: dict[str, Path]) -> None:
     alone, both = _collect(logs), _collect(logs, editions["small"])
     assert alone.harder is None
     # The first table is the same with and without the harder questions.
-    assert replace(both, harder=None, skipped=[]) == replace(alone, skipped=[])
+    assert replace(apart_from(both, "harder"), skipped=[]) == replace(alone, skipped=[])
     harder = both.harder
     assert harder is not None
     small = load_edition(str(editions["small"]))
@@ -614,7 +623,7 @@ def test_a_session_writes_the_page_with_both_tables(
     page = (site / "index.html").read_text(encoding="utf-8")
     assert "Harder questions</h2>" in page
     # The logs of both sets are published and linked.
-    published = {path.name for path in (site / "logs").iterdir()}
+    published = {path.name for path in (site / "logs").glob("*.eval")}
     assert published == {part.log_file for part in read_parts(tmp_path / "logs")[0]}
     assert all(f'href="logs/{name}"' in page for name in published)
 

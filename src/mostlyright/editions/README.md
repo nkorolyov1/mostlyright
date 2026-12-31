@@ -3,6 +3,9 @@
 Each `.jsonl` file in this folder is one edition: a fixed set of questions
 with their reference answers. The first line describes the edition and holds
 the SHA-256 digest of its questions. Every other line is one question.
+Section 6 of [docs/DATA.md](../../../docs/DATA.md) in the repository
+describes every key, and shows how to read a file and how to check its
+digest.
 
 | Edition | Questions | Use |
 |---|---|---|

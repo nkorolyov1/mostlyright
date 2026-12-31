@@ -76,6 +76,8 @@ from mostlyright.runner import (
 from mostlyright.simulate import PROFILES, planned_counts, responder
 from mostlyright.tasks import form_hint
 
+from .test_harder_table import apart_from
+
 METHOD = Path(__file__).resolve().parents[2] / "docs" / "METHOD.md"
 IN_DEMO, IN_HARDER = 120, 30
 #: One question of each type: ten of physics and ten of chemistry.
@@ -249,10 +251,9 @@ def test_the_sets_are_never_added_up(logs: Path, files: dict[str, Path]) -> None
     every = _collect(logs, files, "harder", "units", "second")
     assert (alone.units, alone.second, alone.harder) == (None, None, None)
     # The first table is the same with and without the other sets.
-    assert replace(both, units=None, skipped=[]) == replace(alone, skipped=[])
-    assert replace(every, units=None, second=None, harder=None, skipped=[]) == replace(
-        alone, skipped=[]
-    )
+    assert replace(apart_from(both, "units"), skipped=[]) == replace(alone, skipped=[])
+    others = ("units", "second", "harder")
+    assert replace(apart_from(every, *others), skipped=[]) == replace(alone, skipped=[])
     assert [name for name, _ in editions(every)] == ["harder", "units", "second"]
     units = every.units
     assert units is not None and units == both.units
@@ -556,7 +557,7 @@ def test_every_page_of_the_site_leads_to_physics_and_chemistry(
     assert facts["keywords"][-3:] == ["physics", "chemistry", "wrong answers"]
     assert "sequences and series, physics and chemistry, the replies" in facts["description"]
     # The logs of every edition are published and linked.
-    published = {path.name for path in (out / "logs").iterdir()}
+    published = {path.name for path in (out / "logs").glob("*.eval")}
     assert published == {part.log_file for part in read_parts(logs)[0]}
     assert all(f'href="../logs/{name}"' in text("data") for name in published)
     # Without the set, no page of the site names it.
@@ -749,7 +750,7 @@ def test_a_session_writes_the_page_with_every_table(
     # The two subjects have their pages, with their questions to practise.
     assert (site / "subjects" / "physics" / "practice" / "index.html").is_file()
     assert (site / "subjects" / "chemistry" / "practice" / "index.html").is_file()
-    published = {path.name for path in (site / "logs").iterdir()}
+    published = {path.name for path in (site / "logs").glob("*.eval")}
     assert published == {part.log_file for part in read_parts(tmp_path / "logs")[0]}
     assert len(published) == 3 and all(f'href="logs/{name}"' in page for name in published)
 

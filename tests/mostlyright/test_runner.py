@@ -309,7 +309,7 @@ def test_the_command_writes_the_page(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert '<h2 id="models">Models in this guide</h2>' in page
     assert "<h2>Runs in progress</h2>" in page
     assert "45 of 120" in page
-    published = sorted(path.name for path in (site / "logs").iterdir())
+    published = sorted(path.name for path in (site / "logs").glob("*.eval"))
     assert published == sorted(path.name for path in (tmp_path / "logs").iterdir())
     assert all(f'href="logs/{name}"' in page for name in published)
     assert (site / "report.json").is_file()

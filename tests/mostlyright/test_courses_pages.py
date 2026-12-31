@@ -749,13 +749,16 @@ def test_the_command_writes_the_pages_of_a_course(
     }
     written, plain = json.loads(after["report.json"]), json.loads(before["report.json"])
     assert [course["edition"] for course in written.pop("courses")] == ["course-0001"]
+    # The count of the answers that agree with their references has an entry for the course.
+    assert written["references"].pop("courses")["questions"] == COURSE.count("[[question]]")
     assert written == plain
     assert b"## Courses" in after["report.md"] and b"## Courses" not in before["report.md"]
     listed = after["sitemap.xml"].decode()
     for address in ("courses/", "courses/1/"):
         assert listed.count(f"<loc>{SITE.address}{address}</loc>") == 1
     # The logs of the course are published with the others; its file is not.
-    assert sum(name.startswith("logs/") for name in after) == len(list(found.iterdir())) == 3
+    published = {name.removeprefix("logs/") for name in after if name.endswith(".eval")}
+    assert published == {log.name for log in found.iterdir()} and len(published) == 3
     assert not any("course-0001" in name for name in after)
     # The main page and the feed are those of the guide without the course.
     assert after["index.html"] == before["index.html"]

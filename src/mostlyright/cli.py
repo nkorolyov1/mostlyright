@@ -1,22 +1,29 @@
-"""The command line: build, import and verify editions, simulate, run, report, check, power,
-visits."""
+"""The command line: build, import and verify editions, simulate, run, report, recheck, fetch,
+tables, snapshot, audit, check, power, visits."""
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import errno
+import gzip
+import io
 import os
 import re
 import shutil
 import sys
+import tempfile
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections import Counter
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, date, datetime
 from fractions import Fraction
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from . import published
+from . import __version__, published
 from .answers.check import KINDS, AnswerSpec, check_answer
 from .edition import (
     DEFAULT_PER_TEMPLATE,
@@ -49,7 +56,8 @@ if TYPE_CHECKING:
     from .courses import Course
     from .page import Site
     from .readers import Batch
-    from .report import Report
+    from .report import Part, Report
+    from .site import Published
 
 _TRUE_SHARES = (Fraction(5, 100), Fraction(10, 100), Fraction(15, 100), Fraction(20, 100),
                 Fraction(25, 100), Fraction(30, 100))  # fmt: skip
@@ -228,50 +236,136 @@ def _verify_edition(args: argparse.Namespace) -> int:
 
 #: The accounts of providers (see `published.ACCOUNT_ID`), in the bytes of a log.
 _ACCOUNT_ID = re.compile(published.ACCOUNT_ID.pattern.encode())
+#: What every such account holds.  Looking for these texts first takes a tenth of the time.
+_ACCOUNT_MARKS = (b"org_", b"org-")
 #: What the published copy of a log holds in place of an account.
 ACCOUNT_ID_REMOVED = published.ACCOUNT_ID_REMOVED.encode()
+#: Why the tables have no answer from a log that was published before and is not in the folder
+#: from which a report is made.
+_NOT_HERE = "it is not among the logs from which these tables were made"
 
 
-def _copy_log(source: Path, target: Path) -> None:
+def _names_account(data: bytes) -> bool:
+    """Tell whether a document of a log names an account of a provider."""
+    return any(mark in data for mark in _ACCOUNT_MARKS) and _ACCOUNT_ID.search(data) is not None
+
+
+def _copy_log(source: Path, target: Path) -> dict[str, Any]:
     """Copy a log for publication, without the accounts that it names.
 
     A log of Inspect is a zip file of JSON documents.  A log that names no
     account is copied byte for byte; in one that does, every document is copied
-    with each account replaced by a text that keeps the JSON valid.
+    with each account replaced by a text that keeps the JSON valid.  Returned is
+    what the list of the published logs says of the copy (see `log_files`).
+
+    Raises:
+        LogError: the log is damaged, so nobody can tell whether it names an account.
     """
-    if zipfile.is_zipfile(source):
-        with zipfile.ZipFile(source) as log:
-            members = [(info, log.read(info)) for info in log.infolist()]
-    else:
-        members = [(None, source.read_bytes())]
-    if not any(_ACCOUNT_ID.search(data) for _, data in members):
-        shutil.copy2(source, target)
-        return
+    from .log_files import LogError, documents, listed
+
+    data = source.read_bytes()
+    try:
+        members = documents(data)
+    except LogError as problem:
+        raise LogError(
+            f"{source} cannot be published: {problem}. Put a whole copy of it in its place, or "
+            "take it out of the folder."
+        ) from problem
+    if any(_names_account(document) for _, document in members):
+        members = [
+            (info, _ACCOUNT_ID.sub(ACCOUNT_ID_REMOVED, document)) for info, document in members
+        ]
+        data = members[0][1] if members[0][0] is None else _packed(members)
     partial = target.with_name(f"{target.name}.partial")
-    if members[0][0] is None:
-        partial.write_bytes(_ACCOUNT_ID.sub(ACCOUNT_ID_REMOVED, members[0][1]))
-    else:
-        with zipfile.ZipFile(partial, "w") as copy:
-            for info, data in members:
-                assert info is not None
-                fresh = zipfile.ZipInfo(info.filename, date_time=info.date_time)
-                fresh.compress_type = info.compress_type
-                fresh.external_attr = info.external_attr
-                copy.writestr(fresh, _ACCOUNT_ID.sub(ACCOUNT_ID_REMOVED, data))
+    partial.write_bytes(data)
     shutil.copystat(source, partial)
     partial.replace(target)
+    return listed(target.name, data, members)
 
 
-def _publish_logs(log_dir: Path, out: Path, names: set[str]) -> None:
-    """Copy the logs that a report uses into its folder, and remove the others from it."""
+def _packed(members: Sequence[tuple[zipfile.ZipInfo | None, bytes]]) -> bytes:
+    """Pack the documents of a log into a zip file, in the way in which each was packed."""
+    file = io.BytesIO()
+    with zipfile.ZipFile(file, "w") as copy:
+        for info, data in members:
+            assert info is not None
+            fresh = zipfile.ZipInfo(info.filename, date_time=info.date_time)
+            fresh.compress_type = info.compress_type
+            fresh.external_attr = info.external_attr
+            copy.writestr(fresh, data)
+    return file.getvalue()
+
+
+def _publish_logs(log_dir: Path, out: Path, names: Collection[str]) -> list[dict[str, Any]]:
+    """Copy the logs that are named into the folder of a report; no log there is ever removed.
+
+    Returned is what the list of the published logs says of every log in the folder, in the
+    order of their names (see `log_files.listed`).
+    """
+    from .log_files import LOG_LIST, is_log, listed
+
     target = out / "logs"
     target.mkdir(parents=True, exist_ok=True)
+    entries = {
+        source.name: _copy_log(source, target / source.name)
+        for source in log_dir.rglob("*")
+        if source.is_file() and source.name in names
+    }
     for old in target.iterdir():
-        if old.is_file() and old.name not in names:
+        if not old.is_file() or old.name in entries or old.name == LOG_LIST:
+            continue
+        if is_log(old.name):
+            entries[old.name] = listed(old.name, old.read_bytes())
+        else:
             old.unlink()
-    for source in log_dir.rglob("*"):
-        if source.is_file() and source.name in names:
-            _copy_log(source, target / source.name)
+    return [entries[name] for name in sorted(entries)]
+
+
+def _not_here(log: Path, report: Report) -> str:
+    """Say why the tables have no answer from a published log that is no longer at hand.
+
+    A run under another version of the method, for example, would not be in them either way.
+    """
+    from .log_files import HEADERS, LogError, documents, log_header
+    from .report import apart
+
+    try:
+        header = log_header(documents(log.read_bytes(), HEADERS))
+        return apart(header["eval"].get("metadata") or {}, report) or _NOT_HERE
+    except (LogError, KeyError, AttributeError, TypeError):
+        return _NOT_HERE
+
+
+def _publish_answers(report: Report, parts: Sequence[Part], log_dir: Path, out: Path) -> Published:
+    """Write what stands behind the tables of a report: its logs, their list and every answer.
+
+    `parts` are the logs of the guide and of its tests as they were read for the report: no
+    answer is read from a log again.  Published are the logs that the report uses, and those
+    beside them that hold answers too (see `report.left_out_logs`).  A log that was published
+    before stays, and the list says why the tables have no answer from it.
+    """
+    from .log_files import LOG_LIST, log_list
+    from .report import ANSWERS_FILE, answer_rows, answers_csv, left_out_logs, used_logs
+    from .site import Published
+
+    rows = answer_rows(report, parts)
+    counted = Counter(row.log for row in rows)
+    used, left_out = used_logs(report), left_out_logs(report, parts)
+    whys = {item["log"]: item["why"] for item in report.skipped} | left_out
+    entries = _publish_logs(log_dir, out, used | left_out.keys())
+    for entry in entries:
+        name = str(entry["name"])
+        entry["answers"] = counted[name]
+        if name in used and not counted[name]:
+            entry["not_in_the_tables"] = "its answers are to questions that were withdrawn"
+        elif name not in used:
+            entry["not_in_the_tables"] = whys.get(name) or _not_here(out / "logs" / name, report)
+    _write(out / "logs" / LOG_LIST, log_list(entries))
+    packed = gzip.compress(answers_csv(rows).encode("utf-8"), mtime=0)
+    # The tenth byte names the system that packed the file, and one Python writes there what
+    # another one does not: 255, "unknown", keeps the file the same.
+    _write(out / ANSWERS_FILE, packed[:9] + b"\xff" + packed[10:])
+    return Published(answers=Counter(row.part for row in rows), logs=entries)
 
 
 def _publish_editions(
@@ -399,14 +493,106 @@ def _day(text: str) -> str:
         raise argparse.ArgumentTypeError("give a day as YYYY-MM-DD") from None
 
 
+def _past_day(text: str) -> str:
+    """Accept a day as YYYY-MM-DD that is over in UTC: until its end, more logs can be made."""
+    day = _day(text)
+    if day >= datetime.now(UTC).date().isoformat():
+        raise argparse.ArgumentTypeError("give a day that is over in UTC, such as yesterday")
+    return day
+
+
 def _write(path: Path, content: str | bytes) -> None:
-    """Write a file whole: a reader sees the old file or the new one, never a part."""
+    """Write a file whole: a reader sees the old file or the new one, never a part.
+
+    When that fails, nothing stays behind, and the error names the file.
+    """
     partial = path.with_name(f".{path.name}.partial")
-    if isinstance(content, bytes):
-        partial.write_bytes(content)
-    else:
-        partial.write_text(content, encoding="utf-8")
-    os.replace(partial, path)
+    try:
+        if isinstance(content, bytes):
+            partial.write_bytes(content)
+        else:
+            partial.write_text(content, encoding="utf-8")
+        os.replace(partial, path)
+    except OSError as problem:
+        with contextlib.suppress(OSError):
+            partial.unlink()
+        raise OSError(problem.errno, problem.strerror, str(path)) from None
+
+
+def _folder_above(path: Path) -> Path:
+    """Return the nearest folder above a path that is there already."""
+    return next(folder for folder in path.absolute().parents if folder.exists())
+
+
+def _try_to_write(path: Path, *, folder: bool = False) -> None:
+    """Fail now when a file, or a folder, could not be written after long work.
+
+    Nothing stays behind.
+    """
+    try:
+        if path.is_dir() and not folder:
+            raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR))
+        with tempfile.TemporaryFile(dir=_folder_above(path)):
+            pass
+    except OSError as problem:
+        raise OSError(problem.errno, problem.strerror, str(path)) from None
+
+
+def _cannot_publish(log_dir: Path, out: Path) -> str:
+    """Say why the logs of a folder cannot be copied beside a report; empty when they can."""
+    if not log_dir.is_dir():
+        return f"{log_dir} is not a folder. Give the folder that holds the logs."
+    if (out / "logs").resolve() == log_dir.resolve():
+        return (
+            "The published copies of the logs would take the place of the logs themselves: "
+            "choose another folder for the report."
+        )
+    return ""
+
+
+def _no_report(
+    problem: Exception,
+    log_dir: Path,
+    until: str | None,
+    chosen: tuple[str | None, bool | None],
+    further: Sequence[Edition],
+) -> str:
+    """Say why there is no report, and with a last day that is too early which one to give.
+
+    `chosen` is what the report was asked for: the edition, by its name or its digest, and
+    whether the models could decline.  `further` are its other editions.
+    """
+    from .log_files import begun_after
+    from .report import TASK_NAME, no_log, read_parts, unread_words, utc_day
+
+    if until is None:
+        return f"No report: {problem}"
+    edition, decline = chosen
+    apart = {found.sha256 for found in further}
+    every, unread = read_parts(log_dir)
+    begun = [
+        utc_day(part.created)
+        for part in every
+        if part.scored
+        and (condition := part.condition).edition_sha256 not in apart
+        and (edition in {None, condition.edition} or condition.edition_sha256.startswith(edition))
+        and decline in {None, condition.decline_option}
+    ]
+    why = str(problem)
+    # Without a log that suits, the first log of the task still tells that the day is too early.
+    first = min(begun or [utc_day(part.created) for part in every], default="")
+    if first > until:
+        # A log that could not be read may be an earlier one.
+        can, note = unread_words([one for one in unread if not begun_after(one["log"], first)])
+        what = "with an answer for this report" if begun else f"of the task {TASK_NAME}"
+        over = first < datetime.now(UTC).date().isoformat()
+        why = (
+            f"the first log {what} in {log_dir}{can} was begun on {first}. "
+            f"{'Give that day or a later one.' if over else 'Leave --until out.'}{note}"
+        )
+    elif not every:
+        why = no_log(log_dir, every, unread)
+    return f"No report from the logs begun by the end of {until} (UTC): {why}"
 
 
 def write_report(
@@ -431,12 +617,16 @@ def write_report(
     today: str | None = None,
     every_day: bool = False,
     site: Site | None = None,
+    until: str | None = None,
+    same_method: bool = False,
 ) -> int:
     """Build the report from a folder of logs and write its files.
 
     With publish_logs, the logs that the report uses are copied to a folder
     `logs` beside the page, without the accounts of providers that their error
-    messages may name, and the page links to them.  With author and
+    messages may name, and the page links to them; beside them comes their list,
+    and beside the page a file with every answer that the tables count (see
+    `_publish_answers`).  With author and
     code_link, the page names who makes the guide and links its code.  The
     page shows the question of the day (by default, of today in UTC), with
     the question as the edition gives it when its file is given or packaged;
@@ -456,24 +646,39 @@ def write_report(
     the file of every edition at hand, in the folder `editions`;
     and the two typefaces of the pages with their licence texts, in the
     folder `fonts` (see `fonts`).
+    With until, a day such as 2026-12-24, only the logs begun by the end of
+    that day count (see `report.read_parts`), and every page says so; the
+    question of the day is then the one of that day, unless today is given.
+    With same_method, nothing is written when the verdicts in the logs were
+    given under another version of the method than the one of this program,
+    which the pages name.
     """
     from .daily import build_daily
     from .fonts import files as font_files
     from .icon import files as icon_files
-    from .page import render_feed, render_page, sitemap
+    from .page import render_feed, render_page, sitemap, version_day
     from .report import (
         GRAPH_TASK_NAME,
         PICTURE_TASK_NAME,
+        TEST_TASK_NAMES,
         ReportError,
+        about_guide,
         collect,
-        editions,
         read_parts,
         to_json,
         to_markdown,
     )
-    from .site import render_site
+    from .site import LICENCE, LICENCE_LINK, render_site
 
-    parts = read_parts(log_dir)
+    if publish_logs and (why := _cannot_publish(log_dir, out)):
+        print(why, file=sys.stderr)
+        return 2
+
+    @cache
+    def test_parts(task: str) -> list[Part]:
+        return read_parts(log_dir, task, until)[0]
+
+    parts = read_parts(log_dir, until=until)
     try:
         report = collect(
             log_dir,
@@ -481,6 +686,7 @@ def write_report(
             decline_option=decline,
             labels=labels,
             parts=parts,
+            test_parts=test_parts,
             harder=harder.sha256 if harder is not None else None,
             second=second.sha256 if second is not None else None,
             units=units.sha256 if units is not None else None,
@@ -490,8 +696,22 @@ def write_report(
             courses=courses,
         )
     except ReportError as problem:
-        print(f"No report: {problem}", file=sys.stderr)
+        further = [
+            *filter(None, (harder, second, units, geometry, statistics)),
+            *(sent.edition for sent in (*readers, *courses)),
+        ]
+        print(_no_report(problem, log_dir, until, (edition, decline), further), file=sys.stderr)
         return 1
+    judged = report.condition.method_version
+    if same_method and judged != report.method_version:
+        print(
+            f"No report: the answers in the logs were judged by version {judged or 'unknown'} of "
+            f"the method, and this program has version {report.method_version}, whose rules its "
+            "pages describe. Use a version of the program that has the method of the logs.",
+            file=sys.stderr,
+        )
+        return 1
+    report.until = until
     if questions is None:
         try:
             questions = load_edition(report.condition.edition)
@@ -509,11 +729,11 @@ def write_report(
         daily = build_daily(
             parts[0],
             report,
-            today=today or datetime.now(UTC).date().isoformat(),
+            today=today or until or datetime.now(UTC).date().isoformat(),
             edition=questions,
-            picture_parts=read_parts(log_dir, PICTURE_TASK_NAME)[0] if report.pictures else None,
+            picture_parts=test_parts(PICTURE_TASK_NAME) if report.pictures else None,
             harder_edition=harder,
-            graph_parts=read_parts(log_dir, GRAPH_TASK_NAME)[0] if report.graphs else None,
+            graph_parts=test_parts(GRAPH_TASK_NAME) if report.graphs else None,
             units_edition=units,
             geometry_edition=geometry,
             statistics_edition=statistics,
@@ -525,20 +745,20 @@ def write_report(
             f"{type(problem).__name__}: {problem}",
             file=sys.stderr,
         )
+    report.about = about_guide(
+        day=version_day(report, daily),
+        author=author,
+        address=site.address if site is not None else None,
+        # The page of the data puts the results under this licence: without it nothing does.
+        licence=(LICENCE, LICENCE_LINK) if site is not None else None,
+        code_link=code_link,
+        doi=site.doi if site is not None else None,
+    )
     out.mkdir(parents=True, exist_ok=True)
+    behind = None
     if publish_logs:
-        others = [other for _, other in editions(report)]
-        further = (*others, report.suggestion, report.pictures, report.graphs)
-        names = {
-            name
-            for results in (report.models, *(part.models for part in further if part is not None))
-            for result in results
-            for name in result.log_files
-        }
-        if report.readers is not None:
-            names |= {name for batch in report.readers.batches for name in batch["log_files"]}
-        names |= {name for course in report.courses or () for name in course.log_files}
-        _publish_logs(log_dir, out, names)
+        every = [*parts[0], *(part for task in TEST_TASK_NAMES for part in test_parts(task))]
+        behind = _publish_answers(report, every, log_dir, out)
     page = render_page(
         report,
         progress=progress,
@@ -569,6 +789,7 @@ def write_report(
             code_link=code_link,
             logs=publish_logs,
             edition_files=edition_files,
+            published=behind,
         )
         for path, text in pages.items():
             (out / path).parent.mkdir(parents=True, exist_ok=True)
@@ -691,7 +912,25 @@ def _report(args: argparse.Namespace) -> int:
         today=args.today,
         every_day=args.every_day,
         site=_site(args),
+        until=args.until,
+        same_method=True,
     )
+
+
+def _none_measured(log_dir: Path, site: Path) -> bool:
+    """Tell whether no model has been measured yet, as the page of a new guide says.
+
+    One has when a report lies in the folder of the site, or when a log has a scored answer.
+    With a log that cannot be read nobody knows, and the page must not say it.
+    """
+    from .report import TASK_NAME, TEST_TASK_NAMES, read_parts
+
+    if (site / "report.json").is_file():
+        return False
+    if not log_dir.is_dir():
+        return True
+    found = [read_parts(log_dir, task) for task in (TASK_NAME, *TEST_TASK_NAMES)]
+    return not any(unread or any(part.scored for part in parts) for parts, unread in found)
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -699,7 +938,8 @@ def _run(args: argparse.Namespace) -> int:
 
     With --page-only no model is asked: the page is written from the logs as
     they are, as a session that asks nothing would write it, for example after
-    an update of the program.
+    an update of the program.  When the logs give no report although a model was
+    measured, the pages stay as they are, and the command does not end with 0.
     """
     from .courses import load_courses
     from .page import render_waiting_page
@@ -777,6 +1017,10 @@ def _run(args: argparse.Namespace) -> int:
         else 1
     )
     if written != 0:
+        if not _none_measured(args.logs, args.site):
+            why = "" if args.logs.is_dir() else f"There is no folder {args.logs}. "
+            print(f"{why}Nothing was written to {args.site}.", file=sys.stderr)
+            return written
         args.site.mkdir(parents=True, exist_ok=True)
         page = render_waiting_page(
             edition.name,
@@ -941,6 +1185,197 @@ def _power(args: argparse.Namespace) -> int:
     return 0
 
 
+def _recheck(args: argparse.Namespace) -> int:
+    """Judge the replies in logs again; with --report, make their report again too."""
+    import json
+
+    from . import recheck
+
+    if not args.logs.exists():
+        print(f"There is no {args.logs}.", file=sys.stderr)
+        return 2
+    if not recheck.can_hold_logs(args.logs):
+        print(
+            f"{args.logs} is not a log. Give a log, or the folder that holds the logs.",
+            file=sys.stderr,
+        )
+        return 2
+    if args.report is not None and not args.logs.is_dir():
+        print("A report is made from the folder that holds its logs: give that.", file=sys.stderr)
+        return 2
+    try:
+        published = recheck.read_report(args.report) if args.report is not None else None
+    except ValueError as problem:
+        print(f"{args.report} cannot be used: {problem}.", file=sys.stderr)
+        return 2
+    if args.json is not None:
+        _try_to_write(args.json)
+    print(recheck.FIRST_LINE, flush=True)
+    judged = recheck.judge_logs(args.logs, keep_answers=args.box)
+    print("\n".join(recheck.judged_lines(judged)), flush=True)
+    box = recheck.ask_the_box(judged.answers) if args.box else None
+    if args.box:
+        print("\n".join(["", *recheck.box_lines(box)]), flush=True)
+    remade = None
+    if published is not None:
+        remade = recheck.make_report(published, args.logs, args.report.parent)
+        print("\n".join(["", *recheck.report_lines(remade)]))
+    if judged.replies or judged.unread:
+        print("\n".join(["", *recheck.last_lines(judged, remade)]), flush=True)
+        code = 0 if judged.sound and (remade is None or remade.same) else 1
+    else:
+        print(f"There is no reply with a verdict in {args.logs}.", file=sys.stderr)
+        code = 2
+    # Last of all: whatever happens to the file, the lines above have been said.
+    if args.json is not None:
+        found = recheck.as_data(judged, remade, box)
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        _write(args.json, json.dumps(found, ensure_ascii=False, indent=2) + "\n")
+    return code
+
+
+def _fetch(args: argparse.Namespace) -> int:
+    """Download the published logs of a guide and its results."""
+    from .fetch import FetchError, fetch
+
+    try:
+        count = fetch(args.address, args.out, print)
+    except FetchError as problem:
+        print(problem, file=sys.stderr)
+        return 1
+    except OSError as problem:
+        print(_not_usable(problem), file=sys.stderr)
+        return 1
+    print(f"{count:,} log{'s' * (count != 1)} in {args.out / 'logs'}, each as the list gives it.")
+    return 0
+
+
+def _tables(args: argparse.Namespace) -> int:
+    """Write the tables of a published report into a folder."""
+    from .tables import table_files
+
+    try:
+        files = table_files(args.report)
+    except (OSError, ValueError) as problem:
+        why = getattr(problem, "strerror", None) or problem
+        print(f"No tables from {args.report}: {why}.", file=sys.stderr)
+        return 1
+    except (KeyError, TypeError, AttributeError, IndexError) as problem:
+        why = "it lacks something that this program writes into a report"
+        print(f"No tables from {args.report}: {why} ({problem}).", file=sys.stderr)
+        return 1
+    args.out.mkdir(parents=True, exist_ok=True)
+    for name, content in files.items():
+        _write(args.out / name, content)
+    print(f"{len(files)} files, the first of them with all tables: {args.out / next(iter(files))}")
+    return 0
+
+
+def _snapshot(args: argparse.Namespace) -> int:
+    """Write the results with their logs and questions into one folder, to be archived.
+
+    The guide is written into a folder of its own near it, by the same code as `report`, and
+    what holds its results is moved from there.  When anything is refused, nothing stays.
+    """
+    from .snapshot import DIGESTS, SnapshotError, freeze, not_as_listed
+
+    out: Path = args.out.resolve()
+    if not args.logs.is_dir():
+        print(
+            f"No snapshot: {args.logs} is not a folder. Give the folder that holds the logs.",
+            file=sys.stderr,
+        )
+        return 1
+    if out.exists() and not (out.is_dir() and not any(out.iterdir())):
+        print(f"No snapshot: {args.out} is there already and not empty.", file=sys.stderr)
+        return 1
+    if out.is_relative_to(args.logs.resolve()):
+        print(f"No snapshot: {args.out} lies in the folder of the logs.", file=sys.stderr)
+        return 1
+    try:
+        wrong = not_as_listed(args.logs, args.until)
+    except ValueError as problem:
+        wrong = [f"the list cannot be read: {problem}"]
+    if wrong:
+        print("No snapshot: the logs are not as the list beside them says.", file=sys.stderr)
+        print("".join(f"  {line}\n" for line in wrong), end="", file=sys.stderr)
+        return 1
+    _try_to_write(out, folder=True)
+    # Folders that are missing above the new one are made at the end, when it is complete.
+    with tempfile.TemporaryDirectory(prefix=f".{out.name}-", dir=_folder_above(out)) as folder:
+        guide, made = Path(folder) / "guide", Path(folder) / "snapshot"
+        # With its pages, a guide also writes the files of its editions and names its licence.
+        asked = {"out": guide, "publish_logs": True, "pages": True, "today": None}
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = _report(argparse.Namespace(**(vars(args) | asked)))
+        if code:
+            return code
+        try:
+            found = freeze(guide, made)
+        except SnapshotError as problem:
+            print(f"No snapshot: {problem}.", file=sys.stderr)
+            return 1
+        out.parent.mkdir(parents=True, exist_ok=True)
+        if out.exists():
+            out.rmdir()
+        made.rename(out)
+    print(
+        f"{found.logs:,} log{'s' * (found.logs != 1)} and the {found.answers:,} "
+        f"answer{'s' * (found.answers != 1)} that the results count: {args.out}. To check its "
+        f"files: sha256sum -c {DIGESTS}"
+    )
+    if found.left_out:
+        print(
+            f"Not in it: {found.left_out:,} of the logs at hand, from which the results have no "
+            "answer (see skipped in its report.json). An edition is taken only when it is named, "
+            "for example with --harder."
+        )
+    return 0
+
+
+def _seed(text: str) -> str:
+    """Accept the text from which a sample is drawn, without the spaces around it."""
+    if not text.strip():
+        raise argparse.ArgumentTypeError("give a text")
+    return text.strip()
+
+
+def _page_file(text: str) -> Path:
+    """Accept the name of a page.  Another name can be the one of the marks that it saved."""
+    if not text.endswith(".html"):
+        raise argparse.ArgumentTypeError("give a name that ends in .html")
+    return Path(text)
+
+
+def _positive(text: str) -> int:
+    """Accept a whole number above zero."""
+    if not (text.isascii() and text.isdigit() and int(text)):
+        raise argparse.ArgumentTypeError("give a whole number above zero")
+    return int(text)
+
+
+def _audit(args: argparse.Namespace) -> int:
+    """Write the sheet of verdicts for a reading by hand."""
+    from .audit import AuditError, as_page, draw
+
+    _try_to_write(args.out)
+    try:
+        sheet = draw(args.logs, args.seed, args.sample)
+    except AuditError as problem:
+        print(f"No sheet: {problem}.", file=sys.stderr)
+        return 1
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    _write(args.out, as_page(sheet))
+    others, group = len(sheet.not_correct), sheet.other_text
+    print(
+        f"{len(sheet.rows):,} of {sheet.verdicts:,} verdict{'s' * (sheet.verdicts != 1)}: "
+        f"{args.out}. The sheet has the {others:,} that {'is' if others == 1 else 'are'} not "
+        f'"correct" and {len(sheet.drawn):,} of the {group:,} correct one{"s" * (group != 1)} '
+        "whose final answer is not the text of the reference. Open it in a browser."
+    )
+    return 0
+
+
 def _visits(args: argparse.Namespace) -> int:
     """Count the closed files of the web server's notes, or show the counts."""
     from . import visits
@@ -1084,6 +1519,110 @@ def _edition_commands(commands: Any) -> None:
     verify.set_defaults(run=_verify_edition)
 
 
+def _recheck_commands(commands: Any) -> None:
+    """Add the commands that download the published logs and check the results again."""
+    again = commands.add_parser(
+        "recheck",
+        help="judge every reply in a folder of logs again and compare the verdicts with those "
+        "in the logs; no model is asked",
+    )
+    again.add_argument("logs", type=Path, help="a folder of logs, or one log")
+    again.add_argument(
+        "--report",
+        type=Path,
+        metavar="REPORT_JSON",
+        help="also make this report again from the logs, with the editions, the options and the "
+        "names of models that it gives, compare the two, and list the questions that no model "
+        "has answered as their reference says",
+    )
+    again.add_argument(
+        "--box",
+        action="store_true",
+        help="also give every final answer to the answer box of the pages and say how often it "
+        "agrees with the checker (needs Node.js)",
+    )
+    again.add_argument(
+        "--json", type=Path, metavar="FILE", help="write everything that was found to this file"
+    )
+    again.set_defaults(run=_recheck)
+
+    fetched = commands.add_parser(
+        "fetch", help="download the published logs of a guide, checked against their list"
+    )
+    fetched.add_argument(
+        "address", type=_site_address, help="the address of the main page of the guide"
+    )
+    fetched.add_argument(
+        "--out",
+        type=Path,
+        required=True,
+        help="the folder for the results; the logs go into its folder logs",
+    )
+    fetched.set_defaults(run=_fetch)
+
+
+def _archive_commands(commands: Any, report: argparse.ArgumentParser) -> None:
+    """Add the commands that make files of the results for a paper and for an archive.
+
+    `report` is the parser of the command `report`, whose options a snapshot takes too.
+    """
+    tables = commands.add_parser(
+        "tables",
+        help="write the tables of a published report.json as Markdown and CSV, for a paper; no "
+        "log is read",
+    )
+    tables.add_argument("report", type=Path, metavar="REPORT_JSON", help="the published report")
+    tables.add_argument("--out", type=Path, required=True, help="the folder for the tables")
+    tables.set_defaults(run=_tables)
+
+    snapshot = commands.add_parser(
+        "snapshot",
+        parents=[report],
+        add_help=False,
+        help="write the results, the logs and the questions into one folder with a list of "
+        "digests, to be archived; nothing is sent anywhere",
+        description="Write the reports, every answer, the logs and the questions into one new "
+        "folder, with a README.txt that says what it is and how it was made, and with the "
+        "SHA-256 digest of every other file. The options are those of the command report, which "
+        "makes the reports; what only the pages show changes nothing here, and neither does "
+        "--today. When a log or the questions of an edition are missing, nothing is written.",
+    )
+    snapshot.set_defaults(run=_snapshot)
+
+
+def _audit_command(commands: Any) -> None:
+    """Add the command that draws verdicts for a reading by hand."""
+    audit = commands.add_parser(
+        "audit",
+        help='write a sheet for a reading by hand: every verdict that is not "correct", and a '
+        "random sample of the correct ones",
+        description="Write a page for a browser with every verdict in the logs that is not "
+        '"correct", and with a simple random sample of the correct ones whose final answer is '
+        "not the text of the reference. Each has the question, the reference, the end of the "
+        "reply and room for a mark and a remark, which the page saves to a file. The same logs, "
+        "the same seed and the same number to draw give the same sheet.",
+    )
+    audit.add_argument("logs", type=Path, help="the folder of the published logs")
+    audit.add_argument(
+        "--seed",
+        type=_seed,
+        required=True,
+        metavar="TEXT",
+        help="the text from which the sample is drawn",
+    )
+    audit.add_argument(
+        "--out", type=_page_file, required=True, metavar="FILE", help="the page, a name in .html"
+    )
+    audit.add_argument(
+        "--sample",
+        type=_positive,
+        default=300,
+        metavar="N",
+        help="how many correct verdicts are drawn (default: %(default)s)",
+    )
+    audit.set_defaults(run=_audit)
+
+
 def _visits_command(commands: Any) -> None:
     """Add the command that counts the visits of a published guide."""
     counted = commands.add_parser(
@@ -1183,12 +1722,18 @@ def _parser() -> argparse.ArgumentParser:
         prog="mostlyright",
         description="Measure how often AI models answer course questions correctly, by subject.",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
     _edition_commands(commands)
 
     report = commands.add_parser("report", help="build the guide from a folder of logs")
-    report.add_argument("logs", type=Path)
-    report.add_argument("--out", type=Path, required=True)
+    report.add_argument("logs", type=Path, help="the folder that holds the logs")
+    report.add_argument(
+        "--out",
+        type=Path,
+        required=True,
+        help="the folder for what is written; a snapshot needs one that is new or empty",
+    )
     report.add_argument("--edition", help="edition name, when the folder holds several")
     report.add_argument("--decline-option", choices=("yes", "no"))
     report.add_argument(
@@ -1239,6 +1784,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     report.add_argument("--models", type=Path, help="a file of models, for their names")
     report.add_argument(
+        "--until",
+        type=_past_day,
+        metavar="DAY",
+        help="build the results of an earlier day, given as YYYY-MM-DD: use only the logs that "
+        "were begun by the end of this day, in UTC. Such a log counts whole, with the answers "
+        "given after midnight. The question of the day is then the one of this day, unless "
+        "--today is given",
+    )
+    report.add_argument(
         "--publish-logs", action="store_true", help="copy the logs beside the page and link them"
     )
     report.add_argument("--author", help="the person who makes the guide, named on the page")
@@ -1277,6 +1831,9 @@ def _parser() -> argparse.ArgumentParser:
     run.set_defaults(run=_run)
 
     _simulate_command(commands)
+    _recheck_commands(commands)
+    _archive_commands(commands, report)
+    _audit_command(commands)
 
     check = commands.add_parser("check", help="check one reply against a reference answer")
     check.add_argument("reply", help='for example "ANSWER: 14/6"')
@@ -1297,10 +1854,35 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _not_usable(problem: OSError) -> str:
+    """Say in one line which file or folder a command cannot use, and why."""
+    if problem.filename is None or problem.strerror is None:
+        return str(problem)
+    return f"{problem.filename} cannot be used: {problem.strerror}. Give another file or folder."
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Run the command line and return its exit code."""
+    """Run the command line and return its exit code.
+
+    A log that is damaged ends a command with one line that names it.  So does a file that
+    cannot be read or written, but for `run`: it asks models on its own, and what it leaves
+    behind has to tell everything about such an error.
+    """
     args = _parser().parse_args(argv)
-    return int(args.run(args))
+    try:
+        return int(args.run(args))
+    except ValueError as problem:
+        from .log_files import LogError  # loads Inspect, which most commands do without
+
+        if not isinstance(problem, LogError):
+            raise
+        print(problem, file=sys.stderr)
+        return 1
+    except OSError as problem:
+        if args.command == "run" or isinstance(problem, BrokenPipeError):
+            raise
+        print(_not_usable(problem), file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
