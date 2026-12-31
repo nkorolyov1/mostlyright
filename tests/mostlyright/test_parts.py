@@ -210,7 +210,7 @@ def test_labels_name_the_models(whole: Path) -> None:
     report = collect(whole, labels=labels)
     assert report.labels == {WEAK.model: labels[WEAK.model]}
     page = render_page(report)
-    assert "<h2>Models in this guide</h2>" in page
+    assert '<h2 id="models">Models in this guide</h2>' in page
     assert "Model &lt;One&gt;" in page
     assert "<img" not in page
     assert f"<code>{WEAK.model}</code>" in page
@@ -293,7 +293,9 @@ def test_chat_apps_are_shown_beside_the_models(whole: Path) -> None:
         {"model": "g/h", "name": "Model Five", "state": "finished", "answered": 9, "total": 9},
     ]
     page = render_page(collect(whole, labels=labels), progress=progress, labels=every)
-    table = page[page.index("<h2>Models in this guide</h2>") : page.index("Results by subject")]
+    table = page[
+        page.index('<h2 id="models">Models in this guide</h2>') : page.index("Results by subject")
+    ]
     assert '<th scope="col">How the guide asks it</th>' in table
     assert '<th scope="col">Chat apps and plans</th>' in table
     assert "Chat &lt;App&gt;: Free plan" in table
@@ -311,14 +313,16 @@ def test_chat_apps_are_shown_beside_the_models(whole: Path) -> None:
     assert table.index("Model Four") < table.index("Model One") < table.index("Model Two")
     # Without chat apps, the table keeps its four columns.
     plain = render_page(collect(whole, labels={WEAK.model: {"name": "M", "cost": "free"}}))
-    assert "<h2>Models in this guide</h2>" in plain
+    assert '<h2 id="models">Models in this guide</h2>' in plain
     assert "Chat apps and plans" not in plain
 
 
 def test_a_model_asked_with_a_subscription_says_so(whole: Path) -> None:
     labels = {WEAK.model: {"name": "Model One", "where": "Through a program.", "cost": "plan"}}
     page = render_page(collect(whole, labels=labels))
-    table = page[page.index("<h2>Models in this guide</h2>") : page.index("Results by subject")]
+    table = page[
+        page.index('<h2 id="models">Models in this guide</h2>') : page.index("Results by subject")
+    ]
     assert '<td data-label="Interface">Subscription</td>' in table
     assert "free of charge or paid as shown, unless marked Subscription." in table
     assert f"<p>{escape(PLAN_NOTE)} {escape(PLAN_IDENTIFIER)}</p>" in table
@@ -326,7 +330,7 @@ def test_a_model_asked_with_a_subscription_says_so(whole: Path) -> None:
     assert f"<li>{escape(PLAN_NOTE)}</li><li>When a reply of such a model is cut off" in page
     # A guide without such a model says nothing about one.
     page = render_page(collect(whole, labels={WEAK.model: {"name": "M", "cost": "free"}}))
-    assert "free of charge or paid as shown.</p>" in page
+    assert "free of charge or paid as shown. A model that this table does not name" in page
     assert "Subscription" not in page
     assert "Claude Code" not in page
 
@@ -341,7 +345,9 @@ def test_the_waiting_page_names_the_models_and_their_chat_apps() -> None:
     }
     labels = {"a/b": {"name": "Model A", "where": "Asked.", "cost": "free", "chat": chat}}
     page = render_waiting_page("pilot", rules_record(), progress=progress, labels=labels)
-    assert page.index("<h2>Models in this guide</h2>") < page.index("<h2>Runs in progress</h2>")
+    assert page.index('<h2 id="models">Models in this guide</h2>') < page.index(
+        "<h2>Runs in progress</h2>"
+    )
     assert "Some App: Free" in page
     assert 'src="' not in page
     assert "url(" not in page

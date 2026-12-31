@@ -484,11 +484,9 @@ def _numbers(state: _Sent) -> list[int]:
 def test_the_questions_have_a_list_and_a_page_each(sent: dict[str, _Sent]) -> None:
     so_far = {
         "nobody": "Five questions so far. No model has answered them yet.",
-        "one run": "Five questions so far. No model has answered any of them wrongly.",
-        "three runs": "Five questions so far. Two of them were answered wrongly by at least one "
-        "model.",
-        "two batches": "Seven questions so far. Two of them were answered wrongly by at least one "
-        "model.",
+        "one run": "Five questions so far. None of the answers that are counted is wrong.",
+        "three runs": "Five questions so far. Two of them have a counted answer that is wrong.",
+        "two batches": "Seven questions so far. Two of them have a counted answer that is wrong.",
     }
     for name, state in sent.items():
         pages = state.pages(WITH)
@@ -528,22 +526,65 @@ def test_the_count_is_said_in_every_state(sent: dict[str, _Sent]) -> None:
         replace(first, answers=[ReadersAnswer("m", "", outcome, "") for outcome in outcomes])
         for outcomes in ((), ("correct",), ("incorrect", "correct"), ("declined",))
     )
+    # Answered under an earlier version of the method, whose logs are not used any more.
+    earlier = replace(nobody, ever_answered=True)
+    not_counted = "is counted under the present method version."
     for questions, words in (
         ([nobody], "One question so far. No model has answered it yet."),
-        ([nobody] * 12, "12 questions so far. No model has answered them yet."),
-        ([right], "One question so far. No model has answered it wrongly."),
-        ([declined, nobody], "Two questions so far. No model has answered any of them wrongly."),
-        ([wrong], "One question so far. It was answered wrongly by at least one model."),
+        ([earlier], f"One question so far. No answer to it {not_counted}"),
+        ([earlier, nobody], f"Two questions so far. No answer to them {not_counted}"),
+        # The earlier answer may have been wrong: only what is counted is known not to be.
+        ([earlier, right], "Two questions so far. The one answer that is counted is not wrong."),
         (
-            [wrong, right],
-            "Two questions so far. One of them was answered wrongly by at least one model.",
+            [earlier, right, right],
+            "Three questions so far. None of the answers that are counted is wrong.",
         ),
         (
+            [earlier, wrong],
+            "Two questions so far. One of them has a counted answer that is wrong.",
+        ),
+        ([nobody] * 12, "12 questions so far. No model has answered them yet."),
+        ([right], "One question so far. The one answer that is counted is not wrong."),
+        ([right, right], "Two questions so far. None of the answers that are counted is wrong."),
+        ([declined, nobody], "Two questions so far. The one answer that is counted is not wrong."),
+        ([wrong], "One question so far. It has a counted answer that is wrong."),
+        ([wrong, right], "Two questions so far. One of them has a counted answer that is wrong."),
+        (
             [wrong] * 11 + [nobody],
-            "12 questions so far. 11 of them were answered wrongly by at least one model.",
+            "12 questions so far. 11 of them have a counted answer that is wrong.",
         ),
     ):
         assert site_module._readers_so_far(questions) == words
+
+
+@pytest.mark.parametrize(
+    ("again", "words"),
+    [
+        ({}, "None of the answers that are counted is wrong."),
+        ({7: "1"}, "One of them has a counted answer that is wrong."),
+        ({6: "1", 7: "1"}, "Two of them have a counted answer that is wrong."),
+    ],
+)
+def test_the_list_denies_no_wrong_answer_of_an_earlier_method_version(
+    logs: Path, tmp_path: Path, again: dict[int, str], words: str
+) -> None:
+    """The questions stay when the method changes, and the models are asked them again one by
+    one: model two has answered question 6 wrongly, and only under the earlier version."""
+    path, found = write_batch(tmp_path, SECOND), tmp_path / "logs"
+    found.mkdir()
+    for log in logs.iterdir():
+        (found / log.name).write_bytes(log.read_bytes())
+    ask(found, str(path), "mockllm/one", again)
+    ask(found, str(path), "mockllm/two", {6: "1"})
+    parts = read_parts(found)
+    for part in parts[0]:
+        if part.model == "mockllm/two":
+            part.condition = replace(part.condition, method_version="0")
+    report = collect(found, edition="demo", readers=load_batches([str(path)]), parts=parts)
+    pages = _Sent(report, None).pages(WITH)
+    assert f'<p class="so-far">Two questions so far. {words}</p>' in pages[PAGE]
+    for name in (PAGE, "readers/6/index.html", "readers/7/index.html"):
+        assert not re.search(r"[Nn]o (AI )?model has answered|by at least one", pages[name]), name
 
 
 def test_the_table_counts_the_answers_of_every_run(sent: dict[str, _Sent]) -> None:
@@ -762,12 +803,12 @@ def _row(page: str, number: int) -> str:
 def test_the_list_shows_a_withdrawn_question_as_withdrawn(withdrawn: dict[str, _Sent]) -> None:
     so_far = {
         "nobody": "Four questions so far. No model has answered them yet. One more was withdrawn.",
-        "one run": "Four questions so far. No model has answered any of them wrongly. One more was "
-        "withdrawn.",
-        "three runs": "Three questions so far. No model has answered any of them wrongly. Two more "
-        "were withdrawn.",
-        "two batches": "Four questions so far. No model has answered any of them wrongly. Three "
+        "one run": "Four questions so far. None of the answers that are counted is wrong. One "
+        "more was withdrawn.",
+        "three runs": "Three questions so far. None of the answers that are counted is wrong. Two "
         "more were withdrawn.",
+        "two batches": "Four questions so far. None of the answers that are counted is wrong. "
+        "Three more were withdrawn.",
         "all": "Five questions so far, and all of them were withdrawn.",
     }
     for name, state in withdrawn.items():
@@ -817,7 +858,8 @@ def test_the_count_leaves_out_what_was_withdrawn(sent: dict[str, _Sent]) -> None
         ),
         (
             [right, *[gone] * 3],
-            "One question so far. No model has answered it wrongly. Three more were withdrawn.",
+            "One question so far. The one answer that is counted is not wrong. Three more were "
+            "withdrawn.",
         ),
     ):
         assert site_module._readers_so_far(questions) == words
@@ -907,6 +949,19 @@ def test_an_answer_in_a_log_that_is_not_used_is_not_denied(withdrawn: dict[str, 
     ]
     assert f"{escape(MARKED)} No answer of an AI model to it is counted.</p>" in page
     assert "had answered it" not in page
+    # The same for a question in force, and for the list of them.
+    assert not others[0].withdrawn
+    found = replace(readers, questions=[first, replace(others[0], ever_answered=True), *others[1:]])
+    pages = replace(state, report=replace(state.report, readers=found)).pages(WITH)
+    page = pages["readers/2/index.html"]
+    assert "Solve it yourself first. No answer of an AI model to it is counted.</p>" in page
+    assert (
+        "Four questions so far. No answer to them is counted under the present method version. "
+        "One more was withdrawn."
+    ) in pages[PAGE]
+    for path in (PAGE, "readers/2/index.html"):
+        assert "has answered them yet" not in pages[path] and "has answered it" not in pages[path]
+    assert "No AI model has answered it yet.</p>" in pages["readers/3/index.html"]
 
 
 def test_a_name_is_taken_off_a_page_and_nothing_else_changes(

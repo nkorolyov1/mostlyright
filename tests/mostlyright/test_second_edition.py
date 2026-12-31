@@ -298,7 +298,7 @@ def test_the_page_has_a_table_of_the_second_edition(logs: Path, files: dict[str,
     assert (
         f"{IN_DEMO} other questions in the same subjects, of the same types as the first ones, "
         "drawn again with new numbers. They are checked in the same way, and their results are "
-        "never added to the table above."
+        "never added to those of another table."
     ) in section
     assert "A second edition with new numbers shows whether the results depend on" in section
     assert f"All {2 * IN_DEMO} answers of 2 models are in." in section

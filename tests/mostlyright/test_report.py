@@ -253,8 +253,8 @@ def test_the_top_says_what_is_asked_and_how_many_answers_are_in(report: Report) 
     assert '<p class="so-far">All 800 answers are in.</p>' in done
     assert "the same 400 university mathematics questions, in two subjects." in done
     # A button leads to the subjects, which follow as tiles: each with a drawing, what its
-    # questions cover and how far the models have got; alone, the page leads to the part of
-    # the page that holds the results of each.
+    # questions cover, the usual course in the US and how far the models have got; alone, the
+    # page leads to the part of the page that holds the results of each.
     assert '<a class="button button-main" href="#subjects">Pick your subject</a>' in page
     assert '<nav class="pick" id="subjects" aria-labelledby="pick-title">' in page
     assert "see how often it was right in your subject. Each subject has 200 questions.</p>" in page
@@ -266,8 +266,9 @@ def test_the_top_says_what_is_asked_and_how_many_answers_are_in(report: Report) 
     )
     assert tile.endswith(
         '</svg><span class="pick-topics">Determinants, eigenvalues, systems of linear equations '
-        'and roots of polynomials</span><span class="vh">: </span>'
-        '<span class="pick-state">All 2 models finished</span></a>'
+        'and roots of polynomials</span><span class="vh">. </span>'
+        '<span class="pick-course">In the US usually: Linear Algebra</span>'
+        '<span class="vh">. </span><span class="pick-state">All 2 models finished</span></a>'
     )
     assert page.count('<span class="pick-state">Not asked yet</span>') == 4
     # Alone, the page has no button to a page on how to use it, no typeface of a site and
@@ -384,8 +385,8 @@ def test_the_page_of_a_subject_ranks_the_finished_runs_and_gives_its_warnings(
         '</ol></nav><div class="subject-title"><h1>Integral calculus</h1><svg class="art hero-art" '
     ) in integral
     assert (
-        "Its questions cover indefinite integrals, the area between two curves, definite "
-        "integrals and improper integrals."
+        "The questions of this subject cover indefinite integrals, the area between two curves, "
+        "definite integrals and improper integrals."
     ) in integral
     assert '<p class="so-far">All 400 answers are in.</p>' in integral
     start = integral.index('<table class="card card-one"')
@@ -468,8 +469,19 @@ def test_a_run_that_stops_early_gives_no_decision(tmp_path: Path) -> None:
     assert partial.warnings == []
     page = render_page(partial)
     assert "150 of 200 questions" in page
-    # The table at the top gives the share so far, and no mark before the run is complete.
-    assert "so far: 150 of 200 answered" in page
+    # The table at the top gives the counts so far, and neither a share nor a mark before the
+    # run is complete.
+    start = page.index('<table class="card"')
+    card = page[start : page.index("</table>", start)]
+    counts = (result.correct.count, result.incorrect.count)
+    assert sum(counts) + result.declined.count + result.invalid.count == 150
+    assert (
+        '<span class="cell-state">Measuring</span>'
+        '<span class="cell-note">150 of 200 answered</span>'
+        f'<span class="cell-note">{counts[0]} right</span>'
+        f'<span class="cell-note cell-wrong">{counts[1]} wrong</span>'
+    ) in card
+    assert 'class="score"' not in card and "% wrong" not in card
     assert 'class="mark ' not in page
 
 

@@ -53,9 +53,12 @@ from mostlyright.questions import (
 from mostlyright.report import (
     GRAPH_TASK_NAME,
     PICTURE_TASK_NAME,
+    TASK_NAME,
+    Part,
     ReadersReport,
     Report,
     collect,
+    editions,
     read_parts,
     utc_day,
 )
@@ -856,13 +859,55 @@ def test_the_harder_questions_and_the_second_edition_can_be_practised(
     assert sorted(ids) == sorted(practice_anchor(question.id) for question in asked)
 
 
+def _going(state: _State, part: str) -> _State:
+    """Return the state in which the run of a set still lacks an answer in algebra."""
+    report = getattr(state.report, part) if part else state.report
+    [questions] = [int(subject["questions"]) for subject in report.subjects]
+    [model] = report.models
+    found = replace(model.subjects["algebra"], scored=questions - 1, complete=False)
+    report = replace(report, models=[replace(model, subjects={"algebra": found})])
+    return replace(state, report=replace(state.report, **{part: report}) if part else report)
+
+
 @pytest.mark.parametrize(
     ("answers", "words"),
     [
-        (("r", ""), "1 question so far; no model has answered any of them wrongly. {more}"),
+        (("r", ""), "1 question so far; no model has answered it wrongly. {more}"),
+        (("w", ""), "1 question so far, answered wrongly by at least one model. {more}"),
+        (("r", "d", ""), "2 questions so far; no model has answered any of them wrongly. {more}"),
         (
             ("r", "w", ""),
             "2 questions so far, 1 of them answered wrongly by at least one model. {more}",
+        ),
+        # Every question is there, and a second model is still to answer the last one.
+        (("r", "d"), "All 2 {these} are here; no model has answered any of them wrongly."),
+        (("w",), "The one {this} is here, answered wrongly by at least one model."),
+        (("", ""), ""),
+    ],
+)
+def test_a_practice_page_gets_more_questions_while_a_run_goes_on(
+    state: _State, answers: tuple[str, ...], words: str
+) -> None:
+    more = "More are added as the models answer."
+    _check_practice(state, answers, words, more=more, going=True)
+
+
+@pytest.mark.parametrize(
+    ("answers", "words"),
+    [
+        # Nobody answers the others any more: the runs have stopped, or their models have gone.
+        (("r", ""), "1 of the 2 {these} is here; no model has answered it wrongly. {none}"),
+        (
+            ("w", "", ""),
+            "1 of the 3 {these} is here, answered wrongly by at least one model. {none}",
+        ),
+        (
+            ("r", "d", ""),
+            "2 of the 3 {these} are here; no model has answered any of them wrongly. {none}",
+        ),
+        (
+            ("r", "w", ""),
+            "2 of the 3 {these} are here, 1 of them answered wrongly by at least one model. {none}",
         ),
         (("r", "d"), "All 2 {these} are here; no model has answered any of them wrongly."),
         (
@@ -878,12 +923,22 @@ def test_the_harder_questions_and_the_second_edition_can_be_practised(
 def test_a_practice_page_says_whether_every_question_is_there(
     state: _State, answers: tuple[str, ...], words: str
 ) -> None:
+    # Another model can still be asked them, so the page speaks of the models asked so far.
+    none = "No more are expected from the models asked so far."
+    _check_practice(state, answers, words, none=none)
+
+
+def _check_practice(
+    state: _State, answers: tuple[str, ...], words: str, *, going: bool = False, **ends: str
+) -> None:
+    """Check the sentence of the practice pages of algebra, one for each set with such a page."""
     for part, kind, where in (
         ("", "question", ""),
         ("harder", "harder question", ""),
         ("second", "question", " in the second edition"),
     ):
-        pages = _answered(state, part, *answers).pages()
+        found = _answered(state, part, *answers)
+        pages = (_going(found, part) if going else found).pages()
         path = f"{practice_address('algebra', part)}index.html"
         # A page exists when a model has answered at least one of its questions.
         assert (path in pages) == bool(words)
@@ -891,8 +946,108 @@ def test_a_practice_page_says_whether_every_question_is_there(
             assert _so_far(pages[path]) == words.format(
                 these=f"{kind}s of this subject{where}",
                 this=f"{kind} of this subject{where}",
-                more="More are added as the models answer.",
+                **ends,
             )
+
+
+def test_every_page_has_the_time_of_the_latest_answers_of_its_own_set(
+    logs: Path, given: dict[str, Edition]
+) -> None:
+    parts = read_parts(logs)[0]
+    sets = {edition.sha256: (edition.name, 10 + n) for n, edition in enumerate(given.values())}
+    for part in parts:
+        hour = sets[part.condition.edition_sha256][1]
+        part.completed = f"2026-12-29T{hour}:15:00+00:00"
+    others = {name: edition for name, edition in given.items() if name}
+    digests = {name: edition.sha256 for name, edition in others.items()}
+    report = collect(logs, edition="demo", parts=(parts, []), **digests)
+    daily = build_daily(
+        parts,
+        report,
+        today="2026-12-30",
+        edition=given[""],
+        **{f"{name}_edition": edition for name, edition in others.items()},
+    )
+    pages = render_site(report, daily, site=SITE)
+    told: dict[str, set[str]] = {}
+    for path, page in pages.items():
+        for edition, when in re.findall(r"Edition (\S+)\. Latest answers (.*?) UTC\.", page):
+            end = f"29 December 2026 at {dict(sets.values())[edition]}:15"
+            assert when == f"in this set: {end}", path
+            told.setdefault(edition, set()).add(path.split("/", 1)[0])
+    # The pages of the subjects and of their practice questions, and the lists of all questions.
+    assert told == {edition.name: {"subjects", "questions"} for edition in given.values()}
+    main_page = render_page(report, daily=daily, site=SITE)
+    # The main page has tables of other sets under the first one.
+    assert re.findall(r"Latest answers (.*?) UTC\.", main_page) == [
+        "in the first table: 29 December 2026 at 10:15"
+    ]
+
+
+ALONE = "This page speaks only of the answers that are counted: the logs hold others{}."
+
+
+@pytest.mark.parametrize(
+    ("change", "told"),
+    [
+        # The answers of an earlier version of the method, and those of an earlier run of the
+        # model with other settings, are in the logs, and no page counts them.
+        ({"version": "0.1"}, True),
+        ({"settings": {"temperature": 0.5}}, True),
+        # A log without a scored answer hides nothing, and nor does one of another edition.
+        ({"version": "0.1", "scored": {}}, False),
+        ({"edition": "f" * 64}, False),
+    ],
+)
+def test_a_page_says_when_the_logs_hold_answers_to_its_questions_that_are_not_counted(
+    logs: Path, given: dict[str, Edition], change: dict[str, object], told: bool
+) -> None:
+    def earlier(part: Part) -> Part:
+        """Return a log like this one, made before it."""
+        condition = replace(
+            part.condition,
+            method_version=change.get("version", part.condition.method_version),
+            edition_sha256=change.get("edition", part.condition.edition_sha256),
+        )
+        found = replace(part, log_file=f"old-{part.log_file}", condition=condition)
+        found.began -= 1000
+        found.settings = {**part.settings, **change.get("settings", {})}
+        found.scored = change.get("scored", part.scored)
+        return found
+
+    tasks = [read_parts(logs, name)[0] for name in (TASK_NAME, PICTURE_TASK_NAME, GRAPH_TASK_NAME)]
+    # The main task: only the harder questions have such a log.
+    harder = given["harder"].sha256
+    first = next(part for part in tasks[0] if part.condition.edition_sha256 == harder)
+    main_logs = [earlier(first), *tasks[0]]
+    pictures, graphs = ([earlier(parts[0]), *parts] for parts in tasks[1:])
+    digests = {name: edition.sha256 for name, edition in given.items() if name}
+    report = collect(logs, edition="demo", parts=(main_logs, []), **digests)
+    daily = build_daily(
+        main_logs,
+        report,
+        today=_day(logs),
+        edition=given[""],
+        picture_parts=pictures,
+        graph_parts=graphs,
+        **{f"{name}_edition": edition for name, edition in given.items() if name},
+    )
+    assert daily.left_out == ({harder, "pictures", "graphs"} if told else set())
+    pages = {
+        path: " ".join(unescape(re.sub(r"<[^>]+>", "", page)).split())
+        for path, page in render_site(report, daily, site=SITE).items()
+    }
+    theirs = {path for path in pages if re.search(r"/practice/harder/|/harder-small/", path)}
+    assert len(theirs) == 12
+    # A page of a subject has the table of the harder questions under that of the guide.
+    subjects = {f"subjects/{subject['key']}/index.html" for subject in report.harder.subjects}
+    assert len(subjects) == 6
+    assert len([path for path in pages if re.fullmatch(r"subjects/\w+/index\.html", path)]) == 12
+    tests = {"pictures/index.html", "graphs/index.html"}
+    for whose, those in (("set", theirs), ("test", tests), ("", subjects)):
+        words = ALONE.format(f" to questions of this {whose}" if whose else "")
+        found = {path for path, text in pages.items() if words in text}
+        assert found == (those if told else set())
 
 
 def test_a_subject_page_leads_to_its_lists_and_practice_pages(state: _State) -> None:
@@ -919,6 +1074,36 @@ def test_a_subject_page_leads_to_its_lists_and_practice_pages(state: _State) -> 
     ) in physics
     one = _answered(state, "harder", "r", "").pages()["subjects/algebra/index.html"]
     assert "Practice with the harder question answered so far</a>." in one
+
+
+def test_a_page_with_answers_says_once_what_command_line_after_a_name_means(
+    state: _State,
+) -> None:
+    [model] = {result.model for result in state.report.models}
+    note = "(command line) after a name: the guide asked the model through"
+
+    def pages(**label: str) -> dict[str, str]:
+        labels = {model: label}
+        others = {name: replace(other, labels=labels) for name, other in editions(state.report)}
+        return _State(replace(state.report, labels=labels, **others), state.daily).pages()
+
+    found = pages(name="Model A (command line)", cost="plan")
+    kinds: Counter[str] = Counter()
+    for path, page in found.items():
+        kind = "practice" if "/practice/" in path else path.split("/")[0]
+        if kind in {"subjects", "practice", "questions", "pictures", "graphs"}:
+            named = "Model A (command line)" in page
+            assert page.count(note) == named, path
+            kinds[kind] += named
+    # Two of the sets are practised apart from the first one, in the same six subjects.
+    assert (kinds["subjects"], kinds["practice"]) == (12, 24)
+    assert kinds["questions"] and kinds["pictures"] == kinds["graphs"] == 1
+    # On the page of one question the line follows the answers, where the names are.
+    [one, *_] = [page for page in found.values() if 'aria-label="The question"' in page]
+    assert f'</div></details><p class="today-turns">{note}' in one
+    # A name without these words needs no line.
+    for cost in ("plan", "free"):
+        assert not any(note in page for page in pages(name="Model A", cost=cost).values())
 
 
 # The files, and the pages that lead to all this.

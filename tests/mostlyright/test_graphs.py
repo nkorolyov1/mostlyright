@@ -887,7 +887,11 @@ def test_the_page_shows_the_test(report: Report, folder: Path) -> None:
         f"<strong>mockllm/simulated-careless</strong> gave a wrong answer to "
         f"{careless.incorrect.count} of 120 questions with the picture of a graph"
     ) in page
-    assert "It has most likely misread those graphs.</caption>" in page
+    # One of the three runs has not answered every question.
+    assert (
+        "It has most likely misread those graphs. For a run that has not answered every question "
+        "of the test, the table gives counts and no percentage.</caption>"
+    ) in page
     assert "<h3>By kind of question</h3>" in page
     for name in ("A value of the function", "A slope of the graph", "An integral"):
         assert f'<th class="num" scope="col">{name}</th>' in page
@@ -924,8 +928,9 @@ def test_tiles_lead_to_the_further_tests(report: Report) -> None:
         '<li><a href="#graphs"><span class="more-name">When the question comes with a graph</span>'
     ) in tiles
     assert f"{drawn.expected:,} questions about functions given by their graph, each asked" in tiles
-    models = len({result.model for result in drawn.models})
-    asked = f"{models} model{'s' if models != 1 else ''} asked so far."
+    # A model that has answered this test alone is one of the guide too.
+    assert (len(alone.models), len({result.model for result in drawn.models})) == (2, 3)
+    asked = "All three models of the guide have been asked."
 
     def state(**changes: object) -> str:
         found = more_tests(replace(alone, graphs=replace(drawn, **changes)))
@@ -934,9 +939,9 @@ def test_tiles_lead_to_the_further_tests(report: Report) -> None:
     start = f'<span class="more-state">{asked} '
     assert state(warnings=[], tested=0).startswith(f"{start}No warning can be given yet.</span>")
     assert state(warnings=[], tested=2).startswith(f"{start}No warning from this test.</span>")
-    assert state(warnings=[{}], tested=2).startswith(f"{start}1 warning from this test.</span>")
+    assert state(warnings=[{}], tested=2).startswith(f"{start}One warning from this test.</span>")
     assert state(warnings=[{}, {}], tested=2).startswith(
-        f"{start}2 warnings from this test.</span>"
+        f"{start}Two warnings from this test.</span>"
     )
     # The tile leads to the part of the page that shows the test.
     page = render_page(alone)

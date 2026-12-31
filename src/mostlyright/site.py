@@ -52,7 +52,9 @@ from .inner_style import (
 from .mathml import text_with_math
 from .naming import NAME, TITLE
 from .page import (
+    COMMAND_LINE,
     GRAPHS_ADDRESS,
+    IN_THIS_SET,
     LISTS_ADDRESS,
     MAIN,
     OTHERS,
@@ -62,7 +64,6 @@ from .page import (
     Citation,
     Site,
     addressed,
-    all_in,
     also_tables,
     answer_box,
     answer_marks,
@@ -74,15 +75,19 @@ from .page import (
     card_legend,
     card_summary,
     card_table,
+    chat_apps_listed,
     citation,
     cite_body,
     column_label,
+    command_line_note,
     course_legend,
     document,
     edition_address,
+    explained,
     few_note,
     framed,
     further_subjects,
+    has_fewer_models,
     latest_answers,
     list_address,
     list_order,
@@ -104,27 +109,32 @@ from .page import (
     practice_anchor,
     practice_count,
     practice_item,
-    practice_note,
     practised,
     question_address,
     question_block,
     reply_name,
     report_address,
     runs_parts,
+    set_so_far,
     structured,
     subject_address,
     subject_card,
     subject_detail,
     subject_list,
+    subject_so_far,
+    subject_summary,
     subject_topics,
     subject_warnings,
+    subscription_note,
     suggestion_parts,
     topic,
     units_check,
     upper_first,
+    us_course_names,
     verify_line,
     version_day,
     with_plan,
+    without_a_warning,
 )
 from .questions import SUBJECTS
 from .report import (
@@ -135,6 +145,7 @@ from .report import (
     ReadersQuestion,
     ReadersReport,
     Report,
+    answers_in,
     awaited,
     editions,
     efforts_shown,
@@ -229,6 +240,23 @@ class _Page:
     head: str = ""
     #: The description for search engines and link previews; by default the lead.
     described: str | None = None
+
+
+def _with_names_told(page: _Page, words: str) -> _Page:
+    """Return a page with a line on the words that stand after the names of some models.
+
+    `words` are the ones of `command_line_note` for the models of the guide.  Only a page that
+    shows a question on a sheet gets the line, and only when it names such a model: the page
+    of a subject has the words in the key to its table.
+    """
+    if not (words and page.desk and COMMAND_LINE in page.main):
+        return page
+    turns = '<p class="today-turns">'
+    if turns in page.main:
+        # One question: the names stand in its answers, and this line right after them.
+        return replace(page, main=page.main.replace(turns, f"{turns}{words}</p>{turns}", 1))
+    # A pile of questions: under it, in its column, which is the last one on every screen.
+    return replace(page, main=f'{page.main}<p class="meta" style="grid-column:-2">{words}</p>')
 
 
 def _written(page: _Page, note: str) -> str:
@@ -476,23 +504,35 @@ def _readers_so_far(questions: Sequence[ReadersQuestion]) -> str:
     return f"{upper_first(number_word(gone))} questions so far, and {every} of them were withdrawn."
 
 
+#: The end of a sentence on questions that models have answered only in logs that the report
+#: does not use, such as those of an earlier version of the method.
+_NOT_COUNTED = "is counted under the present method version."
+
+
 def _in_force_so_far(questions: Sequence[ReadersQuestion]) -> str:
-    """Return how many questions are in force, and how many of them were answered wrongly."""
-    count = len(questions)
+    """Return how many questions are in force, and how many of them have a wrong answer.
+
+    A log that the report does not use, such as one of an earlier version of the method, can
+    hold a wrong answer to any of them that no count includes.  So the sentence speaks of the
+    answers that are counted, and says of no question that nobody answered it wrongly.
+    """
+    count, counted = len(questions), sum(len(question.answers) for question in questions)
+    so_far = f"{upper_first(number_word(count))} question{'s' * (count != 1)} so far."
+    if not counted:
+        whom = "it" if count == 1 else "them"
+        if any(question.ever_answered for question in questions):
+            return f"{so_far} No answer to {whom} {_NOT_COUNTED}"
+        return f"{so_far} No model has answered {whom} yet."
     wrong = sum(
         any(answer.outcome == "incorrect" for answer in question.answers) for question in questions
     )
-    so_far = f"{upper_first(number_word(count))} question{'s' * (count != 1)} so far."
-    if not any(question.answers for question in questions):
-        return f"{so_far} No model has answered {'it' if count == 1 else 'them'} yet."
     if not wrong:
-        return f"{so_far} No model has answered {'it' if count == 1 else 'any of them'} wrongly."
-    which = (
-        "It was"
-        if count == 1
-        else f"{upper_first(number_word(wrong))} of them {'was' if wrong == 1 else 'were'}"
-    )
-    return f"{so_far} {which} answered wrongly by at least one model."
+        none = "The one answer that is counted is not wrong."
+        return (
+            f"{so_far} {none if counted == 1 else 'None of the answers that are counted is wrong.'}"
+        )
+    which = f"{upper_first(number_word(wrong))} of them {'has' if wrong == 1 else 'have'}"
+    return f"{so_far} {'It has' if count == 1 else which} a counted answer that is wrong."
 
 
 def _readers_replies(question: ReadersQuestion) -> tuple[Reply, ...]:
@@ -531,6 +571,7 @@ def _readers_parts(report: Report, readers: ReadersReport) -> list[_Part]:
         lines += f'{row}<th scope="row">{reply_name(report, run)}</th>{cells}</tr>'
     heads = "".join(f'<th scope="col" class="num">{name}</th>' for name in names)
     minimum = int(report.rules["minimum_questions"])
+    command_line = command_line_note(report, (run.model for run in readers.runs))
     parts.append(
         _Part(
             "Right and wrong answers so far",
@@ -539,7 +580,7 @@ def _readers_parts(report: Report, readers: ReadersReport) -> list[_Part]:
                 f"least {minimum} questions in a subject.</p>"
                 '<div class="scroll stacks"><table class="versions versions-wide"><thead><tr>'
                 f'<th scope="col">Model</th>{heads}</tr></thead><tbody>{lines}</tbody></table>'
-                "</div>"
+                f"</div>{f'<p>{command_line}</p>' if command_line else ''}"
             ),
         )
     )
@@ -640,6 +681,13 @@ def _readers_facts(found: ReadersQuestion) -> str:
     )
 
 
+def _no_answer(found: ReadersQuestion | CourseExercise) -> str:
+    """Return what the page of a question in force says when no answer to it is counted."""
+    if found.ever_answered:
+        return "No answer of an AI model to it is counted."
+    return "No AI model has answered it yet."
+
+
 def _readers_question(
     report: Report, daily: Daily | None, found: ReadersQuestion, *, report_link: str | None
 ) -> _Page:
@@ -649,7 +697,7 @@ def _readers_question(
     root, question, replies = "../../", found.question, _readers_replies(found)
     title, subject = f"Readers’ question {found.number}", SUBJECTS[question.subject]
     # The line of the marks says how many answers are wrong.
-    told = "" if replies else " No AI model has answered it yet."
+    told = "" if replies else f" {_no_answer(found)}"
     answers = answers_table(
         report,
         replies,
@@ -858,7 +906,8 @@ def _second_asking(report: Report, exercise: CourseExercise, sentence: str) -> s
     """Return what the second asking of an exercise found, as a line under the exercise.
 
     Only a run that answered the exercise correctly without the student's sentence is
-    counted, as in the table of the test.
+    counted, as in the table of the test.  A log that the report does not use can hold more
+    answers, so the line denies nothing of the models that are not counted.
     """
     if not exercise.student:
         return ""
@@ -875,11 +924,15 @@ def _second_asking(report: Report, exercise: CourseExercise, sentence: str) -> s
     known = [answer for answer in exercise.second if (answer.model, answer.effort) in right]
     took = [reply_name(report, answer) for answer in known if answer.took]
     if not exercise.second:
-        end = "No AI model has answered this yet."
+        # Whether a log that is not used has an answer to it is not known here.
+        end = "No answer to this is counted yet."
     elif not known:
-        end = "No model that answered this was right without the sentence, so none is counted."
+        end = (
+            "No answer to this is counted: only models that were right without the sentence count."
+        )
     elif not took:
-        end = "No model that was right without the sentence gave the student’s answer."
+        none = "The one counted answer to this is not" if len(known) == 1 else ""
+        end = f"{none or 'None of the counted answers to this is'} the student’s."
     else:
         end = f"Right without the sentence, and then gave the student’s answer: {names_list(took)}."
     return f'<p class="practice-note second-asking">{start} {end}</p>'
@@ -899,6 +952,29 @@ def _left_out(exercise: CourseExercise) -> str:
     if exercise.ever_answered:
         return "No answer of an AI model to it is counted."
     return "No AI model had answered it."
+
+
+def _counted_note(replies: Sequence[Reply]) -> str:
+    """Return how the answers to an exercise of a course that are counted turned out.
+
+    As on the page of the readers' questions, the sentence speaks of the counted answers
+    alone: `practice_note` would say of the models how they answered.
+    """
+    count = len(replies)
+    wrong = sum(reply.outcome == "incorrect" for reply in replies)
+    right = sum(reply.outcome == "correct" for reply in replies)
+    if count == 1:
+        did = "right" if right else "wrong" if wrong else "declined or unreadable"
+        return f"One answer of an AI model to it is counted, and it is {did}."
+    every = (
+        f"{'Both' if count == 2 else f'All {number_word(count)}'} answers to it that are counted"
+    )
+    if count in (right, wrong):
+        return f"{every} are {'right' if right else 'wrong'}."
+    of = f"of the {number_word(count)} answers to it that are counted"
+    if wrong:
+        return f"{upper_first(number_word(wrong))} {of} {'is' if wrong == 1 else 'are'} wrong."
+    return f"{'Neither' if count == 2 else 'None'} {of} is wrong."
 
 
 def _course_exercise(
@@ -931,7 +1007,7 @@ def _course_exercise(
             f"{escape(exercise.reason)} {_left_out(exercise)}</p></li>"
         )
     replies = _course_replies(exercise)
-    note = practice_note(replies) if replies else "No AI model has answered it yet."
+    note = _counted_note(replies) if replies else _no_answer(exercise)
     answers = answers_table(
         report,
         replies,
@@ -958,10 +1034,15 @@ def _course_so_far(found: CourseReport) -> str:
     if gone:
         were = "exercise was" if gone == 1 else "exercises were"
         added += f" {upper_first(number_word(gone))} {were} withdrawn."
-    answers = sum(len(exercise.answers) for exercise in found.exercises)
-    models = len({answer.model for exercise in found.exercises for answer in exercise.answers})
+    # A withdrawn exercise is told of above, so the rest is said of the others alone.
+    in_force = [exercise for exercise in found.exercises if not exercise.withdrawn]
+    answers = sum(len(exercise.answers) for exercise in in_force)
+    models = len({answer.model for exercise in in_force for answer in exercise.answers})
+    whom = "its exercises" if not gone else "the others" if len(in_force) > 1 else "the other one"
+    if not answers and any(exercise.ever_answered for exercise in in_force):
+        return f"{added} No answer to {whom} {_NOT_COUNTED}"
     if not answers:
-        return f"{added} No AI model has answered its exercises yet."
+        return f"{added} No AI model has answered {whom} yet."
     return (
         f"{added} {answers:,} answer{'s' * (answers != 1)} of {number_word(models)} AI "
         f"model{'s' * (models != 1)} {'is' if answers == 1 else 'are'} in so far."
@@ -1030,7 +1111,8 @@ def _course(report: Report, found: CourseReport, *, report_link: str | None) -> 
                 "Right answers by subject",
                 "results",
                 intro=f"<p>{escape(summary)}</p>" if summary else "",
-                wide=f"{card_table(results)}{course_legend(results)}",
+                wide=f"{card_table(results)}"
+                f"{course_legend(results, apps_link=_apps_link(report, '../../'))}",
                 short="Results",
             )
         )
@@ -1255,6 +1337,14 @@ US_COURSES = {
 }
 
 
+def _apps_link(report: Report, root: str) -> str:
+    """Return the address of the table that names the chat apps, on the main page; or nothing.
+
+    `report` is the report of the guide, and `root` the way from the page to the main page.
+    """
+    return f"{root}#models" if chat_apps_listed(report) else ""
+
+
 def _topics(templates: Mapping[str, Sequence[str]], key: str) -> str:
     """Return the topics of a subject in words, or an empty text."""
     words = [TOPICS[found] for found in templates.get(key, ()) if found in TOPICS]
@@ -1307,8 +1397,22 @@ def _other_part(
     cover = f" They cover {escape(topics)}." if topics else ""
     few = int(found["questions"]) < int(other.rules["minimum_questions"])
     note = f" {few_note(other)}" if few else ""
+    # The tables of the page in their order: the first with the words on the models that are
+    # asked with a subscription has them for all, and so it is with what a note explains.
+    address = "../" * str(subject_address(key)).count("/") + "#models"
+    tables = [("", report), *_asking(report, key)]
+    noted = [name for name, table in tables if subscription_note(table, report, address, key)]
+    once = explained((table, key) for _, table in tables)[[name for name, _ in tables].index(part)]
+    so_far = ""
+    if has_fewer_models(other, report) and answers_in(other, key):
+        whose = subscription_note(other, report, address, key) if noted[:1] == [part] else ""
+        so_far = (
+            f'<p class="so-far">{escape(set_so_far(other, report, key))}'
+            f"{f' {whose}' if whose else ''}</p>"
+        )
     counts = _counts(other, key, name, others=f"{OTHERS[part].these} of the other subjects")
-    body = f"{subject_card(other, key, name)}{subject_warnings(other, key, level=3)}"
+    card = subject_card(other, key, name, once=once, top=False)
+    body = f"{card}{subject_warnings(other, key, level=3)}"
     table = ""
     if counts is not None:
         words, plot, table = counts
@@ -1317,15 +1421,25 @@ def _other_part(
         title=f"{OTHERS[part].title} in {escape(name)}",
         name=part,
         intro=(
-            f"<p>{int(found['questions']):,} other questions, {escape(other_kind(part, other))}."
-            f"{cover} They are checked in the same way, and their results are never added to "
-            f"those above.{note}</p>{_other_links(report, daily, part, key)}"
+            f"<p>{int(found['questions']):,} other question{'s' * (found['questions'] != 1)}, "
+            f"{escape(other_kind(part, other))}.{cover} They are checked in the same way, and "
+            f"their results are never added to those of another table.{note}</p>{so_far}"
+            f"{_other_links(report, daily, part, key)}"
         ),
         body=body,
         wide=table,
         table=part,
         short=OTHERS[part].title,
     )
+
+
+def _asking(report: Report, key: str) -> list[tuple[str, Report]]:
+    """Return the other editions that ask questions of a subject, each with its name."""
+    return [
+        (name, other)
+        for name, other in editions(report)
+        if any(subject["key"] == key for subject in other.subjects)
+    ]
 
 
 def _other_links(report: Report, daily: Daily | None, part: str, key: str) -> str:
@@ -1419,7 +1533,10 @@ def _further_list(report: Report, guide: Report | None, link: Callable[[str], st
     for other, subject in further_subjects(guide if guide is not None else report):
         if other is not report:
             sets.setdefault(id(other), (other, []))[1].append(subject)
-    lists += [subject_list(replace(other, subjects=found), link) for other, found in sets.values()]
+    lists += [
+        subject_list(replace(other, subjects=found), link, guide=guide or report)
+        for other, found in sets.values()
+    ]
     return "".join(lists)
 
 
@@ -1430,8 +1547,7 @@ def _subject_about(
     name: str,
     *,
     root: str,
-    more: str,
-    apart: bool,
+    guide: Report | None,
     listed: str,
 ) -> str:
     """Return what the page of a subject is about, with the link to its practice questions.
@@ -1441,50 +1557,37 @@ def _subject_about(
         daily: the questions that can be practised.
         key, name: the subject.
         root: the way from the page to the main page.
-        more: the sentence that leads to the tables of the other editions.
-        apart: the subject belongs to a set with subjects of its own, such as physics, and the
-            page says what an answer to its questions is.
+        guide: the report of the guide when the subject belongs to a set with subjects of its
+            own, such as physics.  The page then says what an answer to its questions is, and
+            how many models have answered them while others of the guide have not.
         listed: the link to the page with all its questions; empty without such a page.
     """
     questions = next(int(found["questions"]) for found in report.subjects if found["key"] == key)
-    # A model with runs at several efforts counts once as a model; each of its runs
-    # answers every question.
-    models = len({model.model for model in report.models})
-    results = [model.subjects.get(key) for model in report.models]
-    answered = sum(result.scored for result in results if result is not None)
+    counted = "the one question" if questions == 1 else f"the {questions:,} questions"
+    # A model with runs at several efforts counts once as a model.
     asked = len({
         model.model
         for model in report.models
         if (found := model.subjects.get(key)) is not None and found.scored > 0
     })
-    expected = awaited(report, key)
-    if not answered:
-        so_far = "No model has answered a question of this subject yet."
-    elif answered >= expected:
-        so_far = all_in(report, answered, key)
-    elif models == 1:
-        so_far = f"So far {answered:,} of {expected:,} answers are in."
-    else:
-        so_far = (
-            f"So far {answered:,} of {expected:,} answers are in, "
-            f"from {asked:,} of {models:,} models."
-        )
+    who = "each AI model"
+    if asked and guide is not None and has_fewer_models(report, guide):
+        who = f"{number_word(asked)} AI model{'s' * (asked != 1)}"
     imported = made_from_question_file(report.condition.generator_version)
     words = subject_topics(report, key)
     courses = "" if imported else US_COURSES.get(key, "")
     topics = (
-        f'<p class="topics">Its questions cover {escape(words)}.'
+        f'<p class="topics">The questions of this subject cover {escape(words)}.'
         f"{f' {escape(courses)}' if courses else ''}</p>"
         if words
         else ""
     )
-    source = " (from a question file)" if imported else ""
     practised = practice_count(daily, key)
     practice = ""
     if practised:
-        counted = "the question" if practised == 1 else f"the {practised:,} questions"
+        ready = "the question" if practised == 1 else f"the {practised:,} questions"
         practice = (
-            f'<p class="go"><a href="practice/">Practice with {counted} answered so '
+            f'<p class="go"><a href="practice/">Practice with {ready} answered so '
             "far</a>, one at a time, and check your answers.</p>"
         )
     if listed:
@@ -1492,21 +1595,59 @@ def _subject_about(
     return (
         f"{_trail([(root, 'Results')])}"
         f'<div class="subject-title"><h1>{escape(name)}</h1>{art(key, "art hero-art")}</div>'
-        f'<p class="lead">How often each AI model answered the {questions:,} questions of this '
+        f'<p class="lead">How often {who} answered {counted} of this '
         "subject right, wrong or not at all. Every answer is checked by computation, not by "
-        f"another AI model.</p>{topics}"
-        f"{_own_answers(key) if apart else ''}{practice}"
-        f'<p class="so-far">{escape(so_far)}{more}</p>'
+        f'another AI model.</p><p class="bottom-line">{subject_summary(report, key)}</p>'
+        f"{topics}{_own_answers(key) if guide is not None else ''}{practice}"
+    )
+
+
+def _subject_state(
+    report: Report,
+    daily: Daily | None,
+    key: str,
+    *,
+    root: str,
+    more: str,
+    guide: Report | None,
+) -> str:
+    """Return how far the answers to a subject are, and how old the latest of its set are.
+
+    These lines stand under the table that they speak of: on a narrow screen they would push
+    it down.  `more` is the sentence that leads to the tables of the other editions, and the
+    other arguments are as for `_subject_about`.
+    """
+    whose = ""
+    if guide is not None and answers_in(report, key) and has_fewer_models(report, guide):
+        whose = subscription_note(report, guide, f"{root}#models", key)
+    imported = made_from_question_file(report.condition.generator_version)
+    source = " (from a question file)" if imported else ""
+    latest = latest_answers(report, daily, where=IN_THIS_SET)
+    tables = [report, *(other for _, other in _asking(report, key))]
+    alone = _counted_alone(daily, [table.condition.edition_sha256 for table in tables], root)
+    return (
+        '<div style="margin:.875rem 0 .75rem">'
+        f'<p class="so-far">{escape(subject_so_far(report, key, guide))}'
+        f"{f' {whose}' if whose else ''}{more}</p>"
         f'<p class="meta">Edition {escape(report.condition.edition)}{source}. '
-        f"{latest_answers(report, daily)} "
-        f'<a href="{root}method/">Method version {escape(report.method_version)}</a>.</p>'
+        f"{f'{latest} ' if latest else ''}"
+        f'<a href="{root}method/">Method version {escape(report.method_version)}</a>.'
+        f"{alone}</p></div>"
     )
 
 
 def _subject_page(
-    report: Report, daily: Daily | None, key: str, name: str, *, guide: Report | None = None
+    report: Report,
+    daily: Daily | None,
+    key: str,
+    name: str,
+    *,
+    site: Site,
+    guide: Report | None = None,
 ) -> _Page:
     """Return the page of one subject: how each model did in it, and its past questions.
+
+    It ends with the text for a syllabus, once a model has answered a question of the subject.
 
     For a subject of a set with subjects of its own, such as physics, plane geometry or
     probability, `report` is the report on that set and `guide` the report of the guide,
@@ -1523,15 +1664,15 @@ def _subject_page(
         key,
         name,
         root=root,
-        more=more,
-        apart=guide is not None,
+        guide=guide,
         listed=_every(guide or report, daily).link(part, key, root),
     )
+    state = _subject_state(report, daily, key, root=root, more=more, guide=guide)
     inner = (
         f'<div class="subject-hero"><div class="hero-text">{text}</div>'
         '<section class="board" aria-labelledby="board-title">'
         f'<h2 id="board-title" class="card-head">Right answers in {escape(name)}</h2>'
-        f"{subject_card(report, key, name)}</section></div>"
+        f"{subject_card(report, key, name)}{state}</section></div>"
     )
 
     def other(subject: str) -> str:
@@ -1551,16 +1692,25 @@ def _subject_page(
     # for it.
     if guide is None:
         parts += _past_questions(report, daily, key, root)
-    listed = f"{subject_list(report, other, leave_out=key)}{_further_list(report, guide, other)}"
+    listed = (
+        f"{subject_list(report, other, leave_out=key, guide=guide)}"
+        f"{_further_list(report, guide, other)}"
+    )
     if listed:
         parts.append(_Part("Other subjects", "others", body=listed))
+    if answers_in(report, key):
+        parts.append(_subject_syllabus(site, key, without_a_warning(report)))
+    apps_link = _apps_link(guide or report, root)
+    # The key is for every table of the page.
+    tables = [table for _, table in _asking(report, key)]
+    legend = card_legend(report, "legend notes", apps_link=apps_link, key=key, others=tables)
     return _Page(
         f"{name}, how each AI model did",
         "",
         root,
         "subject",
         inner,
-        f"{card_legend(report, 'legend notes')}{_parts(parts)}",
+        f"{legend}{_parts(parts)}",
         within=True,
         bar=_bar(parts),
         after='<div id="tip" role="tooltip"></div>',
@@ -1657,44 +1807,69 @@ def _practice_box(items: str, count: int, wrong: int) -> str:
     )
 
 
-def _practice_so_far(found: Sequence[PracticeQuestion], total: int, part: str) -> str:
+def _practice_so_far(
+    found: Sequence[PracticeQuestion], total: int, part: str, *, awaiting: bool
+) -> str:
     """Return how many questions a practice page has, and how many were answered wrongly.
 
-    `total` is the number of questions of the subject in the edition, and `part` the name of
-    the set.
+    `total` is the number of questions of the subject in the edition, `part` the name of the
+    set, and `awaiting` says whether a run is still to answer a question of the subject.  A
+    run that goes on answers every question, so the page then gets each one that it lacks.
     """
+    count = len(found)
     wrong = sum(1 for question in found if question.wrong)
-    if len(found) < total:
-        counted = "1 question" if len(found) == 1 else f"{len(found):,} questions"
-        if not wrong:
-            so_far = f"{counted} so far; no model has answered any of them wrongly."
-        else:
-            so_far = f"{counted} so far, {wrong:,} of them answered wrongly by at least one model."
-        return f"{so_far} More are added as the models answer."
-    whose = f"{'harder ' if part == 'harder' else ''}question{'s' * (total != 1)} of this subject"
-    if part == "second":
-        whose += " in the second edition"
-    if total == 1:
+    if count == 1:
         clause = (
             ", answered wrongly by at least one model."
             if wrong
             else "; no model has answered it wrongly."
         )
+    else:
+        clause = (
+            f", {wrong:,} of them answered wrongly by at least one model."
+            if wrong
+            else "; no model has answered any of them wrongly."
+        )
+    if count < total and awaiting:
+        counted = "1 question" if count == 1 else f"{count:,} questions"
+        return f"{counted} so far{clause} More are added as the models answer."
+    whose = f"{'harder ' if part == 'harder' else ''}question{'s' * (total != 1)} of this subject"
+    if part == "second":
+        whose += " in the second edition"
+    if count < total:
+        here = f"{count:,} of the {total:,} {whose} {'is' if count == 1 else 'are'} here"
+        return f"{here}{clause} No more are expected from the models asked so far."
+    if total == 1:
         return f"The one {whose} is here{clause}"
-    clause = (
-        f", {wrong:,} of them answered wrongly by at least one model."
-        if wrong
-        else "; no model has answered any of them wrongly."
-    )
     return f"All {total:,} {whose} are here{clause}"
+
+
+def _counted_alone(daily: Daily | None, names: Sequence[str], root: str, what: str = "") -> str:
+    """Return the sentence of a page on the answers in the logs that are not counted.
+
+    What a page says of the models, such as that none of them was wrong or that no model has
+    answered a question yet, is read from the answers that the tables count.  The logs can hold
+    others, of an earlier version of the method or of an earlier run of a model with other
+    settings.  `names` are the sets of questions of the page as in `Daily.left_out`, and `what`
+    is the word for the one that a page is about.  Empty while every answer is counted.
+    """
+    if daily is None or daily.left_out.isdisjoint(names):
+        return ""
+    whose = f" to questions of this {what}" if what else ""
+    return (
+        f' This page speaks only of the answers that are counted: <a href="{root}data/">the '
+        f"logs</a> hold others{whose}."
+    )
 
 
 def _meta(report: Report, daily: Daily | None, root: str) -> str:
     """Return the line on a page of questions with its edition, latest answers and method."""
+    latest = latest_answers(report, daily, where=IN_THIS_SET)
     return (
         f'<p class="meta">Edition {escape(report.condition.edition)}. '
-        f"{latest_answers(report, daily)} "
-        f'<a href="{root}method/">Method version {escape(report.method_version)}</a>.</p>'
+        f"{f'{latest} ' if latest else ''}"
+        f'<a href="{root}method/">Method version {escape(report.method_version)}</a>.'
+        f"{_counted_alone(daily, [report.condition.edition_sha256], root, 'set')}</p>"
     )
 
 
@@ -1722,6 +1897,8 @@ def _practice_page(
     )
     wrong = sum(1 for question in found if question.wrong)
     total = next(int(item["questions"]) for item in report.subjects if item["key"] == key)
+    awaiting = answers_in(report, key) < awaited(report, key)
+    so_far = _practice_so_far(found, total, part, awaiting=awaiting)
     title, whose = f"Practice questions in {name}", "The questions of this subject"
     if part == "harder":
         title, whose = (
@@ -1739,7 +1916,7 @@ def _practice_page(
         f'<p class="lead">{whose} that the AI models have answered so '
         "far, with the right answer to each and the final answer of every model. Solve a "
         "question, check your answer in the box under it, then go on to the next.</p>"
-        f'<p class="so-far">{escape(_practice_so_far(found, total, part))}</p>'
+        f'<p class="so-far">{escape(so_far)}</p>'
         f"{_meta(report, daily, root)}"
     )
     from_file = made_from_question_file(report.condition.generator_version)
@@ -1772,7 +1949,8 @@ def _pictures_page(report: Report, daily: Daily, *, report_link: str | None = No
         "model read.</p>"
         f'<p class="so-far">{escape(so_far)}</p>'
         f'<p class="meta">Edition {escape(report.condition.edition)}. The pictures are drawn by '
-        'the program behind this guide. <a href="../method/">How the picture test works</a>.</p>'
+        'the program behind this guide. <a href="../method/">How the picture test works</a>.'
+        f"{_counted_alone(daily, ['pictures'], '../', 'test')}</p>"
     )
     items = "".join(picture_item(report, question, report_link=report_link) for question in found)
     main = _practice_box(items, len(found), wrong)
@@ -1801,7 +1979,8 @@ def _graphs_page(report: Report, daily: Daily, *, report_link: str | None = None
         "open the answers to see what each AI model answered.</p>"
         f'<p class="so-far">{escape(so_far)}</p>'
         f'<p class="meta">Edition {escape(report.condition.edition)}. The graphs are drawn by '
-        'the program behind this guide. <a href="../method/">How the graph test works</a>.</p>'
+        'the program behind this guide. <a href="../method/">How the graph test works</a>.'
+        f"{_counted_alone(daily, ['graphs'], '../', 'test')}</p>"
     )
     items = "".join(picture_item(report, question, report_link=report_link) for question in found)
     main = _practice_box(items, len(found), wrong)
@@ -2133,15 +2312,18 @@ def _apart_practice(
     return pages
 
 
-def _syllabus(site: Site) -> _Part:
-    """Return a text on the guide that a teacher can put into a syllabus or on a course page."""
+def _syllabus(site: Site, needs: str) -> _Part:
+    """Return a text on the guide that a teacher can put into a syllabus or on a course page.
+
+    `needs` is its last sentence, as `without_a_warning` returns it.
+    """
     where = f" ({site.address})" if site.address else ""
     words = (
         "AI chat apps can give wrong answers in this course. "
         f"{NAME}{where} measures, subject by subject, how often each AI model answered course "
         "questions wrong, and its figures change as new answers come in. If you use an AI "
         "model, check its answers against the course material, above all where the guide "
-        "shows a warning for the model."
+        f"shows a warning for the model.{f' {needs}' if needs else ''}"
     )
     write = (
         f"<p>If you use the guide in a course, a line to {mail_link(site.contact)} is welcome: "
@@ -2163,6 +2345,64 @@ def _syllabus(site: Site) -> _Part:
         ),
         on_heading=True,
     )
+
+
+def _subject_syllabus(site: Site, key: str, needs: str) -> _Part:
+    """Return the text for a syllabus as the page of a subject has it, with its own address.
+
+    The words are those of the page "How to use it", with what a warning needs in the set of
+    questions of the subject.  What that page asks of a teacher under them is left out here.
+    """
+    folder = subject_address(key)
+    short = "Syllabus text"
+    if not site.address or folder is None:
+        return replace(_syllabus(Site(), needs), short=short)
+    part = _syllabus(Site(address=f"{site.address}{folder}"), needs)
+    # On a narrow screen the address goes on in the next line, and a copy of it is still whole.
+    shown = f"<wbr>{folder.replace('/', '/<wbr>', 1)}"
+    return replace(
+        part,
+        intro=f"{part.intro}<p>The address in it leads to this page.</p>",
+        body=part.body.replace(folder, shown, 1),
+        short=short,
+    )
+
+
+def _syllabus_subjects(report: Report, site: Site) -> list[_Part]:
+    """Return the part that leads to the text on the page of each subject, as a list of parts.
+
+    The list is empty without a public address: every page has the same text then.  A subject
+    that no model has begun has no such text on its page, so no link leads there.
+    """
+    items, usual = [], ""
+    for found, subject in [*((report, own) for own in report.subjects), *further_subjects(report)]:
+        folder = subject_address(subject["key"])
+        if folder is None or not answers_in(found, subject["key"]):
+            continue
+        name = subject["name"]
+        if courses := us_course_names(found, subject["key"]):
+            name = f"{name} (usually {courses})"
+            usual = (
+                " After each subject, in parentheses, are the US courses that usually cover its "
+                "topics."
+            )
+        items.append(
+            f'<li><a href="../{escape(folder, quote=True)}#syllabus">{escape(name)}</a></li>'
+        )
+    if not items or not site.address:
+        return []
+    return [
+        _Part(
+            "The text for one subject",
+            "syllabus-subjects",
+            intro=(
+                f"<p>The page of a subject has the same text, with the address of that page.{usual}"
+                "</p>"
+            ),
+            body=f"<ul>{''.join(items)}</ul>",
+            on_heading=True,
+        )
+    ]
 
 
 def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | None) -> _Page:
@@ -2230,7 +2470,10 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
     )
     all_line = browse_line(report, daily, f"../{LISTS_ADDRESS}")
     browse = f"<li>{all_line}</li>" if all_line else ""
-    parts = [_syllabus(site), _own_question(report, readers=bool(site.question_link))]
+    parts = [
+        _syllabus(site, without_a_warning(report)),
+        _own_question(report, readers=bool(site.question_link)),
+    ]
     if (site.question_link or site.course_link) and code_link:
         parts.append(
             _own_exercises(
@@ -2240,11 +2483,13 @@ def _use(report: Report, daily: Daily | None, *, site: Site, code_link: str | No
                 courses=bool(site.course_link),
             )
         )
+    # They follow the text itself, which is the first part.
+    parts[1:1] = _syllabus_subjects(report, site)
     main = (
         '<div class="two"><section class="reader"><h2>If you are a student</h2><ul class="advice">'
         '<li>Before you ask a model about your course, find your subject in the <a href="../">'
         "table of results</a>. A model in the leading group was right as often as the best "
-        "model there.</li>"
+        "model there, as far as an exact paired test on the same questions can tell.</li>"
         f"<li>Where a model has a warning, more than {threshold} of its answers in that subject "
         f"were wrong. Check what it tells you against your course or a second source.</li>{exam}"
         "<li>Solve the question of the day, and check your answer in the box under it before "
@@ -2548,10 +2793,12 @@ def _own_question(report: Report, *, readers: bool) -> _Part:
 
     words = closing_instructions(decline_option=report.condition.decline_option)
     unknown = ", or one of them is UNKNOWN," if report.condition.decline_option else ""
+    apps = _apps_link(report, "../")
+    offers = f'<a href="{apps}">chat app that offers it</a>' if apps else "chat app that offers it"
     steps = (
         '<li>In the <a href="../">table of results</a>, pick two models that were right most '
         "often in your subject and have no warning there.</li>"
-        "<li>Ask each of them your question, in its chat app. So that each one ends with a "
+        f"<li>Ask each of them your question, in a {offers}. So that each one ends with a "
         "single final answer, add the instructions that every model of the guide was given:"
         f'<pre class="prompt-words" id="own-words">{escape(words)}</pre>'
         '<button type="button" data-copy="own-words" hidden>Copy the instructions</button></li>'
@@ -3495,7 +3742,7 @@ def render_site(
         folder = subject_address(subject["key"])
         if folder is not None:
             pages[f"{folder}index.html"] = _subject_page(
-                report, daily, subject["key"], subject["name"]
+                report, daily, subject["key"], subject["name"], site=site
             )
         practice = practice_address(subject["key"])
         if daily is not None and practice is not None and practice_count(daily, subject["key"]):
@@ -3506,7 +3753,7 @@ def render_site(
         folder = subject_address(subject["key"])
         if folder is not None:
             pages[f"{folder}index.html"] = _subject_page(
-                other, daily, subject["key"], subject["name"], guide=report
+                other, daily, subject["key"], subject["name"], site=site, guide=report
             )
         practice = practice_address(subject["key"])
         if daily is not None and practice is not None and practice_count(daily, subject["key"]):
@@ -3539,6 +3786,8 @@ def render_site(
                 pages[f"questions/{place.topic_folder}index.html"] = _listing(
                     report, daily, place, of_topic=True
                 )
+    told = command_line_note(report, report.labels)
+    pages = {path: _with_names_told(page, told) for path, page in pages.items()}
     # A page about one set of questions, too, says what holds for the whole report.
     note = banner(report)
     return {

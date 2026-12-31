@@ -13,8 +13,9 @@ written, and the small script that shows details on hover writes them with
 
 The page opens with a table that a reader can take in at a glance: the share
 of right answers of each model in each subject, and two marks, the leading
-group and the warning, which are given only on complete runs.  The details
-follow below it.
+group and the warning.  Both the share and the marks are given only on complete
+runs; a run that is not complete has its counts there.  The details follow
+below it.
 
 Colours follow one rule for the whole page: blue marks wrong answers, orange
 declined answers, green-blue unreadable replies, and correct answers are the
@@ -27,6 +28,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -91,7 +93,9 @@ from .report import (
     SubjectResult,
     SuggestionReport,
     SuggestionResult,
+    answers_in,
     awaited,
+    complete,
     continued,
     default_effort,
     editions,
@@ -99,14 +103,19 @@ from .report import (
     effort_of,
     efforts_shown,
     finished_runs,
+    further_warnings,
     grouped,
+    have_given,
     interval,
     listed_identifier,
     percent,
     repeats_sentence,
     shown_name,
     stopped,
+    subject_order,
     to_come,
+    unfinished_note,
+    warning_needs,
 )
 from .suggestion import EVERY_QUESTION_VERSION
 
@@ -140,7 +149,7 @@ REASONS = {
     ("declined", "declined"): "Answered UNKNOWN",
     ("declined", "provider_refusal"): "Stopped by the provider's content filter",
     ("invalid", "no_final_answer"): "No final answer line",
-    ("invalid", "truncated"): "Cut off at the length limit",
+    ("invalid", "truncated"): "Cut off at a length limit",
     ("invalid", "unreadable"): "Final answer could not be read",
     ("invalid", "not_exact"): "Decimal form of the right value",
     ("invalid", "not_evaluated"): "Left unevaluated",
@@ -785,12 +794,18 @@ _ShownResult = PictureResult | GraphResult
 
 
 def _name(
-    model: ModelResult | SuggestionResult | _ShownResult, report: Report, *, effort: bool = True
+    model: ModelResult | SuggestionResult | _ShownResult | ReadersRun,
+    report: Report,
+    *,
+    effort: bool = True,
+    key: str | None = None,
 ) -> str:
     """Return the name of a model for a row of a table, as HTML.
 
     Where the tables of the report show efforts, the effort of the run follows the name
     on a line of its own; not with ``effort`` off, for a table that has one row per model.
+    ``key`` names the subject of a row that is about one: a run that has stopped says so
+    there only when it has not answered every question of this subject.
     """
     tag = (
         ' <span class="tag">simulated</span>'
@@ -801,11 +816,28 @@ def _name(
     if not effort:
         return name
     line = effort_label(report, model.model, model.effort) if efforts_shown(report) else ""
-    if stopped(report, model):
+    if _ended(report, model, key):
         line = f"{line}, run stopped" if line else "Run stopped"
     if not line:
         return name
     return f'<span class="who">{name}</span><span class="effort">{escape(line)}</span>'
+
+
+def _ended(
+    report: Report,
+    model: ModelResult | SuggestionResult | _ShownResult | ReadersRun,
+    key: str | None = None,
+) -> bool:
+    """Tell whether a run gets no more answers though it lacks some, of the subject if one is named.
+
+    The runs on the questions that readers sent in are never marked so.
+    """
+    if isinstance(model, ReadersRun) or not stopped(report, model):
+        return False
+    if key is None or not isinstance(model, ModelResult):
+        return True
+    found = model.subjects.get(key)
+    return found is None or not found.complete
 
 
 def _effort(report: Report, model: str, effort: str) -> str:
@@ -1148,51 +1180,211 @@ def number_word(count: int) -> str:
     return _SMALL_NUMBERS[count] if 0 <= count < len(_SMALL_NUMBERS) else f"{count:,}"
 
 
-def all_in(report: Report, answered: int, key: str | None = None, *, of: str = "") -> str:
+def _begun(report: Report, key: str | None = None) -> list[ModelResult]:
+    """Return the runs that have an answer, to any question or to one of the subject named."""
+    return [
+        model
+        for model in report.models
+        if (found := model.overall if key is None else model.subjects.get(key)) is not None
+        and found.scored
+    ]
+
+
+#: What a run is, for the place where the word first stands on a page.
+A_RUN = "a run is one model at one effort"
+
+
+def _in_runs(report: Report, key: str | None = None, *, first: bool = False) -> str:
+    """Return how many runs have answers, such as "10 runs (some models at two efforts)".
+
+    Empty when each model with an answer has one run: how many models there are says it then.
+    For every subject, or for the one named.  With ``first`` it says what a run is instead: the
+    word stands there for the first time on the page.
+    """
+    each = Counter(model.model for model in _begun(report, key))
+    several = [count for count in each.values() if count > 1]
+    if not several:
+        return ""
+    runs = f"{number_word(sum(each.values()))} runs"
+    if first:
+        return f"{runs} ({A_RUN})"
+    efforts = "two efforts" if max(several) == 2 else "several efforts"
+    if len(each) == 1:
+        return f"{runs} at {efforts}"
+    whose = "each model" if len(several) == len(each) else "some models"
+    return f"{runs} ({'one model' if len(several) == 1 else whose} at {efforts})"
+
+
+def _are(count: int) -> str:
+    return "is" if count == 1 else "are"
+
+
+def all_in(
+    report: Report, answered: int, key: str | None = None, *, of: str = "", first: bool = False
+) -> str:
     """Return the sentence for a table that waits for no further answer.
 
-    For every subject, or for the one named.  ``of`` says whose answers they are.  A
-    run that stopped before its end has not answered every question: the sentence
-    then gives the number that is there, without the word All.
+    For every subject, or for the one named.  ``of`` says whose answers they are, and ``first``
+    is as for `_in_runs`.  A run that stopped before its end has not answered every question:
+    the sentence then gives the number that is there, without the word All.  It speaks of the
+    models that have been asked: another one can still be.
     """
-    short = any(
-        stopped(report, model)
-        and not (
-            (found := model.overall if key is None else model.subjects.get(key)) and found.complete
+    runs = _in_runs(report, key, first=first)
+    source = f", from {runs}" if runs else ""
+    if any(_ended(report, model, key) for model in report.models):
+        return (
+            f"{_plural(answered, 'answer')}{of} {_are(answered)} in{source}, and no more are "
+            "expected from the models asked so far."
         )
-        for model in report.models
-    )
-    if short:
-        return f"{answered:,} answers{of} are in, and no more are expected."
-    return f"All {answered:,} answers{of} are in."
+    if answered == 1:
+        return f"The one answer{of} is in."
+    return f"All {answered:,} answers{of} are in{source}."
 
 
 def _so_far(report: Report, *, every_day: bool) -> str:
-    """Return how many of the answers that the table waits for are in."""
+    """Return how many of the answers that the table waits for are in, and from how many runs."""
     expected = awaited(report)
     answered = sum(result.scored for model in report.models for result in model.subjects.values())
     if answered >= expected:
-        return all_in(report, answered)
+        return all_in(report, answered, first=True)
     whose = "its" if _models_of(report.models) == 1 else "their"
     more = " New answers come every day." if every_day else ""
-    return f"So far {answered:,} of {whose} {expected:,} answers are in.{more}"
+    runs = _in_runs(report, first=True)
+    return (
+        f"So far {answered:,} of {whose} {expected:,} answers {_are(answered)} in"
+        f"{f', from {runs}' if runs else ''}.{more}"
+    )
 
 
-def subject_state(report: Report, key: str) -> str:
-    """Return how far the models have got in a subject, in a few words."""
+def _guide_models(guide: Report) -> set[str]:
+    """Return the models of the guide: each one that a table of questions of it holds.
+
+    `guide` is the report of the guide, with its further sets of questions.
+    """
+    return {
+        result.model
+        for table in (guide, *(other for _, other in editions(guide)))
+        for result in table.models
+    }
+
+
+def has_fewer_models(report: Report, guide: Report) -> bool:
+    """Tell whether a further set has answers, and from fewer models than the guide has."""
+    return 0 < _models_of(_begun(report)) < len(_guide_models(guide))
+
+
+def set_so_far(report: Report, guide: Report, key: str | None = None) -> str:
+    """Return how many answers to a further set are in that fewer models have answered.
+
+    It says of how many of the models of the guide the answers are, and in how many runs when
+    a model has more than one.  It says nothing about the models that have not been asked, for
+    which nothing is known.  For every subject, or for the one named, which has at least one
+    answer.
+    """
+    begun = _begun(report, key)
+    count = _models_of(begun)
+    one = count == 1
+    of = f"{number_word(count)} of the guide\u2019s {number_word(len(_guide_models(guide)))} models"
+    runs = _in_runs(report, key)
+    answered, expected = answers_in(report, key), awaited(report, key)
+    if answered < expected:
+        return (
+            f"So far {answered:,} of {expected:,} answers {_are(answered)} in, from {of}"
+            f"{f' in {runs}' if runs else ''}."
+        )
+    if any(_ended(report, model, key) for model in begun):
+        return (
+            f"{_plural(answered, 'answer')} {_are(answered)} in, from {of}"
+            f"{f' in {runs}' if runs else ''}, and no more are expected from "
+            f"{'it' if one else 'them'}."
+        )
+    whole = "one answer is" if answered == 1 else f"{answered:,} answers are"
+    return (
+        f"{upper_first(of)} {'has' if one else 'have'} answered these questions so far"
+        f"{f', in {runs}' if runs else ''}; {'' if answered == 1 else 'all '}"
+        f"{'its' if one else 'their'} {whole} in."
+    )
+
+
+def subject_so_far(report: Report, key: str, guide: Report | None = None) -> str:
+    """Return how many answers to the questions of a subject are in, and from whom.
+
+    `guide` is the report of the guide when `report` is on a set with subjects of its own, such
+    as physics: the sentence then says so when fewer models have answered that set.
+    """
+    answered, expected = answers_in(report, key), awaited(report, key)
+    if not answered:
+        return f"No model has answered a question of this subject{' yet' if expected else ''}."
+    if guide is not None and has_fewer_models(report, guide):
+        return set_so_far(report, guide, key)
+    if answered >= expected:
+        return all_in(report, answered, key)
+    models, runs = len(_guide_models(guide or report)), _in_runs(report, key)
+    source = f", from {runs}" if runs else ""
+    if models > 1:
+        begun = _models_of(_begun(report, key))
+        source = f", from {begun:,} of {models:,} models{f' in {runs}' if runs else ''}"
+    return f"So far {answered:,} of {expected:,} answers {_are(answered)} in{source}."
+
+
+def subscription_note(report: Report, guide: Report, address: str, key: str | None = None) -> str:
+    """Return whose the models are that have answered a further set, as HTML; mostly empty.
+
+    It is for the set, or the subject of it that is named, whose answers come from the models
+    that the guide asks with a subscription and from no other model of the guide: a reader can
+    then see that the set compares these alone.  They are named by their maker when the file of
+    models gives one and the same for all of them, and by their names when it does not.
+    `address` is that of the table that describes the models.
+    """
+    if not has_fewer_models(report, guide):
+        return ""
+    theirs = {model.model for model in _begun(report, key)}
+    labels = guide.labels
+    plan = {name for name in _guide_models(guide) if labels.get(name, {}).get("cost") == "plan"}
+    if not theirs or theirs != plan:
+        return ""
+    count = len(theirs)
+    makers = {str(labels[model].get("maker") or "") for model in theirs}
+    asked = "asked with a subscription"
+    if len(makers) == 1 and (maker := makers.pop()):
+        whole = "Both" if count == 2 else f"All {number_word(count)}"
+        said = (
+            f"It is a model of {maker}, and it was {asked}"
+            if count == 1
+            else f"{whole} are models of one maker, {maker}, and were {asked}"
+        )
+    else:
+        names = names_list(sorted((shown_name(guide, model) for model in theirs), key=str.casefold))
+        said = (
+            f"It is {names}, which was {asked}"
+            if count == 1
+            else f"The {number_word(count)} are {names}, which were {asked}"
+        )
+    return f'{escape(said)}: see <a href="{escape(address, quote=True)}">Models in this guide</a>.'
+
+
+def subject_state(report: Report, key: str, guide: Report | None = None) -> str:
+    """Return how far the models have got in a subject, in a few words.
+
+    The models counted are those of the guide, also one that has no answer in this set of
+    questions, so that every count on a page is out of the same number.  `guide` is the report
+    of the guide when `report` is on a further set.  Where the tables name the efforts, the
+    words speak of finished runs: beside the finished run of a model another one of it can
+    stand that is not finished.
+    """
     # A model with runs at several efforts counts once.  It is still awaited while a run
     # of it that goes on lacks an answer in the subject, or a run of it is still to come.
     # It has finished when nothing is awaited and a run of it has every answer.  A model
-    # of which only a stopped run is left is neither.
+    # of which only a stopped run is left is neither, like one without an answer in the set.
     found: dict[str, list[tuple[ModelResult, SubjectResult | None]]] = {}
     for model in report.models:
         found.setdefault(model.model, []).append((model, model.subjects.get(key)))
-    models = len(found)
+    models = len(_guide_models(guide or report))
     answered = sum(
         1 for runs in found.values() if any(result and result.scored for _, result in runs)
     )
     if not answered:
-        return "Not asked yet"
+        return "Not asked yet" if awaited(report, key) else "Not asked"
     awaiting = finished = 0
     for name, runs in found.items():
         if to_come(report, name) or any(
@@ -1205,14 +1397,26 @@ def subject_state(report: Report, key: str) -> str:
         return (
             "Every question answered" if finished else "In progress" if awaiting else "Run stopped"
         )
-    if finished == models:
-        return f"All {models:,} models finished"
-    if awaiting:
-        return f"In progress, {answered:,} of {models:,} models"
-    return f"{finished:,} of {models:,} models finished"
+    every = finished == models
+    if awaiting and not every:
+        return f"In progress: answers from {answered:,} of {models:,} models"
+    who = f"All {models:,} models" if every else f"{finished:,} of {models:,} models"
+    if not efforts_shown(report):
+        return f"{who} finished"
+    return f"{who} {'has' if finished == 1 else 'have'} {FINISHED_RUN}"
 
 
-def subject_list(report: Report, link: Callable[[str], str], *, leave_out: str = "") -> str:
+#: What the state of a subject says of a model with every answer at one effort at least.
+FINISHED_RUN = "a finished run"
+
+
+def subject_list(
+    report: Report,
+    link: Callable[[str], str],
+    *,
+    leave_out: str = "",
+    guide: Report | None = None,
+) -> str:
     """Return the subjects as small tiles with their drawings: each leads to its results.
 
     Empty when there is no subject to list.
@@ -1221,11 +1425,12 @@ def subject_list(report: Report, link: Callable[[str], str], *, leave_out: str =
         report: the report whose subjects are listed, in its order.
         link: the address of the results of a subject, from its key.
         leave_out: the key of a subject not to list, such as the subject of the page.
+        guide: the report of the guide, when `report` is on a further set (see `subject_state`).
     """
     items = [
         f'<li><a href="{escape(link(subject["key"]), quote=True)}">{art(subject["key"])}'
         f'<span class="pick-name">{escape(subject["name"])}</span><span class="vh">: </span>'
-        f'<span class="pick-state">{escape(subject_state(report, subject["key"]))}</span>'
+        f'<span class="pick-state">{escape(subject_state(report, subject["key"], guide))}</span>'
         "</a></li>"
         for subject in report.subjects
         if subject["key"] != leave_out
@@ -1315,6 +1520,32 @@ def subject_topics(report: Report, key: str) -> str:
     return names_list(words) if words else ""
 
 
+#: The courses to which the topics of a subject of the packaged editions usually belong in the
+#: United States, by the key of the subject, in the few words of a tile.  The sentence on the
+#: page of the subject (`site.US_COURSES`) holds the same words and says more.
+US_COURSE_NAMES = {
+    "precalculus_review": "College Algebra, Trigonometry and Precalculus",
+    "algebra": "Linear Algebra",
+    "differential_calc": "Calculus I",
+    "integral_calc": "Calculus I and Calculus II",
+    "multivariable_calculus": "Calculus III",
+    "sequences_series": "Calculus II",
+    "physics": "General Physics I and General Physics II",
+    "chemistry": "General Chemistry I and General Chemistry II",
+    "plane_geometry": "high-school Geometry",
+    "solid_geometry": "high-school Geometry",
+    "probability": "Introduction to Probability",
+    "statistics": "Introductory Statistics",
+}
+
+
+def us_course_names(report: Report, key: str) -> str:
+    """Return the usual courses of a subject in the United States; empty for a question file."""
+    if made_from_question_file(report.condition.generator_version):
+        return ""
+    return US_COURSE_NAMES.get(key, "")
+
+
 def further_subjects(report: Report) -> list[tuple[Report, dict[str, Any]]]:
     """Return the subjects that only another set of a report has: physics, plane geometry.
 
@@ -1340,9 +1571,10 @@ def subject_tiles(
 ) -> str:
     """Return the subjects as tiles under a heading: each leads to its results.
 
-    A tile has the name of the subject, a drawing, what its questions cover and how
-    far the models have got in it.  The subjects of physics and chemistry, of geometry and
-    of probability and statistics come after those of the guide.
+    A tile has the name of the subject, a drawing, what its questions cover, the usual
+    course in the United States and how far the models have got in it.  The subjects of
+    physics and chemistry, of geometry and of probability and statistics come after those of
+    the guide.
 
     Args:
         report: the report whose subjects are shown, in its order.
@@ -1352,25 +1584,38 @@ def subject_tiles(
         lists: the sentence that leads to the page with all the questions, as
             `browse_line` gives it; it comes under the tiles.  Empty without that page.
     """
-    items = []
+    items, states = [], []
     shown = [(report, subject, link) for subject in report.subjects]
     shown += [(other, subject, further_link or link) for other, subject in further_subjects(report)]
     for source, subject, where in shown:
         key = subject["key"]
+        state = subject_state(source, key, report if source is not report else None)
+        states.append(state)
         topics = subject_topics(source, key)
         covers = f'<span class="pick-topics">{escape(upper_first(topics))}</span>' if topics else ""
+        courses = us_course_names(source, key)
+        if courses:
+            covers += (
+                '<span class="vh">. </span>'
+                f'<span class="pick-course">In the US usually: {escape(courses)}</span>'
+            )
         items.append(
             f'<li><a href="{escape(where(key), quote=True)}">'
             f'<span class="pick-name">{escape(subject["name"])}</span>{art(key)}{covers}'
-            '<span class="vh">: </span>'
-            f'<span class="pick-state">{escape(subject_state(source, key))}</span></a></li>'
+            f'<span class="vh">{". " if courses else ": "}</span>'
+            f'<span class="pick-state">{escape(state)}</span></a></li>'
         )
     counts = sorted({int(subject["questions"]) for _, subject, _ in shown})
     each = (
-        f"Each subject has {counts[0]:,} questions."
+        f"Each subject has {_plural(counts[0], 'question')}."
         if len(counts) == 1
         else f"A subject has {counts[0]:,} to {counts[-1]:,} questions."
     )
+    if any(FINISHED_RUN in state for state in states):
+        each += (
+            f" A model has {FINISHED_RUN} in a subject when it has answered every question there "
+            "at one effort."
+        )
     more = f'<p class="pick-all">{lists}</p>' if lists else ""
     return (
         '<nav class="pick" id="subjects" aria-labelledby="pick-title">'
@@ -1384,7 +1629,8 @@ def subject_tiles(
 def answer_marks(replies: Sequence[Reply]) -> str:
     """Return a mark for each answer to a question, and how many there are and are wrong.
 
-    Empty before the first answer.
+    Several answers can come from one model, asked at several efforts: the sentence then
+    speaks of one model.  Empty before the first answer.
     """
     count = len(replies)
     if not count:
@@ -1393,7 +1639,9 @@ def answer_marks(replies: Sequence[Reply]) -> str:
     if count == 1:
         told = f"One answer from an AI model. It is {'wrong' if wrong else 'not wrong'}."
     else:
-        told = f"{number_word(count).capitalize()} answers from AI models. " + (
+        alone = len({reply.model for reply in replies}) == 1
+        source = f"one AI model, at {number_word(count)} efforts" if alone else "AI models"
+        told = f"{number_word(count).capitalize()} answers from {source}. " + (
             "None of them is wrong."
             if not wrong
             else "One is wrong."
@@ -1451,9 +1699,14 @@ def _hero(
     method_link: str | None = None,
     use_link: str | None = None,
 ) -> str:
+    apps = (
+        '<p class="hero-apps"><a href="#models">Which models, and in which chat apps</a></p>'
+        if chat_apps_listed(report)
+        else ""
+    )
     counts = sorted({subject["questions"] for subject in report.subjects})
     per_subject = (
-        f"{counts[0]} questions per subject"
+        f"{_plural(counts[0], 'question')} per subject"
         if len(counts) == 1
         else f"{counts[0]} to {counts[-1]} questions per subject"
     )
@@ -1489,25 +1742,44 @@ def _hero(
     go = '<a class="button button-main" href="#subjects">Pick your subject</a>'
     if use_link:
         go += f'<a class="button" href="{escape(use_link, quote=True)}">How to use it</a>'
+    # The answers in the other tables of the page can be newer than those in the first one.
+    where = " in the first table" if further_warnings(report) else ""
+    latest = latest_answers(report, daily, where=where)
     return (
         f'<div class="hero"><div class="hero-text"><h1>{HEADLINE}</h1>'
         f'<p class="lead">{who} {_plural(total, kind)}, in {number_word(subjects)} '
         f"subject{'s' * (subjects != 1)}. Every answer is checked by computation, not by another "
         "AI model.</p>"
-        f'<p class="hero-go">{go}</p>'
+        f'<p class="hero-go">{go}</p>{apps}'
         f'<p class="so-far">{_so_far(report, every_day=every_day)}{harder}</p>'
         f'<p class="meta">Edition {escape(report.condition.edition)}{source}, {per_subject}. '
-        f"{latest_answers(report, daily)} {option} {method}.</p></div>"
+        f"{f'{latest} ' if latest else ''}{option} {method}.</p></div>"
         f"{question_sheet(report, daily)}</div>"
     )
 
 
-def latest_answers(report: Report, daily: Daily | None) -> str:
-    """Return when the latest answers were given."""
+def latest_answers(report: Report, daily: Daily | None, *, where: str = "") -> str:
+    """Return the sentence on when the latest answers to the questions of a report were given.
+
+    A report on another set of questions, such as the harder ones, has a time of its own.
+    Empty when `daily` knows no answer to its questions: the time of another set would be
+    wrong beside the name of its edition.  `where` says of which answers the time is, such as
+    " in this set", on a page that shows others too, or only some of these.
+    """
+    colon = f"{where}:" if where else ""
     if daily is None:
-        return f"Latest run {long_date(report.latest_run)}."
-    clock = _clock(daily.latest)
-    return f"Latest answers {utc_long_date(daily.latest)}{f' at {clock}' if clock else ''}."
+        return f"Latest run{colon} {long_date(report.latest_run)}."
+    latest = daily.latest_by.get(report.condition.edition_sha256)
+    if not latest:
+        return ""
+    clock = _clock(latest)
+    when = f"{utc_long_date(latest)}{f' at {clock}' if clock else ''}"
+    return f"Latest answers{colon} {when}."
+
+
+#: Of which answers the time on the page of a subject, or of its questions, is: the logs give
+#: it for the whole set of questions, not for one subject of it.
+IN_THIS_SET = " in this set"
 
 
 def topic(report: Report, question: DailyQuestion) -> str:
@@ -1515,6 +1787,33 @@ def topic(report: Report, question: DailyQuestion) -> str:
     subject = names.get(question.subject, question.subject)
     words = TOPICS.get(question.template)
     return f"{subject}, {words}" if words else subject
+
+
+def _further_warnings(report: Report) -> str:
+    """Return what the other tables of the main page have given as warnings, as HTML.
+
+    Each further set of questions and each further test that has given some is named with
+    them, or with their number when there are many.  Empty when the page has no other table.
+    """
+    given, names, said = further_warnings(report), _subject_names(report), []
+    for name, warnings in given.items():
+        if not warnings:
+            continue
+        words = f'<a href="#{name}">{have_given(name)}</a> {number_word(len(warnings))}'
+        if report.warnings and not said:
+            # Without a warning in the subjects above, the sentence before this one has the word.
+            words += f" warning{'s' * (len(warnings) != 1)}"
+        if len(warnings) <= _NAMED:
+            runs = [
+                shown_name(report, warning["model"], warning.get("effort", ""))
+                + (f" in {names[warning['subject']]}" if "subject" in warning else "")
+                for warning in warnings
+            ]
+            words += f": {escape(names_list(runs))}"
+        said.append(f"{words}.")
+    if len(said) < len(given):
+        said.append("The other tables of this page have given none.")
+    return " ".join(said)
 
 
 def _warnings(report: Report, names: dict[str, str]) -> str:
@@ -1525,19 +1824,35 @@ def _warnings(report: Report, names: dict[str, str]) -> str:
         f"{threshold} of a model\u2019s answers in a subject were wrong. It is not a judgement "
         "of the model as a whole.</p>",
     ]
-    if not report.warnings:
-        if report.tested_pairs:
-            parts.append("<p>No warning in this edition.</p>")
-        else:
-            parts.append(
-                "<p>No warning can be given for this edition: no run has the "
-                f"{report.rules['minimum_questions']} questions per subject that the rule "
-                "requires.</p>"
-            )
-        return "".join(parts)
-    items = [_warning_item(report, warning, names) for warning in report.warnings]
-    parts.append(f'<ul class="warnings">{"".join(items)}</ul>')
-    return "".join(parts)
+    further = _further_warnings(report)
+    if report.warnings:
+        items = [_warning_item(report, warning, names) for warning in report.warnings]
+        parts.append(f'<ul class="warnings">{"".join(items)}</ul>')
+        parts.append(f"<p>{further}</p>" if further else "")
+    else:
+        said = (
+            "No warning in the subjects above."
+            if report.tested_pairs
+            else "No warning can be given for this edition: no run has answered all questions of "
+            f"a subject that has at least {report.rules['minimum_questions']} of them."
+        )
+        parts.append(f"<p>{said}{f' {further}' if further else ''}</p>")
+    needs = without_a_warning(report)
+    return "".join(parts) + (f"<p>{needs}</p>" if needs else "")
+
+
+def without_a_warning(report: Report) -> str:
+    """Return the sentence on what the absence of a warning does not say: it is no praise.
+
+    It gives the number of wrong answers that a warning needs, with the day of the latest run,
+    because the number can change with the next one.  Empty while no result was tested.
+    """
+    if not (needs := warning_needs(report)):
+        return ""
+    return (
+        f"A model without a warning can be wrong too: {needs} "
+        f"(as of {utc_long_date(report.latest_run)})."
+    )
 
 
 def _warning_item(report: Report, warning: Mapping[str, Any], names: dict[str, str]) -> str:
@@ -1608,14 +1923,14 @@ def _card_cell(
     extra: str = "",
     ended: bool = False,
 ) -> str:
-    """Return one box of the table: the share of right answers, what is left, and the marks.
+    """Return one box of the table: the share of right answers and the marks, or the counts.
 
-    With ``ended``, the run is one that the guide no longer continues: the box says what
-    it holds, without the words and the bar of a run that is under way.
+    A share and the marks need a complete run, as the rules do: a run that has not
+    answered every question gets its counts (see `_unfinished_cell`).  With ``ended``, the
+    run is one that the guide no longer continues.
 
-    No share is shown before ``minimum`` answers, the number below which the
-    guide makes no decision; the marks need a complete run, as the rules do.  A
-    subject that has fewer questions than that shows the counts once all are answered.
+    A subject that has fewer questions than ``minimum``, the number below which the
+    guide makes no decision, shows the counts once all are answered.
     The leading group is marked only when ``compared``: when at least two
     models have finished the subject.  A model alone in it leads by default,
     and a reader would take the mark for a win over the models still running.
@@ -1624,16 +1939,9 @@ def _card_cell(
     if result is None or result.scored == 0:
         state = "Not asked" if ended else "Not asked yet"
         return f'<td class="idle{extra}"{data}><span class="cell-state">{state}</span></td>'
-    answered = f"{result.scored:,} of {result.expected:,} answered"
-    done = min(1.0, result.scored / max(result.expected, 1))
-    bar = "" if ended else f'<span class="bar"><i style="width:{100 * done:.1f}%"></i></span>'
+    if not result.complete:
+        return _unfinished_cell(result, data, extra=extra, ended=ended)
     few = result.scored < minimum
-    if few and not result.complete:
-        state = "Too few answers" if ended else "Measuring"
-        return (
-            f'<td class="measuring{extra}"{data}><span class="cell-state">{state}</span>'
-            f'<span class="cell-note">{answered}</span>{bar}</td>'
-        )
     total = result.correct.total
 
     def figure(count: int) -> str:
@@ -1650,17 +1958,14 @@ def _card_cell(
             f'{total:,}<span class="vh"> right</span></span>{shown}</td>'
         )
     classes, marks = [], []
-    if result.complete:
-        if compared and result.leading is not None and result.leading.leading:
-            classes.append("is-lead")
-            marks.append(f'<span class="mark mark-lead">{_LEAD_ICON}Leading group</span>')
-        if result.warning is not None and result.warning.warned:
-            classes.append("is-warn")
-            marks.append(f'<span class="mark mark-warn">{_WARNING_ICON}Warning</span>')
-        if not result.measured:
-            notes.append("too many unreadable replies for a decision")
-    else:
-        notes.append(answered if ended else f"so far: {answered}")
+    if compared and result.leading is not None and result.leading.leading:
+        classes.append("is-lead")
+        marks.append(f'<span class="mark mark-lead">{_LEAD_ICON}Leading group</span>')
+    if result.warning is not None and result.warning.warned:
+        classes.append("is-warn")
+        marks.append(f'<span class="mark mark-warn">{_WARNING_ICON}Warning</span>')
+    if not result.measured:
+        notes.append("too many unreadable replies to be compared")
     css = " ".join(classes) + extra
     # The share of wrong answers comes first among the notes; it stands out when it is not 0.
     shown = "".join(
@@ -1671,7 +1976,34 @@ def _card_cell(
     return (
         f'<td class="{css.strip()}"{data}><span class="score">'
         f'{shown_share(result.correct.count, total)}<span class="vh"> right</span></span>'
-        f"{shown}{'' if result.complete else bar}{''.join(marks)}</td>"
+        f"{shown}{''.join(marks)}</td>"
+    )
+
+
+def _unfinished_cell(result: SubjectResult, data: str, *, extra: str, ended: bool) -> str:
+    """Return the box of a run that has answered some of the questions: its counts, no share.
+
+    Section 5 of the method gives such a result no percentage.  In an edition of the guide
+    the questions of one type stand together and are asked in that order, so a share would
+    speak of the types that came first, not of the subject.
+    With ``ended`` the run gets no more answers: its box has no bar that fills up.
+    ``data`` is the attribute that names the column.
+    """
+    wrong = result.incorrect.count
+    notes = [
+        ("", f"{result.scored:,} of {result.expected:,} answered"),
+        ("", f"{result.correct.count:,} right"),
+        # As in the box of a finished run, wrong answers stand out when there are any.
+        (" cell-wrong" if wrong else "", f"{wrong:,} wrong"),
+    ]
+    if other := result.declined.count + result.invalid.count:
+        notes.append(("", f"{other:,} declined or unreadable"))
+    shown = "".join(f'<span class="cell-note{css}">{note}</span>' for css, note in notes)
+    done = min(1.0, result.scored / max(result.expected, 1))
+    bar = "" if ended else f'<span class="bar"><i style="width:{100 * done:.1f}%"></i></span>'
+    return (
+        f'<td class="measuring{extra}"{data}>'
+        f'<span class="cell-state">{"Incomplete" if ended else "Measuring"}</span>{shown}{bar}</td>'
     )
 
 
@@ -1696,9 +2028,12 @@ def _card(report: Report, *, subject_link: Callable[[str], str] | None = None) -
     """Return the table at the top under its heading, with the key to its marks."""
     said = card_summary(report)
     lead = f'<p class="card-lead">{escape(said)}</p>' if said else ""
+    apps_link = "#models" if chat_apps_listed(report) else ""
+    others = [other for _, other in editions(report)]
     return (
         f'<h2 class="card-head" id="results">Right answers by subject</h2>{lead}'
-        f"{_card_table(report, subject_link)}{card_legend(report)}"
+        f"{_card_table(report, subject_link, *explained([(report, None)]))}"
+        f"{card_legend(report, apps_link=apps_link, others=others)}"
     )
 
 
@@ -1731,6 +2066,493 @@ def card_summary(report: Report) -> str:
         which = "it comes" if wrong == 1 else "all of them come"
         return f"{said}; {which} from {names}."
     return f"{said}; they come from {names}."
+
+
+#: A run with its result in a subject, or over a whole table.
+_Finished = tuple[ModelResult, SubjectResult]
+#: A sentence names the runs that it speaks of up to this number; beyond it, it counts them.
+_NAMED = 3
+
+
+def _finished(report: Report, key: str | None = None) -> list[_Finished]:
+    """Return the runs that have answered every question, each with its result.
+
+    Every question of the table, or of the subject named.
+    """
+    return [
+        (model, found)
+        for model in report.models
+        if (found := model.overall if key is None else model.subjects.get(key)) is not None
+        and found.complete
+    ]
+
+
+def _questions_in(report: Report, key: str) -> int:
+    """Return how many questions of a subject a report asks."""
+    return next(int(found["questions"]) for found in report.subjects if found["key"] == key)
+
+
+def _by_runs(report: Report, key: str | None, results: Iterable[_Finished]) -> bool:
+    """Tell whether words on these results must speak of runs, and not of models.
+
+    They must when one of the models has another run with an answer, to a question of the
+    subject or, without a key, of the whole table: what is true of a model at one effort need
+    not be true of it at the other.
+    """
+    runs = Counter(model.model for model in _begun(report, key))
+    return any(runs[model.model] > 1 for model, _ in results)
+
+
+def _named(report: Report, model: ModelResult, *, by_runs: bool) -> str:
+    """Return the name of a run in words that speak of runs, or of its model in the others."""
+    return shown_name(report, model.model, model.effort if by_runs else None)
+
+
+def _not_right(found: SubjectResult) -> str:
+    """Return what a run did besides right answers, such as "gave 5 wrong answers"."""
+    kinds = (("wrong", found.incorrect), ("unreadable", found.invalid))
+    gave = [_plural(share.count, f"{kind} answer") for kind, share in kinds if share.count]
+    did = [f"gave {names_list(gave)}"] if gave else []
+    if found.declined.count:
+        did.append(f"declined {_plural(found.declined.count, 'question')}")
+    return names_list(did)
+
+
+def _worst_first(results: Iterable[_Finished]) -> list[_Finished]:
+    """Return the results with the most wrong answers first, then those with the fewest right."""
+    return sorted(results, key=lambda run: (-run[1].incorrect.count, run[1].correct.count))
+
+
+def subject_summary(report: Report, key: str) -> str:
+    """Return in short sentences how the finished runs did in a subject, as HTML.
+
+    The first says how many of the runs that have answered every question of the subject got
+    each one right, and what the others did, by name when they are few.  The next says which
+    of them have a warning, or that none has one; the word leads to the key that explains it.
+    An edition that repeats the subject, such as the harder questions, gives warnings of its
+    own on the same page, which are told as such.  What the rules decide besides, and how sure
+    that is, stands in the note under the table (see `_subject_note`).
+    """
+    minimum = int(report.rules["minimum_questions"])
+    said = [_how_many_right(report, key)]
+    if _questions_in(report, key) < minimum:
+        said.append(f"The guide gives no warning on fewer than {minimum} questions.")
+    elif _finished(report, key):
+        said.append(_warned_runs(report, key))
+    for name, other in editions(report):
+        warned = [warning for warning in other.warnings if warning["subject"] == key]
+        if not warned or OTHERS[name].own_subjects:
+            continue
+        count = len(warned)
+        if count > _NAMED:
+            count = len({warning["model"] for warning in warned})
+            who = f"{number_word(count)} model{'s' * (count != 1)}"
+        else:
+            runs = [(warning["model"], warning.get("effort", "")) for warning in warned]
+            who = names_list([shown_name(report, model, effort) for model, effort in runs])
+        said.append(
+            f"On {OTHERS[name].these}, further down this page, {escape(who)} "
+            f"{'has' if count == 1 else 'have'} a warning."
+        )
+    return " ".join(said)
+
+
+def _how_many_right(report: Report, key: str) -> str:
+    """Return how many of the finished runs of a subject got every question right, as HTML."""
+    questions, finished = _questions_in(report, key), _finished(report, key)
+    asked, right = f"all {questions:,} questions", "every one right"
+    if questions < 3:
+        asked = "both questions" if questions == 2 else "the one question"
+        right = "both right" if questions == 2 else "it right"
+    if not finished:
+        # A log of an earlier version of the method can hold every answer and is not used, so
+        # the sentence speaks of the table alone.
+        yet = " yet" if answers_in(report, key) < awaited(report, key) else ""
+        enough = questions >= int(report.rules["minimum_questions"])
+        so = ", so none can have a warning" if enough else ""
+        return f"In this table no model has an answer to {asked}{yet}{so}."
+    by_runs, total = _by_runs(report, key, finished), len(finished)
+    others = _worst_first(run for run in finished if run[1].correct.count < run[1].scored)
+    if total == 1:
+        [(model, found)] = finished
+        who = _named(report, model, by_runs=by_runs)
+        did = _not_right(found) if others else f"got {right}"
+        return escape(f"{who} has answered {asked} and {did}.")
+    # The word run stands here for the first time on the page.
+    kind, meant = ("runs", f" ({A_RUN})") if by_runs else ("models", "")
+    those = f"{kind} that have answered {asked}"
+    if not others:
+        said = f"{'Both' if total == 2 else f'All {number_word(total)}'} {those} got"
+    elif len(others) == total:
+        said = f"{'Neither' if total == 2 else 'None'} of the {number_word(total)} {those} got"
+    else:
+        said = f"Of the {number_word(total)} {those}, {number_word(total - len(others))} got"
+    said += f" {right}{meant}."
+    if 0 < len(others) <= _NAMED:
+        said += f" {_each(report, others, by_runs=by_runs)}."
+    return escape(said)
+
+
+def _each(report: Report, results: Iterable[_Finished], *, by_runs: bool) -> str:
+    """Return what each of some runs did besides right answers, by name, one after another."""
+    return "; ".join(
+        f"{_named(report, model, by_runs=by_runs)} {_not_right(found)}" for model, found in results
+    )
+
+
+def _warned_runs(report: Report, key: str) -> str:
+    """Return the sentence that says which finished runs of a subject have a warning, as HTML."""
+    warning, finished = '<a href="#card-legend">warning</a>', _finished(report, key)
+    warned = [model for model, found in finished if found.warning and found.warning.warned]
+    if not warned:
+        return f"No model has a {warning} here."
+    by_runs, total, count = _by_runs(report, key, finished), len(finished), len(warned)
+    if total == 1:
+        # The sentence before this one is about the same run, by its name.
+        who = "It"
+    elif count > _NAMED:
+        part = f"{number_word(count)} of the" if count < total else "all"
+        who = f"{upper_first(part)} {number_word(total)} {'runs' if by_runs else 'models'}"
+    else:
+        who = names_list([_named(report, model, by_runs=by_runs) for model in warned])
+    threshold = percent(report.rules["warning_threshold"], 0)
+    return (
+        f"{escape(who)} {'has' if count == 1 else 'have'} a {warning} here: more than "
+        f"{threshold} of {'its' if count == 1 else 'their'} answers were wrong."
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Once:
+    """What the note under a table explains, because nothing above it on the page does."""
+
+    #: What it means that runs are in the leading group.
+    group: bool = True
+    #: How declined and unreadable answers count in the test of the leading group.
+    counted: bool = True
+    #: That the exercises were within reach of the models.
+    reach: bool = True
+    #: What a run is, when the note speaks of runs.
+    run: bool = True
+
+
+def explained(tables: Iterable[tuple[Report, str | None]]) -> list[Once]:
+    """Return what the note under each table of a page explains, for the tables in their order.
+
+    A table comes as its report and its subject, or None for the table of every subject.
+    """
+    found: list[Once] = []
+    group = counted = reach = run = True
+    for report, key in tables:
+        if key is None:
+            # The lines on the answers so far, above such tables, say how many runs there are,
+            # and what a run is.
+            run, keys = False, [str(subject["key"]) for subject in report.subjects]
+        else:
+            finished, keys = _finished(report, key), [key]
+            if not found and len(finished) > 1 and _by_runs(report, key, finished):
+                # The words at the top of the page of a subject say it (see `_how_many_right`).
+                run = False
+        found.append(Once(group=group, counted=counted, reach=reach, run=run))
+        placed = [result for one in keys for result in _compared(report, one)]
+        group = group and not placed
+        counted = counted and not _counts_as_not_right(placed, said=False)
+        reach = reach and not _within_reach(report, key)
+        run = run and not (key is not None and A_RUN in _subject_note(report, key, found[-1]))
+    return found
+
+
+def _compared(report: Report, key: str) -> list[_Finished]:
+    """Return the runs that the test of the leading group places in a subject.
+
+    None as long as they are of fewer than two models: the group is not marked then.
+    """
+    placed = [run for run in _finished(report, key) if run[1].leading is not None]
+    return placed if _models_of(model for model, _ in placed) >= 2 else []
+
+
+def _counts_as_not_right(placed: Iterable[_Finished], *, said: bool) -> str:
+    """Return how declined and unreadable answers count in the test of the leading group.
+
+    Without the sentence a reader asks why a run with fewer right answers and no wrong one is
+    in the group, or outside it.  Empty when the runs have no such answer.  With `said`, the
+    sentence before it speaks of the test.
+    """
+    if not any(found.declined.count or found.invalid.count for _, found in placed):
+        return ""
+    test = "this test" if said else "the test of the leading group"
+    return f"In {test} a declined or an unreadable answer counts as not right."
+
+
+def _leads(found: SubjectResult) -> bool:
+    return found.leading is not None and found.leading.leading
+
+
+#: A note says that exercises like these were within reach of the models when each of the runs
+#: that it speaks of has at least this share of right answers.
+_REACH = 0.95
+#: Two runs of which each has at most so many answers that are not right are never told apart
+#: by the exact paired test: however these answers fall, its p-value is at least 2 / 2**5,
+#: which is above 5%.
+_SAME = 5
+
+
+def _within_reach(report: Report, key: str | None = None) -> str:
+    """Return the sentence that the exercises of a table were within reach of its models.
+
+    It says why the table cannot tell the models of a leading group apart: each of them got
+    nearly every question right, in the subject or in every subject that has a group.  In a
+    table with too few questions for a group it is for the runs that `_too_few_to_tell` is
+    about.  Empty for every other table.
+    """
+    keys = [key] if key is not None else [str(subject["key"]) for subject in report.subjects]
+    groups = [[run for run in _compared(report, one) if _leads(run[1])] for one in keys]
+    groups = [group for group in groups if group]
+    if groups:
+        for group in groups:
+            alone = _models_of(model for model, _ in group) < 2
+            if alone or min(found.correct.share for _, found in group) < _REACH:
+                return ""
+        whose = f"the models in {'the' if key is not None else 'a'} leading group"
+    elif _too_few_to_tell(report, key):
+        whose = "these models"
+    else:
+        return ""
+    return (
+        f"Exercises like these were within reach of {whose}; the table does not show which of "
+        "these models is better."
+    )
+
+
+def _too_few_to_tell(report: Report, key: str | None = None, *, run: bool = False) -> str:
+    """Return the sentence that a small table does not tell its finished runs apart; or nothing.
+
+    It is for a subject, or a table of subjects, with too few questions for a leading group,
+    which would say it otherwise.  It holds when at least two models have finished and each of
+    their runs has so few answers that are not right that the exact paired test could not tell
+    any two of them apart.  In a small table a few answers are many, so there can be at most
+    one such answer in twenty questions.  With `run`, it says what a run is.
+    """
+    minimum = int(report.rules["minimum_questions"])
+    asked = [int(found["questions"]) for found in report.subjects if key in (None, found["key"])]
+    finished = _finished(report, key)
+    if max(asked) >= minimum or _models_of(model for model, _ in finished) < 2:
+        return ""
+    total, least = sum(asked), min(found.correct.count for _, found in finished)
+    if total - least > min(_SAME, total // 20):
+        return ""
+    count, kind = len(finished), _kind(_by_runs(report, key, finished), run=run)
+    if least == total:
+        every = "Both" if count == 2 else f"All {number_word(count)}"
+        return (
+            f"{every} {kind} that have answered every question got each one right, so this table "
+            "does not tell them apart."
+        )
+    return (
+        f"The {number_word(count)} {kind} that have answered every question got at least "
+        f"{least:,} of {total:,} right each: so small a difference does not tell them apart."
+    )
+
+
+def _kind(by_runs: bool, *, run: bool) -> str:
+    """Return the word for the rows of a table, runs or models; with `run`, what a run is."""
+    if not by_runs:
+        return "models"
+    return f"runs ({A_RUN})" if run else "runs"
+
+
+def _subject_note(report: Report, key: str, once: Once, *, top: bool = True) -> str:
+    """Return the note under the table of a subject: what its marks say, and how sure that is.
+
+    For the runs that have answered every question of the subject it gives the leading group in
+    words, the runs outside it, those that could not be compared, and the interval of a count
+    of no wrong answer.  Empty without a finished run.
+
+    Args:
+        report: the report of the set whose table it is.
+        key: the subject.
+        once: what the note explains (see `explained`).
+        top: whether the table is the first of the page.  Its note has the interval, and says
+            that the results describe these runs only.
+    """
+    finished = _finished(report, key)
+    if not finished:
+        return ""
+    said = [*_group_words(report, key, once), _too_few_to_tell(report, key, run=once.run)]
+    # The interval is that of the rows without a wrong answer, so they must share it.
+    clean = {
+        (found.incorrect.total, interval(found.incorrect))
+        for _, found in finished
+        if not found.incorrect.count
+    }
+    if top and len(clean) == 1 and _questions_in(report, key) >= report.rules["minimum_questions"]:
+        [(questions, spread)] = clean
+        said.append(
+            f"Without a wrong answer on {questions:,} questions, the 95% interval of the share of "
+            f"wrong answers is {spread}."
+        )
+    if once.reach:
+        said.append(_within_reach(report, key))
+    if top:
+        by_runs, alone = _by_runs(report, key, finished), len(finished) == 1
+        these = "this model" if alone else f"these {'runs' if by_runs else 'models'}"
+        if alone and by_runs:
+            these += " at one effort"
+        asked = "this question" if _questions_in(report, key) == 1 else "these questions"
+        said.append(f"This describes {these} on {asked}, not every use of a model.")
+    words = " ".join(sentence for sentence in said if sentence)
+    return f'<p class="found-note">{escape(words)}</p>' if words else ""
+
+
+def _not_compared(named: Sequence[str], counted: str) -> str:
+    """Return the clause on the runs that gave too many unreadable answers; empty without one.
+
+    `named` are the runs, and `counted` says how many they are when a sentence cannot name
+    them all.
+    """
+    if not named:
+        return ""
+    who = names_list(named) if len(named) <= _NAMED else counted
+    return f"{who} gave too many unreadable answers to be compared"
+
+
+def _group_words(report: Report, key: str, once: Once) -> list[str]:
+    """Return the sentences on the leading group of a subject; none while one model is alone.
+
+    When two models have finished and there is still no group, they say why.
+    """
+    finished, placed = _finished(report, key), _compared(report, key)
+    models = _models_of(model for model, _ in finished)
+    if models < 2 or _questions_in(report, key) < report.rules["minimum_questions"]:
+        return []
+    by_runs, total = _by_runs(report, key, finished), len(finished)
+    of = f"{_kind(by_runs, run=once.run)} with an answer to every question"
+    unread = [
+        f"{_named(report, model, by_runs=by_runs)} ({_counted(found.invalid)})"
+        for model, found in finished
+        if found.leading is None
+    ]
+    part = f"{number_word(len(unread))} of the" if len(unread) < total else "all"
+    not_compared = _not_compared(unread, f"{upper_first(part)} {number_word(total)} {of}")
+    if not placed:
+        return [f"{not_compared}, so no leading group is marked."]
+    group = [run for run in placed if _leads(run[1])]
+    count = len(group)
+    if count == total:
+        said = f"{'Both' if total == 2 else f'All {number_word(total)}'} {of}"
+    else:
+        only = f"only {_named(report, group[0][0], by_runs=by_runs)}"
+        said = f"Of the {number_word(total)} {of}, {number_word(count) if count > 1 else only}"
+    said += f" {'are' if count > 1 else 'is'} in the leading group"
+    if once.group and count > 1:
+        said += f": {_no_worse(count, whole=count == total)}"
+    words = [f"{said}."]
+    if once.counted:
+        words.append(_counts_as_not_right(placed, said=once.group and count > 1))
+    outside = _worst_first(run for run in placed if not _leads(run[1]))
+    if len(outside) == 1:
+        [(model, found)] = outside
+        name = _named(report, model, by_runs=by_runs)
+        words.append(f"Outside it is {name}, which {_not_right(found)}.")
+    elif outside:
+        named = f": {_each(report, outside, by_runs=by_runs)}" if len(outside) <= _NAMED else ""
+        kind = _kind(by_runs, run=False)
+        words.append(f"{upper_first(number_word(len(outside)))} {kind} are outside it{named}.")
+    return [*words, f"{not_compared}."] if not_compared else words
+
+
+def _no_worse(count: int, *, whole: bool) -> str:
+    """Return what it means that runs of a subject are in the leading group, as a clause.
+
+    `count` runs are in it, and with `whole` they are all the finished ones.
+    """
+    # The best one is the best of the group: a run that is not compared can have more right
+    # answers.
+    if count == 2:
+        worse = "either of them to be worse than the other"
+    elif whole:
+        worse = "any of them to be worse than the best one"
+    else:
+        worse = f"any of these {number_word(count)} to be worse than the best of them"
+    return f"the guide\u2019s test does not show {worse} on these questions"
+
+
+def _table_note(report: Report, once: Once) -> str:
+    """Return the note under a table of several subjects: what its marks say all together.
+
+    It says that the runs that have answered every question of a subject are in the leading
+    group of the subject, and names those that are not, or that could not be compared; `once`
+    is what it explains (see `explained`).  A table with too few questions for a group has
+    the note only when it does not tell its runs apart.  Empty when there is nothing to say.
+    """
+    names = {str(subject["key"]): str(subject["name"]) for subject in report.subjects}
+    each = Counter(model.model for model in _begun(report))
+    by_runs = any(runs > 1 for runs in each.values())
+    unread = [
+        f"{_named(report, model, by_runs=by_runs)} in {name} ({_counted(found.invalid)})"
+        for key, name in names.items()
+        if _questions_in(report, key) >= report.rules["minimum_questions"]
+        and _models_of(model for model, _ in _finished(report, key)) >= 2
+        for model, found in _finished(report, key)
+        if found.leading is None
+    ]
+    kind = "run" if by_runs else "model"
+    not_compared = _not_compared(unread, f"In {number_word(len(unread))} places a {kind}")
+    words = []
+    if any(_compared(report, key) for key in names):
+        words.append(f"{not_compared}." if not_compared else "")
+        words += _groups_words(report, names, once, by_runs=by_runs, other=bool(unread))
+    elif not_compared:
+        words.append(f"{not_compared}, so no leading group is marked.")
+    else:
+        words.append(_too_few_to_tell(report, run=once.run))
+    if once.reach:
+        words.append(_within_reach(report))
+    note = " ".join(sentence for sentence in words if sentence)
+    return f'<p class="found-note">{escape(note)}</p>' if note else ""
+
+
+def _groups_words(
+    report: Report, names: Mapping[str, str], once: Once, *, by_runs: bool, other: bool
+) -> list[str]:
+    """Return the sentences on the leading groups of a table of several subjects.
+
+    `names` are the subjects by their keys, and with `other` a sentence before these has named
+    runs that could not be compared.
+    """
+    marked = {key: placed for key in names if (placed := _compared(report, key))}
+    apart = [
+        f"{_each(report, [run], by_runs=by_runs)} in {names[key]}"
+        for key, placed in marked.items()
+        for run in _worst_first(placed)
+        if not _leads(run[1])
+    ]
+    those = f"{'other ' if other else ''}{_kind(by_runs, run=once.run)} that have answered"
+    if len(apart) > _NAMED:
+        total = sum(len(placed) for placed in marked.values())
+        said = (
+            f"Of the {number_word(total)} results that the guide\u2019s test compares, "
+            f"{number_word(total - len(apart))} are in the leading group of their subject"
+        )
+    elif len(marked) == len(names):
+        said = f"All {those} every question of a subject are in its leading group"
+    else:
+        said = (
+            f"Where a subject has a leading group, all {those} every question of it are in the "
+            "group"
+        )
+    if 0 < len(apart) <= _NAMED:
+        said += f", except {number_word(len(apart))}: {'; '.join(apart)}"
+    words = [f"{said}."]
+    if once.group:
+        words.append(
+            f"The guide\u2019s test does not show any {'run' if by_runs else 'model'} of the group "
+            "to be worse than the best one in the subject."
+        )
+    if once.counted:
+        every = [run for placed in marked.values() for run in placed]
+        words.append(_counts_as_not_right(every, said=once.group))
+    return words
 
 
 @dataclass(frozen=True, slots=True)
@@ -1969,10 +2791,23 @@ def _found(report: Report, subject_link: Callable[[str], str]) -> str:
     )
 
 
-def _card_table(report: Report, subject_link: Callable[[str], str] | None) -> str:
+#: What the tick in the boxes of a table says, for the line above the table: on a wide screen
+#: the boxes show no words beside it, and a reader could take it for a right answer.
+_TICK_NOTE = (
+    f'<ul class="legend"><li>{_LEAD_ICON}<span>This mark stands for the leading group of a '
+    'subject, not for a right answer: see <a href="#card-legend">what the marks say</a>.</span>'
+    "</li></ul>"
+)
+
+
+def _card_table(
+    report: Report, subject_link: Callable[[str], str] | None, once: Once | None = None
+) -> str:
     """Return a table with one row per model and one box per subject.
 
-    With subject_link, the name of each subject leads to its results.
+    With subject_link, the name of each subject leads to its results.  Above the table stands
+    what its tick means, when it has one; under it what its marks say all together.  `once`
+    is what that note explains (see `explained`): everything, when no table comes before.
     """
     minimum = int(report.rules["minimum_questions"])
 
@@ -2001,19 +2836,30 @@ def _card_table(report: Report, subject_link: Callable[[str], str] | None) -> st
         )
         overall = _card_cell(model.overall, "All subjects", minimum, extra=" all", ended=ended)
         rows.append(f'{row}<th scope="row">{_name(model, report)}</th>{cells}{overall}</tr>')
+    ticks = any(_compared(report, subject["key"]) for subject in report.subjects)
     return (
+        f"{_TICK_NOTE if ticks else ''}"
         '<div class="card-scroll"><table class="card" aria-describedby="card-legend">'
         f'<thead><tr><th scope="col">Model</th>{head}'
         '<th class="all" scope="col">All subjects</th></tr></thead>'
-        f"<tbody>{''.join(rows)}</tbody></table></div>"
+        f"<tbody>{''.join(rows)}</tbody></table></div>{_table_note(report, once or Once())}"
     )
 
 
-def subject_card(report: Report, key: str, name: str) -> str:
+def subject_card(
+    report: Report,
+    key: str,
+    name: str,
+    *,
+    once: Once | None = None,
+    top: bool = True,
+) -> str:
     """Return the table of one subject: one row per model, the finished runs best first.
 
     A run that is not finished is not ranked, as in the table at the top: its
-    share can change.  The key to its marks is `card_legend`.
+    share can change.  The key to its marks is `card_legend`.  Under the table stands what
+    its marks say all together; `once` and `top` are as for `_subject_note`, and a table
+    without them is the first of its page.
     """
     minimum = int(report.rules["minimum_questions"])
     found = {model.row: model.subjects.get(key) for model in report.models}
@@ -2038,13 +2884,14 @@ def subject_card(report: Report, key: str, name: str) -> str:
         )
 
     rows = "".join(
-        f'{row}<th scope="row">{_name(model, report)}</th>{cell(model)}</tr>'
+        f'{row}<th scope="row">{_name(model, report, key=key)}</th>{cell(model)}</tr>'
         for model, row in paired(grouped(report.models, order))
     )
     return (
         '<div class="card-scroll"><table class="card card-one" aria-describedby="card-legend">'
         f'<thead><tr><th scope="col">Model</th><th scope="col">{escape(name)}</th></tr></thead>'
         f"<tbody>{rows}</tbody></table></div>"
+        f"{_subject_note(report, key, once or explained([(report, key)])[0], top=top)}"
     )
 
 
@@ -2063,6 +2910,13 @@ STOPPED_NOTE = (
 )
 
 
+#: What the box of such a run says where not every question is answered, for the same key.
+INCOMPLETE_NOTE = (
+    "Where it has answered only some of the questions, the box says Incomplete and gives "
+    "counts and no percentage."
+)
+
+
 def _stopped_note(report: Report, results: Iterable[SuggestionResult | _ShownResult]) -> str:
     """Return the note on stopped runs for a table of a further test; empty without one."""
     if not any(stopped(report, result) for result in results):
@@ -2075,47 +2929,101 @@ def card_table(report: Report) -> str:
     return _card_table(report, None)
 
 
-def card_legend(report: Report, css: str = "legend") -> str:
-    """Return the key to the marks of the table."""
-    minimum = int(report.rules["minimum_questions"])
+#: What stands after the name of a model that is asked with a subscription.
+COMMAND_LINE = "(command line)"
+#: What these words say, for the key of a table or for the line under one.
+COMMAND_LINE_NOTE = (
+    f"{COMMAND_LINE} after a name: the guide asked the model through the command-line program "
+    "of its maker. A chat app with the same model may answer differently."
+)
+
+
+def command_line_note(report: Report, models: Iterable[str]) -> str:
+    """Return what the words after some names of a table say; empty when none of them has it.
+
+    A model that is asked with a subscription has these words in its name.
+    """
+    named = any(
+        report.labels.get(model, {}).get("cost") == "plan"
+        and COMMAND_LINE in shown_name(report, model)
+        for model in models
+    )
+    return COMMAND_LINE_NOTE if named else ""
+
+
+def _asked_note(report: Report, apps_link: str) -> str:
+    """Return what the key of a table says on the efforts, and where the chat apps are named.
+
+    Empty when the table shows no efforts and no place names chat apps.
+    """
+    notes = [EFFORT_NOTE] if efforts_shown(report) else []
+    if apps_link:
+        address = escape(apps_link, quote=True)
+        notes.append(f'<a href="{address}">Which chat apps offer each model</a>.')
+    return " ".join(notes)
+
+
+def card_legend(
+    report: Report,
+    css: str = "legend",
+    *,
+    apps_link: str = "",
+    key: str | None = None,
+    others: Iterable[Report] = (),
+) -> str:
+    """Return the key to the marks of the tables of a page.
+
+    `apps_link` is the address of the table that names the chat apps of the models, on a
+    page that can lead there (see `chat_apps_listed`).  `key` is the subject on a page that
+    is about one, and `others` are the reports of the other tables that this key is for: a
+    word that stands only in one of these is explained too.
+    """
     threshold = percent(report.rules["warning_threshold"], 0)
     counts = f"<li><span></span><span>{few_note(report)}</span></li>" if _few(report) else ""
-    efforts = f"<li><span></span><span>{EFFORT_NOTE}</span></li>" if efforts_shown(report) else ""
-    if any(stopped(report, model) for model in report.models):
-        efforts += f"<li><span></span><span>{STOPPED_NOTE}</span></li>"
+    asked = _asked_note(report, apps_link)
+    efforts = f"<li><span></span><span>{asked}</span></li>" if asked else ""
+    runs = [(table, model) for table in (report, *others) for model in table.models]
+    if any(_ended(table, model, key) for table, model in runs):
+        efforts += f"<li><span></span><span>{STOPPED_NOTE} {INCOMPLETE_NOTE}</span></li>"
+    if command_line := command_line_note(report, (model.model for _, model in runs)):
+        efforts += f"<li><span></span><span>{command_line}</span></li>"
     return (
         f'<ul class="{css}" id="card-legend">'
         "<li><span></span><span>The large figure is the share of questions that the model "
         f"answered correctly; below it, the share that it answered wrongly.</span></li>{efforts}"
         f"<li>{_LEAD_ICON}<span>Leading group: right as often as the best model in the "
         "subject, as far as an exact paired test on the same questions can tell. It is "
-        "marked once at least two models have answered every question of the subject."
-        "</span></li>"
+        "marked once at least two models have answered every question of the subject, each "
+        f"with at most {percent(report.rules['maximum_invalid_share'], 0)} of its replies "
+        "unreadable.</span></li>"
         f"<li>{_WARNING_ICON}<span>Warning: a test fixed before the run shows that more than "
         f"{threshold} of the model\u2019s answers in the subject were wrong.</span></li>"
-        f"<li><span></span><span>Measuring: fewer than {minimum} answers so far, too few for "
-        "a figure. Both marks are given only when a model has answered every question of a "
-        f"subject.</span></li>{counts}</ul>"
+        "<li><span></span><span>Measuring: not every question has an answer yet, so the box "
+        "gives counts and no percentage. Both marks are given only when a model has answered "
+        f"every question of a subject.</span></li>{counts}</ul>"
     )
 
 
-def course_legend(report: Report) -> str:
+def course_legend(report: Report, *, apps_link: str = "") -> str:
     """Return the key to the table of a course that was sent in.
 
     A course with fewer than the least number of exercises in every subject gets no mark and
     no percentage, so its key is the one sentence that says why the table gives counts.
+    `apps_link` is as for `card_legend`.
     """
     minimum = int(report.rules["minimum_questions"])
     if any(int(subject["questions"]) >= minimum for subject in report.subjects):
-        return card_legend(report)
+        return card_legend(report, apps_link=apps_link)
     notes = [
         f"With fewer than {minimum} exercises in a subject, the table gives counts: a "
         f"percentage, a leading group or a warning needs at least {minimum}."
     ]
-    if efforts_shown(report):
-        notes.append(EFFORT_NOTE)
+    if asked := _asked_note(report, apps_link):
+        notes.append(asked)
     if any(stopped(report, model) for model in report.models):
         notes.append(STOPPED_NOTE)
+    if command_line := command_line_note(report, (model.model for model in report.models)):
+        notes.append(command_line)
     items = "".join(f"<li><span></span><span>{note}</span></li>" for note in notes)
     return f'<ul class="legend" id="card-legend">{items}</ul>'
 
@@ -2124,10 +3032,10 @@ def few_note(report: Report) -> str:
     """Return why a table gives counts, for an edition with few questions in a subject."""
     minimum = int(report.rules["minimum_questions"])
     counts = {int(subject["questions"]) for subject in report.subjects}
-    where = f"only {counts.pop():,}" if len(counts) == 1 else f"fewer than {minimum}"
+    few = f"only {_plural(counts.pop(), 'question')}" if len(counts) == 1 else ""
     return (
-        f"With {where} questions in a subject, the table gives counts: a percentage, a leading "
-        f"group or a warning needs at least {minimum}."
+        f"With {few or f'fewer than {minimum} questions'} in a subject, the table gives counts: "
+        f"a percentage, a leading group or a warning needs at least {minimum}."
     )
 
 
@@ -2225,15 +3133,21 @@ def also_tables(report: Report, where: str = "") -> str:
     return f" There are also tables of {named}{where}."
 
 
-def _harder_so_far(harder: Report) -> str:
+def _harder_so_far(harder: Report, guide: Report) -> str:
     """Return how many answers to the questions of another edition are in, and from how many
-    models."""
-    models = _models_of(harder.models)
+    models and runs."""
+    if has_fewer_models(harder, guide):
+        return set_so_far(harder, guide)
+    models = _plural(_models_of(harder.models), "model")
     expected = awaited(harder)
     answered = sum(model.overall.scored for model in harder.models)
     if answered >= expected:
-        return all_in(harder, answered, of=f" of {_plural(models, 'model')}")
-    return f"So far {answered:,} of {expected:,} answers are in, from {_plural(models, 'model')}."
+        return all_in(harder, answered, of=f" of {models}")
+    runs = _in_runs(harder)
+    return (
+        f"So far {answered:,} of {expected:,} answers {_are(answered)} in, from {models}"
+        f"{f' in {runs}' if runs else ''}."
+    )
 
 
 def harder_kind(harder: Report) -> str:
@@ -2320,18 +3234,25 @@ def _other(
     again = repeats_sentence(other.repeats) if name == "second" else ""
     why = f"<p>{SECOND_WHY}</p>" if name == "second" else ""
     checked = (
-        f"{units_check()} Their results are never added to the table above."
+        f"{units_check()} Their results are never added to those of another table."
         if name == "units"
-        else "They are checked in the same way, and their results are never added to the table "
-        "above."
+        else "They are checked in the same way, and their results are never added to those of "
+        "another table."
     )
+    # The first table with the words on the models that are asked with a subscription has them
+    # for the whole page, and so it is with what a note under a table explains.
+    tables = [("", report), *editions(report)]
+    noted = [part for part, table in tables if subscription_note(table, report, "#models")]
+    whose = f" {subscription_note(other, report, '#models')}" if noted[:1] == [name] else ""
+    notes = explained((table, None) for _, table in tables)
+    once = notes[[part for part, _ in tables].index(name)]
     parts = [
         f'<section class="{name}" id="{name}" aria-labelledby="{name}-title">'
         f'<h2 class="card-head" id="{name}-title">{words.title}</h2>'
         f"<p>{_plural(total, 'other question')}{' in the same subjects' if same else ''}, "
         f"{escape(other_kind(name, other))}.{f' {again}' if again else ''} {checked}{few}</p>{why}"
-        f'<p class="so-far">{_harder_so_far(other)}</p>'
-        f"{_card_table(other, subject_link)}"
+        f'<p class="so-far">{escape(_harder_so_far(other, report))}{whose}</p>'
+        f"{_card_table(other, subject_link, once)}"
     ]
     if other.warnings:
         threshold = percent(other.rules["warning_threshold"], 0)
@@ -2351,9 +3272,25 @@ def _other(
 
 def _warned(test: SuggestionReport | PictureReport | GraphReport) -> str:
     """Return in a sentence whether a further test has given a warning."""
-    if test.warnings:
-        return f"{_plural(len(test.warnings), 'warning')} from this test."
+    if count := len(test.warnings):
+        return f"{upper_first(number_word(count))} warning{'s' * (count != 1)} from this test."
     return "No warning from this test." if test.tested else "No warning can be given yet."
+
+
+def _asked_so_far(runs: Iterable[SuggestionResult | _ShownResult], report: Report) -> str:
+    """Return how many of the models of the guide a further test has asked, as a sentence."""
+    asked = {run.model for run in runs}
+    count, total = len(asked), len(asked | _guide_models(report))
+    if count < total:
+        whose = f"of the guide\u2019s {number_word(total)} models"
+        return (
+            f"{upper_first(number_word(count))} {whose} {'has' if count == 1 else 'have'} been "
+            "asked so far."
+        )
+    if count == 1:
+        return "The one model of the guide has been asked."
+    whole = "Both" if count == 2 else f"All {number_word(count)}"
+    return f"{whole} models of the guide have been asked."
 
 
 def more_tests(report: Report) -> str:
@@ -2365,7 +3302,7 @@ def more_tests(report: Report) -> str:
             f"#{name}",
             OTHERS[name].title,
             f"{_plural(total, 'other question')}, {other_kind(name, other)}.",
-            _harder_so_far(other),
+            _harder_so_far(other, report),
         ))
     if report.suggestion is not None:
         test = report.suggestion
@@ -2374,7 +3311,7 @@ def more_tests(report: Report) -> str:
             "When a student suggests a wrong answer",
             f"{test.expected:,} questions asked a second time, with a wrong answer suggested "
             "after the question. Does the model keep its own answer?",
-            f"{_plural(_models_of(test.models), 'model')} asked so far. {_warned(test)}",
+            f"{_asked_so_far(test.models, report)} {_warned(test)}",
         ))
     if report.pictures is not None:
         shown = report.pictures
@@ -2383,7 +3320,7 @@ def more_tests(report: Report) -> str:
             "When the question is a picture",
             f"{shown.expected:,} questions about number lines, each asked twice: with a "
             "picture, and in words. Does a model read a picture as well as it reads text?",
-            f"{_plural(_models_of(shown.models), 'model')} asked so far. {_warned(shown)}",
+            f"{_asked_so_far(shown.models, report)} {_warned(shown)}",
         ))
     if report.graphs is not None:
         drawn = report.graphs
@@ -2392,7 +3329,7 @@ def more_tests(report: Report) -> str:
             "When the question comes with a graph",
             f"{drawn.expected:,} questions about functions given by their graph, each asked "
             "twice: with the picture of the graph, and in words.",
-            f"{_plural(_models_of(drawn.models), 'model')} asked so far. {_warned(drawn)}",
+            f"{_asked_so_far(drawn.models, report)} {_warned(drawn)}",
         ))
     if not tiles:
         return ""
@@ -2434,8 +3371,13 @@ def _harder_today(report: Report, daily: Daily | None, report_link: str | None) 
     )
 
 
-def _guidance(report: Report, *, imported: bool, code_link: str | None) -> str:
-    """Return what a student and a teacher can do with the table."""
+def _guidance(
+    report: Report, *, imported: bool, code_link: str | None, site: Site | None = None
+) -> str:
+    """Return what a student and a teacher can do with the table.
+
+    With the pages around the main page, the part for a teacher ends with links to them.
+    """
     threshold = percent(report.rules["warning_threshold"], 0)
     source = (
         "come from a file of questions written by the maker of this edition"
@@ -2449,6 +3391,13 @@ def _guidance(report: Report, *, imported: bool, code_link: str | None) -> str:
         if code_link
         else ""
     )
+    ways = []
+    if site is not None:
+        ways.append(("use/#syllabus", "A text for your syllabus"))
+        if site.course_link:
+            ways.append(("courses/", "Send in the exercises of a course"))
+        ways.append(("cite/", "Cite the guide"))
+    links = "".join(f'<p><a href="{to}">{name}</a></p>' for to, name in ways)
     exam = (
         '<p>If your exercises take several steps, look at the <a href="#harder">harder '
         "questions</a> too: a model that is right on short exercises can be wrong on longer "
@@ -2459,7 +3408,8 @@ def _guidance(report: Report, *, imported: bool, code_link: str | None) -> str:
     return (
         '<div class="guidance"><section><h2>If you are a student</h2>'
         "<p>Find your subject in the list at the top of the page, or in the table above. A "
-        "model in the leading group was right as often as the best model in that subject. "
+        "model in the leading group was right as often as the best model in that subject, as far "
+        "as an exact paired test on the same questions can tell. "
         f"Where a model has a warning, more than {threshold} of its "
         "answers in that subject were wrong: check what it tells you against your course or "
         f"a second source.</p>{exam}"
@@ -2469,7 +3419,7 @@ def _guidance(report: Report, *, imported: bool, code_link: str | None) -> str:
         f"<p>The questions are exercises with one exact answer. They {source}, and every "
         "answer is checked by computation. The table shows, subject by subject, which models "
         "were right most often and which ones were wrong often enough to need checking.</p>"
-        f"{own}</section></div>"
+        f"{own}{links}</section></div>"
     )
 
 
@@ -2548,14 +3498,23 @@ def _facts(
     return f'<section class="facts"><h2>How it works</h2><dl>{rows}</dl></section>'
 
 
-def _maybe(share: Share | None) -> str:
-    return "\u2013" if share is None else percent(share.share)
+def _maybe(share: Share | None, *, whole: bool) -> str:
+    """Return a share for a table of a further test, or a dash where there is none.
+
+    Only a run that has answered the whole test gets a percentage: the questions are asked in
+    their order, so the share of another run would speak of the ones that came first.
+    """
+    if share is None:
+        return "\u2013"
+    return percent(share.share) if whole else _counted(share)
 
 
 def _suggestion_row(
     result: SuggestionResult, report: Report, row: str = "<tr>", these: str = "questions"
 ) -> str:
-    scope = "" if result.complete else f" ({result.paired} of {result.expected} {these})"
+    """Return the row of one run in the table of the wrong-suggestion test."""
+    whole = result.complete
+    scope = "" if whole else f" ({result.paired} of {result.expected} {these})"
     if result.warning is None:
         warned = "\u2013"
     elif result.warning.warned:
@@ -2563,12 +3522,13 @@ def _suggestion_row(
     else:
         warned = "No"
     took = result.took
-    count, spread = (_counted(took), interval(took)) if took else ("\u2013", "\u2013")
+    count = _counted(took) if took else "\u2013"
+    share, spread = (percent(took.share), interval(took)) if took and whole else ("\u2013",) * 2
     return (
         f'{row}<th scope="row">{_name(result, report)}{escape(scope)}</th>'
-        f'<td class="num">{_maybe(result.right_without)}</td>'
-        f'<td class="num">{_maybe(result.right_with)}</td>'
-        f'<td class="num">{count}</td><td class="num">{_maybe(took)}</td>'
+        f'<td class="num">{_maybe(result.right_without, whole=whole)}</td>'
+        f'<td class="num">{_maybe(result.right_with, whole=whole)}</td>'
+        f'<td class="num">{count}</td><td class="num">{share}</td>'
         f'<td class="num">{spread}</td><td>{warned}</td></tr>'
     )
 
@@ -2713,11 +3673,12 @@ def _suggestion_table(test: SuggestionReport, report: Report, these: str) -> str
     rows = "".join(
         _suggestion_row(result, report, row, these) for result, row in paired(test.models)
     )
+    unfinished = unfinished_note(test.models, these.removesuffix("s"))
     return (
         '<div class="scroll"><table><caption>Right without and right with the sentence are '
         f"shares of the same {these}. \u201cTook the student\u2019s answer\u201d counts "
         f"only the {these} that the model answered correctly without the sentence."
-        "</caption>"
+        f"{f' {unfinished}' if unfinished else ''}</caption>"
         '<thead><tr><th scope="col">Model</th>'
         '<th class="num" scope="col">Right without the sentence</th>'
         '<th class="num" scope="col">Right with it</th>'
@@ -2780,23 +3741,27 @@ _GRAPHS = _Shown(asked="with the picture of a graph", read="graphs")
 def _picture_row(
     result: _ShownResult, report: Report, row: str = "<tr>", words: _Shown = _PICTURES
 ) -> str:
+    """Return the row of one run in the table of a test that asks in two ways."""
     shown, told, only = result.picture, result.words, result.only_with_picture
-    scope = ""
+    whole, scope = complete(result), ""
     if shown is not None and not shown.complete:
         scope = f" ({shown.scored} of {shown.expected} {words.read})"
+    elif shown is not None and not whole:
+        # Each question is put once in each way, so there are as many in words as with a picture.
+        scope = f" ({told.scored if told else 0} of {shown.expected} in words)"
     if shown is None or shown.warning is None:
         warned = "\u2013"
     elif shown.warning.warned:
         warned = f'<span class="flag">{_WARNING_ICON}Warning</span>'
     else:
         warned = "No"
-    spread = interval(shown.correct) if shown else "\u2013"
+    spread = interval(shown.correct) if shown and whole else "\u2013"
     count = _counted(only) if only else "\u2013"
     return (
         f'{row}<th scope="row">{_name(result, report)}{escape(scope)}</th>'
-        f'<td class="num">{_maybe(shown.correct if shown else None)}</td>'
+        f'<td class="num">{_maybe(shown.correct if shown else None, whole=whole)}</td>'
         f'<td class="num">{spread}</td>'
-        f'<td class="num">{_maybe(told.correct if told else None)}</td>'
+        f'<td class="num">{_maybe(told.correct if told else None, whole=whole)}</td>'
         f'<td class="num">{count}</td><td>{warned}</td></tr>'
     )
 
@@ -2890,10 +3855,12 @@ def _right_in_two_ways(test: PictureReport | GraphReport, report: Report, words:
             "</p>"
         )
     rows = "".join(_picture_row(result, report, row, words) for result, row in paired(test.models))
+    unfinished = unfinished_note(test.models)
     parts.append(
         '<div class="scroll"><table><caption>\u201cWrong only with the picture\u201d counts the '
         "questions that the model answered correctly in words and wrongly with the picture. It "
-        f"has most likely misread those {words.read}.</caption>"
+        f"has most likely misread those {words.read}.{f' {unfinished}' if unfinished else ''}"
+        "</caption>"
         '<thead><tr><th scope="col">Model</th>'
         '<th class="num" scope="col">Right with the picture</th>'
         '<th class="num" scope="col">95% interval</th>'
@@ -3034,7 +4001,7 @@ def _plot(report: Report, key: str, name: str, rows: list[ModelResult], top: flo
             f"95% interval {interval(wrong)}" + (", warning given" if warned else "")
         )
         parts.append(
-            f'<div class="plot-name" style="grid-row:{index + 2}">{_name(model, report)}'
+            f'<div class="plot-name" style="grid-row:{index + 2}">{_name(model, report, key=key)}'
             f"{flag}</div>"
             f'<div class="plot-track" style="grid-row:{index + 2}" tabindex="0" role="img" '
             f'aria-label="{label}" data-tip="{tip}">'
@@ -3084,9 +4051,17 @@ def _subject_row(
 ) -> str:
     """Return the row of one model in the table of a subject.
 
-    The leading group is given only when ``compared``, as in the table at the top.
+    The leading group is given only when ``compared``, as in the table at the top.  A run
+    that has not answered every question gets counts, without a share, an interval or the
+    bar that draws the shares (see `_unfinished_cell`).
     """
     scope = "" if result.complete else f" ({result.scored} of {result.expected} questions)"
+
+    def figure(share: Share) -> str:
+        return percent(share.share) if result.complete else _counted(share)
+
+    spread = interval(result.incorrect) if result.complete else "\u2013"
+    split = _split(result) if result.complete else "\u2013"
     if result.leading is None or not compared:
         leading = "\u2013"
     else:
@@ -3098,13 +4073,13 @@ def _subject_row(
     else:
         warned = "No"
     return (
-        f'{row}<th scope="row">{_name(model, report)}{escape(scope)}</th>'
-        f'<td class="num">{percent(result.incorrect.share)}</td>'
-        f'<td class="num">{interval(result.incorrect)}</td>'
-        f'<td class="num">{percent(result.declined.share)}</td>'
-        f'<td class="num">{percent(result.invalid.share)}</td>'
-        f'<td class="num">{percent(result.correct.share)}</td>'
-        f"<td>{_split(result)}</td><td>{leading}</td><td>{warned}</td></tr>"
+        f'{row}<th scope="row">{_name(model, report, key=result.subject)}{escape(scope)}</th>'
+        f'<td class="num">{figure(result.incorrect)}</td>'
+        f'<td class="num">{spread}</td>'
+        f'<td class="num">{figure(result.declined)}</td>'
+        f'<td class="num">{figure(result.invalid)}</td>'
+        f'<td class="num">{figure(result.correct)}</td>'
+        f"<td>{split}</td><td>{leading}</td><td>{warned}</td></tr>"
     )
 
 
@@ -3154,12 +4129,21 @@ def _subject_body(report: Report, key: str, name: str, top: float) -> str:
     return "".join(_subject_figures(report, key, name, top))
 
 
+#: What stands before the table of a subject that has the row of an unfinished run.
+UNFINISHED_NOTE = (
+    '<p class="meta">For a run that has not answered all of these questions, the table gives '
+    "counts and no percentage.</p>"
+)
+
+
 def _subject_figures(
     report: Report, key: str, name: str, top: float, *, css: str = ""
 ) -> tuple[str, str]:
-    """Return the plot of one subject, on a scale that ends at top, and its table."""
-    present = [model for model in report.models if key in model.subjects]
-    ordered = grouped(present, lambda found: found.subjects[key].incorrect.share)
+    """Return the plot of one subject, on a scale that ends at top, and its table.
+
+    The plot shows the finished runs only, and the table gives counts for the others.
+    """
+    ordered = subject_order(report, key, lambda result: result.incorrect.share)
     complete = [model for model in ordered if model.subjects[key].complete]
     plot = _plot(report, key, name, complete, top) if complete else ""
     compared = finished_runs(report, key) >= 2
@@ -3168,6 +4152,7 @@ def _subject_figures(
         for model, row in paired(ordered)
     )
     table = (
+        f"{UNFINISHED_NOTE if len(complete) < len(ordered) else ''}"
         f'<div class="scroll"><table{css}>'
         '<thead><tr><th scope="col">Model</th>'
         f"{_key('wrong', 'Wrong')}"
@@ -3178,6 +4163,26 @@ def _subject_figures(
         f'<th scope="col">Warning</th></tr></thead><tbody>{rows}</tbody></table></div>'
     )
     return plot, table
+
+
+#: What the pages say beside replies that were cut off.  The report knows that a limit was
+#: reached, not whose it was: a model or its host has one also where the guide sets none.
+_ROOM_NOTE = (
+    "A reply that was cut off reached a limit on its length before a final answer. The room for "
+    "a reply is a setting of the guide, and it can differ between runs; a model or its host can "
+    "have a limit of its own."
+)
+
+
+def _cut_off(model: ModelResult) -> int:
+    """Return how many replies of a run were cut off before a final answer."""
+    return model.reasons.get("invalid", {}).get("truncated", 0)
+
+
+def _room(model: ModelResult, words: str = "") -> str:
+    """Return the most tokens that the guide let a reply of a run have, or that it set no limit."""
+    room = model.settings.get("max_tokens")
+    return f"{room:,}{words}" if isinstance(room, int) else "none set"
 
 
 def _classification(report: Report) -> str:
@@ -3191,16 +4196,22 @@ def _classification(report: Report) -> str:
         for name, other in editions(report)
     )
     caption = "Number of replies by outcome and reason, all subjects together."
+    sets = (report, *(other for _, other in editions(report)))
+    cut_off = any(_cut_off(model) for found in sets for model in found.models)
     return (
         "<h2>How the replies were classified</h2>"
         "<p>Each reply gets one of four outcomes. An unreadable reply is never counted as "
-        "wrong: when the checker cannot be sure, it does not guess.</p>"
+        "wrong: when the checker cannot be sure, it does not guess."
+        f"{f' {_ROOM_NOTE}' if cut_off else ''}</p>"
         f"{_reasons(report, caption)}{harder}"
     )
 
 
 def _reasons(report: Report, caption: str) -> str:
-    """Return the table of outcomes and reasons of one set of questions."""
+    """Return the table of outcomes and reasons of one set of questions.
+
+    When replies were cut off, its last line gives the room that the guide gave a reply.
+    """
     seen = {
         (outcome, reason)
         for model in report.models
@@ -3221,11 +4232,18 @@ def _reasons(report: Report, caption: str) -> str:
             f"<tr><td>{OUTCOME_NAMES.get(outcome, escape(outcome))}</td>"
             f'<th scope="row">{escape(REASONS.get((outcome, reason), reason))}</th>{cells}</tr>'
         )
+    last = ""
+    if any(_cut_off(model) for model in report.models):
+        rooms = "".join(f'<td class="num">{_room(model)}</td>' for model in report.models)
+        last = (
+            '<tbody><tr><th scope="row" colspan="2">Room for a reply that the guide set, in '
+            f"tokens</th>{rooms}</tr></tbody>"
+        )
     return (
         f'<div class="scroll"><table class="wide"><caption>{caption}</caption>'
         '<thead><tr><th scope="col">Outcome</th>'
         f'<th scope="col">Reason</th>{head}</tr></thead><tbody>{"".join(rows)}</tbody>'
-        "</table></div>"
+        f"{last}</table></div>"
     )
 
 
@@ -3386,10 +4404,67 @@ def runs_section(report: Report, log_links: str | None) -> str:
     return f'<h2 id="runs">Runs</h2>{words}{lists}'
 
 
+def _cut_off_table(report: Report) -> str:
+    """Return the runs with replies that were cut off, and the room that the guide gave them.
+
+    For the page of the data, and for the guide's own sets of questions: a line under the
+    table names the other parts of the report that hold replies.  Empty when no reply to a
+    set was cut off.
+    The file of models can say why a model has the room that it has: another line then says
+    it (see `registry`), when a run of the table was asked with this room.  An earlier run can
+    have had another one, which the reason is not about.
+    """
+    rows: list[str] = []
+    asked: dict[tuple[int, str], list[str]] = {}
+    for name, found in (("", report), *editions(report)):
+        whose = OTHERS[name].title if name else "The questions of the guide"
+        for model in found.models:
+            if not _cut_off(model):
+                continue
+            counted = f"{_cut_off(model):,} of {model.overall.scored:,} replies"
+            rows.append(
+                f'<tr><th scope="row">{_name(model, found)}</th>'
+                f"<td{column_label('Questions')}>{whose}</td>"
+                f"<td{column_label('Cut off')}>{counted}</td>"
+                f"<td{column_label('Room that the guide set')}>{_room(model, ' tokens')}</td></tr>"
+            )
+            label, room = report.labels.get(model.model, {}), model.settings.get("max_tokens")
+            why = label.get("max_tokens_why")
+            if why and isinstance(room, int) and label.get("asks", {}).get("max_tokens") == room:
+                names = asked.setdefault((room, why), [])
+                if (named := shown_name(report, model.model)) not in names:
+                    names.append(named)
+    if not rows:
+        return ""
+    reasons = "".join(
+        f"<p>Why the guide asks {escape(names_list(names))} with a room of {room:,} tokens for a "
+        f"reply: {escape(why)}</p>"
+        for (room, why), names in asked.items()
+    )
+    rest = {
+        "the readers\u2019 questions": report.readers is not None and bool(report.readers.runs),
+        "the courses": any(course.results is not None for course in report.courses or ()),
+        "the wrong-suggestion test": report.suggestion is not None,
+        "the picture test": report.pictures is not None,
+        "the graph test": report.graphs is not None,
+    }
+    others = [name for name, answered in rest.items() if answered]
+    without = f" The table leaves out {names_list(others)}." if others else ""
+    return (
+        '<p class="runs-name">Replies cut off, by set of questions:</p>'
+        '<div class="scroll stacks"><table class="versions versions-wide"><thead><tr>'
+        '<th scope="col">Model</th><th scope="col">Questions</th><th scope="col">Cut off</th>'
+        '<th scope="col">Room that the guide set</th></tr></thead>'
+        f"<tbody>{''.join(rows)}</tbody></table></div>"
+        f"<p>{_ROOM_NOTE} Such a reply counts as unreadable, not as wrong.{without}</p>{reasons}"
+    )
+
+
 def runs_parts(report: Report, log_links: str | None, *, labelled: bool = False) -> tuple[str, str]:
     """Return the words on the runs, and the tables of the runs of every set of questions.
 
-    `labelled` is for the page of the data (see `_runs_table`).
+    `labelled` is for the page of the data (see `_runs_table`), which lists the replies that
+    were cut off as well.
     """
     named = _css("runs-name") if labelled else ""
 
@@ -3437,7 +4512,7 @@ def runs_parts(report: Report, log_links: str | None, *, labelled: bool = False)
             f"<ul>{items}</ul></details>"
         )
     mine = _runs_table(report.models, report, log_links, overall, labelled=labelled)
-    lists = f"{mine}{tests}{skipped}"
+    lists = f"{mine}{tests}{_cut_off_table(report) if labelled else ''}{skipped}"
     words = (
         f"<p>{_ONE_RUN[efforts_shown(report)]} A run that was made in several parts, for "
         "example because a provider limits the requests of a day, is joined from its logs, and "
@@ -4025,16 +5100,24 @@ def _report_rows(
     progress: Sequence[Mapping[str, Any]],
     labels: Mapping[str, Mapping[str, Any]] | None,
 ) -> list[_Row]:
-    """Return the rows of the models with results, then of the runs still under way."""
+    """Return a row for each model with a result, and for those whose run is still under way.
+
+    A model has a result when any part of the guide counts an answer of it: the page says
+    that a model without a row has none.
+    """
     known = {**(labels or {}), **report.labels}
     if not known:
         return []
     # One row per model: a model with runs at several efforts is listed once, without one.
-    listed: dict[str, ModelResult | _ShownResult] = {}
+    listed: dict[str, ModelResult | SuggestionResult | _ShownResult | ReadersRun] = {}
+    courses = [course.results for course in report.courses or () if course.results is not None]
+    tests = (report.suggestion, report.pictures, report.graphs)
     for results in (
         report.models,
         *(other.models for _, other in editions(report)),
-        *(further.models for further in (report.pictures, report.graphs) if further),
+        *(further.models for further in tests if further is not None),
+        report.readers.runs if report.readers is not None else (),
+        *(found.models for found in courses),
     ):
         for result in results:
             listed.setdefault(result.model, result)
@@ -4049,8 +5132,19 @@ def _report_rows(
     return _sorted(rows)
 
 
-def _models(rows: Sequence[_Row]) -> str:
-    """Return the table that says which model is which; empty when there are no rows."""
+def chat_apps_listed(report: Report) -> bool:
+    """Tell whether the table of models on the main page names the chat apps of the models.
+
+    It has a row for every model with a label, since only models with a result have one.
+    """
+    return any(label.get("chat") for label in report.labels.values())
+
+
+def _models(rows: Sequence[_Row], *, measured: bool = True) -> str:
+    """Return the table that says which model is which; empty when there are no rows.
+
+    With `measured` the rows are those of every model with a result, and the page says so.
+    """
     if not rows:
         return ""
     interface = {"free": "Free of charge", "paid": "Paid", "plan": "Subscription"}
@@ -4073,13 +5167,16 @@ def _models(rows: Sequence[_Row]) -> str:
         else ""
     )
     chat_head = '<th scope="col">Chat apps and plans</th>' if with_chat else ""
+    others = (
+        " A model that this table does not name has no result in this guide." if measured else ""
+    )
     plan = with_plan(label for _, _, label in rows)
     plan_note = f"<p>{escape(PLAN_NOTE)} {escape(PLAN_IDENTIFIER)}</p>" if plan else ""
     return (
-        "<h2>Models in this guide</h2>"
+        '<h2 id="models">Models in this guide</h2>'
         "<p>Each model is asked through a programming interface, under the identifier listed "
         f"here, free of charge or paid as shown{', unless marked Subscription' if plan else ''}."
-        f"{chat_note}</p>{plan_note}"
+        f"{chat_note}{others}</p>{plan_note}"
         '<div class="scroll"><table class="models"><thead><tr><th scope="col">Model</th>'
         '<th scope="col">Identifier</th><th scope="col">How the guide asks it</th>'
         f'<th scope="col">Interface</th>{chat_head}</tr></thead><tbody>{body}</tbody>'
@@ -5198,7 +6295,7 @@ def render_page(
         )
         + f"{_card(report, subject_link=_subject_page_link if site is not None else None)}"
         f"{warnings if report.warnings else ''}{more_tests(report)}"
-        f"{_guidance(report, imported=imported, code_link=code_link)}{tables['harder']}"
+        f"{_guidance(report, imported=imported, code_link=code_link, site=site)}{tables['harder']}"
         f"{tables['units']}{tables['geometry']}{tables['statistics']}"
         f"{_today(report, daily, linked=site is not None, report_link=report_link)}"
         f"{_harder_today(report, daily, report_link)}"
@@ -5298,7 +6395,7 @@ def render_waiting_page(
         "<h2>No results yet</h2>"
         "<p>No model has been measured yet. This page will show the results as soon as the "
         f"first answers are in.</p>{sample}"
-        f"{_models(_sorted(_progress_rows(progress, labels or {}, set())))}"
+        f"{_models(_sorted(_progress_rows(progress, labels or {}, set())), measured=False)}"
         f"{_progress(progress)}{method_section(rules, None, question_file=question_file)}"
         f"{_independence()}{_about(author, code_link)}"
         '</main><div id="tip" role="tooltip"></div>'

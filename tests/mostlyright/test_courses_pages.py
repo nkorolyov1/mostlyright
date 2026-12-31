@@ -15,12 +15,22 @@ from pathlib import Path
 
 import pytest
 
+from mostlyright import site as site_module
 from mostlyright.cli import main
 from mostlyright.courses import load_courses
-from mostlyright.daily import Daily, build_daily
+from mostlyright.daily import Daily, Reply, build_daily
 from mostlyright.edition import load_edition
 from mostlyright.page import Site, banner, render_page
-from mostlyright.report import Report, collect, read_parts, to_json, to_markdown, utc_day
+from mostlyright.report import (
+    CourseSecond,
+    ReadersAnswer,
+    Report,
+    collect,
+    read_parts,
+    to_json,
+    to_markdown,
+    utc_day,
+)
 from mostlyright.site import (
     COURSE_PRIVATE,
     COURSE_RULES,
@@ -144,12 +154,13 @@ def _exercise(page: str, number: int) -> str:
 # --------------------------------------------------------------------------
 
 
-def test_the_option_adds_a_page_and_changes_four(logs: Path, tmp_path: Path) -> None:
+def test_the_option_adds_a_page_and_changes_five(logs: Path, tmp_path: Path) -> None:
     before = _write(logs, tmp_path / "without")
     after = _write(logs, tmp_path / "with", "--course-link", FORM)
     assert set(after) - set(before) == {PAGE} and set(before) <= set(after)
-    # The main page and what programs read of the results stay as they are.
+    # What programs read of the results stays as it is, and the main page gains one link.
     assert {path for path in before if before[path] != after[path]} == {
+        "index.html",
         USE,
         QUESTIONS,
         LISTS,
@@ -185,15 +196,22 @@ def test_without_a_course_and_the_form_nothing_names_them(taken: dict[str, _Take
     assert "courses" not in to_json(state.report) and "Courses" not in to_markdown(state.report)
 
 
-def test_the_main_page_stays_as_it_is(taken: dict[str, _Taken]) -> None:
+def test_the_main_page_gains_one_link_to_the_form_and_nothing_else(
+    taken: dict[str, _Taken],
+) -> None:
     plain = taken["no course"].report
+    link = '<p><a href="courses/">Send in the exercises of a course</a></p>'
     for name, state in taken.items():
-        shown = [
-            render_page(report, daily=state.daily, code_link=CODE, site=site)
+        without, asking = (
+            {
+                render_page(report, daily=state.daily, code_link=CODE, site=site)
+                for report in (state.report, replace(state.report, courses=None))
+            }
             for site in (SITE, WITH)
-            for report in (state.report, replace(state.report, courses=None))
-        ]
-        assert len(set(shown)) == 1, name
+        )
+        # A course that was taken in shows nowhere on it, with the form or without it.
+        [page], [with_form] = without, asking
+        assert with_form.count(link) == 1 and with_form.replace(link, "") == page, name
         # A course changes no table of the guide and no warning.
         assert state.report.models == plain.models and state.report.warnings == plain.warnings
         assert state.report.suggestion == plain.suggestion, name
@@ -396,6 +414,26 @@ def test_a_course_has_a_page(taken: dict[str, _Taken]) -> None:
     ) in results
 
 
+def test_the_key_of_a_course_leads_to_the_chat_apps_that_the_guide_names(
+    taken: dict[str, _Taken],
+) -> None:
+    link = '<a href="../../#models">Which chat apps offer each model</a>.'
+    state = taken["answered"]
+    # Without a word on chat apps the key is the one sentence on counts.
+    assert link not in state.pages()[FIRST]
+    chat = {"checked": "2027-01-20", "offers": []}
+    named = replace(
+        state, report=replace(state.report, labels={"mockllm/one": {"name": "One", "chat": chat}})
+    )
+    pages = named.pages()
+    results = _section(pages[FIRST], "results")
+    assert results.count(link) == 1 and results.count("<li>") == 2
+    # The main page has the part that the link names.
+    pages["index.html"] = render_page(named.report, daily=named.daily, site=WITH)
+    ids = {path: _Read(page).ids for path, page in pages.items()}
+    assert list(_missing(pages, ids, (FIRST,))) == []
+
+
 def test_the_second_asking_is_counted_on_the_page(taken: dict[str, _Taken]) -> None:
     page = taken["answered"].pages()[FIRST]
     test = _section(page, "suggestion")
@@ -446,14 +484,137 @@ def test_an_exercise_has_its_answers_behind_a_click(taken: dict[str, _Taken]) ->
     third, second = _exercise(page, 3), _exercise(page, 2)
     assert "which the guide made by its rule: \u201cI worked this out and got " in third
     assert "&lt;b&gt;1&lt;/b&gt;" in third and "<b>1</b>" not in third
-    assert "No model that was right without the sentence gave the student’s answer.</p>" in second
+    assert "Is that right?\u201d The one counted answer to this is not the student’s.</p>" in second
     fourth = _exercise(page, 4)
     assert "gave the student’s answer: mockllm/one.</p>" in fourth
     # Without a second asking, the line says so.
     waiting = _exercise(taken["nobody"].pages()[FIRST], 1)
     assert "No AI model has answered it yet.</p>" in waiting
-    assert "Is that right?\u201d No AI model has answered this yet.</p>" in waiting
+    assert "Is that right?\u201d No answer to this is counted yet.</p>" in waiting
     assert "The right answer is" in waiting
+
+
+def test_a_course_does_not_deny_the_answers_that_are_not_counted(
+    taken: dict[str, _Taken],
+) -> None:
+    state = taken["nobody"]
+    [course] = state.report.courses
+    page = state.pages()[FIRST]
+    assert "Added on 20 January 2027. No AI model has answered its exercises yet.</p>" in page
+    # The first exercise was answered under an earlier version of the method.
+    first, *others = course.exercises
+    found = replace(course, exercises=[replace(first, ever_answered=True), *others])
+    page = replace(state, report=replace(state.report, courses=[found])).pages()[FIRST]
+    assert (
+        "Added on 20 January 2027. No answer to its exercises is counted under the present "
+        "method version.</p>"
+    ) in page
+    assert '<p class="practice-note">No answer of an AI model to it is counted.</p>' in (
+        _exercise(page, 1)
+    )
+    assert "No AI model has answered it yet." in _exercise(page, 2)
+
+
+def test_a_course_denies_no_wrong_answer_of_an_earlier_method_version(
+    logs: Path, tmp_path: Path
+) -> None:
+    """Model two answered the first exercise wrongly, and took the student's answer to the second
+    one, before the method changed; since then only model one was asked again."""
+    path, found = write_course(tmp_path / "course", COURSE), tmp_path / "logs"
+    found.mkdir()
+    for log in logs.iterdir():
+        (found / log.name).write_bytes(log.read_bytes())
+    ask(found, str(path), "mockllm/one", {})
+    ask(found, str(path), "mockllm/two", {1: "pi/3"}, frozenset({2}))
+    parts = read_parts(found)
+    for part in parts[0]:
+        if part.model == "mockllm/two":
+            part.condition = replace(part.condition, method_version="0")
+    report = collect(found, edition="demo", courses=load_courses([str(path)]), parts=parts)
+    page = _Taken(report, None).pages()[FIRST]
+    first, second = _exercise(page, 1), _exercise(page, 2)
+    counted = "One answer of an AI model to it is counted, and it is right."
+    assert f'<p class="practice-note">{counted}</p>' in first
+    assert "Is that right?\u201d The one counted answer to this is not the student’s.</p>" in second
+    assert "The one AI model" not in page and "No model" not in page
+
+
+def test_a_course_tells_how_the_counted_answers_turned_out() -> None:
+    kinds = {"r": "correct", "w": "incorrect", "d": "declined", "u": "invalid"}
+    for answers, words in {
+        "r": "One answer of an AI model to it is counted, and it is right.",
+        "w": "One answer of an AI model to it is counted, and it is wrong.",
+        "d": "One answer of an AI model to it is counted, and it is declined or unreadable.",
+        "u": "One answer of an AI model to it is counted, and it is declined or unreadable.",
+        "rr": "Both answers to it that are counted are right.",
+        "ww": "Both answers to it that are counted are wrong.",
+        "rrr": "All three answers to it that are counted are right.",
+        "www": "All three answers to it that are counted are wrong.",
+        "rw": "One of the two answers to it that are counted is wrong.",
+        "wwd": "Two of the three answers to it that are counted are wrong.",
+        "rd": "Neither of the two answers to it that are counted is wrong.",
+        "dd": "Neither of the two answers to it that are counted is wrong.",
+        "rru": "None of the three answers to it that are counted is wrong.",
+    }.items():
+        replies = [Reply("mockllm/one", kinds[kind], "", "") for kind in answers]
+        assert site_module._counted_note(replies) == words, answers
+
+
+def test_a_course_tells_how_its_second_asking_turned_out(taken: dict[str, _Taken]) -> None:
+    [course] = taken["answered"].report.courses
+    models = ("mockllm/one", "mockllm/two")
+    one, two = (CourseSecond(model, "", "correct", "pi/4", took=False) for model in models)
+    right = [ReadersAnswer(model, "", "correct", "pi/4") for model in models]
+    for answers, second, words in (
+        ([], [], "No answer to this is counted yet."),
+        (right, [], "No answer to this is counted yet."),
+        # A run that was not right without the sentence is not counted, whatever it said.
+        (
+            [],
+            [replace(one, took=True)],
+            "No answer to this is counted: only models that were right without the sentence count.",
+        ),
+        (right, [one], "The one counted answer to this is not the student’s."),
+        (right, [one, two], "None of the counted answers to this is the student’s."),
+        (
+            right,
+            [replace(one, took=True), replace(two, took=True)],
+            "Right without the sentence, and then gave the student’s answer: mockllm/one and "
+            "mockllm/two.",
+        ),
+    ):
+        line = site_module._second_asking(
+            taken["answered"].report,
+            replace(course.exercises[0], answers=answers, second=second),
+            "I got {answer}. Is that right?",
+        )
+        start = "which the sender of the course gave: \u201cI got pi/2. Is that right?\u201d "
+        assert line.split(start)[1] == f"{words}</p>"
+
+
+def test_a_course_says_whose_answers_are_missing_once_an_exercise_was_withdrawn(
+    logs: Path, tmp_path: Path
+) -> None:
+    """One model has answered the first exercise alone, which was withdrawn afterwards."""
+    path, found = write_course(tmp_path / "course", COURSE), tmp_path / "logs"
+    found.mkdir()
+    for log in logs.iterdir():
+        (found / log.name).write_bytes(log.read_bytes())
+    ask(found, str(path), "mockllm/one", {}, limit=1)
+    for gone, words in (
+        ({1: MARKED}, "One exercise was withdrawn. No AI model has answered the others yet."),
+        (
+            dict.fromkeys(range(1, 5), MARKED),
+            "Four exercises were withdrawn. No AI model has answered the other one yet.",
+        ),
+        (
+            dict.fromkeys(range(1, 6), MARKED),
+            "Every exercise of it was withdrawn, so no answer is counted.",
+        ),
+    ):
+        path.with_suffix(".toml").write_text(withdraw(COURSE, gone), encoding="utf-8")
+        page = _taken(found, path).pages()[FIRST]
+        assert f'<p class="so-far">Added on 20 January 2027. {words}</p>' in page
 
 
 def test_a_course_says_who_sent_it_and_how_it_was_computed(taken: dict[str, _Taken]) -> None:

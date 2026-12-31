@@ -331,7 +331,7 @@ def test_the_page_has_a_table_of_geometry(logs: Path, files: dict[str, Path]) ->
         "in words and an answer is one exact number."
     ) in section
     assert "in the same subjects" not in section
-    assert "never added to" in section and "within 1%" not in section
+    assert "never added to those of another table." in section and "within 1%" not in section
     assert f"All {2 * IN_GEOMETRY} answers of 2 models are in." in section
     assert "With only 6 questions in a subject, the table gives counts" in section
     heads = [_text(cell) for cell in re.findall(r'<th scope="col"[^>]*>(.*?)</th>', section)]
@@ -493,7 +493,7 @@ def test_every_page_of_the_site_leads_to_geometry(
     assert set(others("subjects/physics")) == {*guide, "chemistry", *SUBJECTS}
     # The words on an answer with a unit stay on the pages of physics and chemistry.
     assert "a number with its unit" in text("subjects/physics")
-    assert "Its questions cover circles with their chords and tangents" in text(
+    assert "The questions of this subject cover circles with their chords and tangents" in text(
         "subjects/plane_geometry"
     )
     for subject, name in NAMES.items():

@@ -351,6 +351,10 @@ def test_the_bar_lists_the_parts_of_the_page_in_their_order(
             [heading] = part.all("h2")
             name = part.attrs.get("id") or heading.attrs.get("id")
             assert name, (state, path, heading.text)
+            if name == "syllabus":  # a shorter name in the bar, which so keeps to one line
+                assert heading.text == "A text for your syllabus", (state, path)
+                parts.append((name, "Syllabus text"))
+                continue
             # On the page of a subject the bar leaves the subject out of the name of a part.
             shown = {"harder": "Harder questions", "second": "Second edition"}.get(name)
             if shown is not None:
@@ -370,23 +374,24 @@ def test_the_parts_of_a_subject_follow_what_its_report_holds(
     warnings, counts = ("#warnings", "Warnings"), ("#counts", "Counts and intervals")
     harder, second = ("#harder", "Harder questions"), ("#second", "Second edition")
     past, others = ("#past", "Past questions of the day"), ("#others", "Other subjects")
+    syllabus = ("#syllabus", "Syllabus text")
 
     def parts(state: str, subject: str) -> list[tuple[str, str]]:
         _, tree = built[state, f"subjects/{subject}/index.html"]
         [bar] = tree.all("nav", "onpage")
         return [(link.attrs["href"], link.text) for link in bar.all("a")]
 
-    assert parts("every test", "algebra") == [counts, harder, second, past, others]
-    assert parts("no wrong answer yet", "algebra") == [counts, second, past, others]
-    assert parts("no test", "algebra") == [counts, past, others]
+    assert parts("every test", "algebra") == [counts, harder, second, past, others, syllabus]
+    assert parts("no wrong answer yet", "algebra") == [counts, second, past, others, syllabus]
+    assert parts("no test", "algebra") == [counts, past, others, syllabus]
     # The question of the day is never one of physics or chemistry, so no part waits for it.
-    assert parts("every test", "physics") == [counts, others]
-    assert parts("every test", "chemistry") == [counts, others]
-    assert parts("no question of the day", "chemistry") == [counts, others]
+    assert parts("every test", "physics") == [counts, others, syllabus]
+    assert parts("every test", "chemistry") == [counts, others, syllabus]
+    assert parts("no question of the day", "chemistry") == [counts, others, syllabus]
     # Nor is it one of geometry, or of probability and statistics.
     for subject in ("plane_geometry", "solid_geometry", "probability", "statistics"):
-        assert parts("every test", subject) == [counts, others]
-        assert parts("no question of the day", subject) == [counts, others]
+        assert parts("every test", subject) == [counts, others, syllabus]
+        assert parts("no question of the day", subject) == [counts, others, syllabus]
     apart = {
         *("physics", "chemistry"),
         *("plane_geometry", "solid_geometry"),
@@ -400,7 +405,8 @@ def test_the_parts_of_a_subject_follow_what_its_report_holds(
             assert "Past questions of the day" not in page, (state, path)
             assert "No question of this subject has been shown yet" not in page, (state, path)
     assert seen == apart
-    assert parts("a subject not begun", "algebra") == [warnings, counts, others]
+    assert parts("a subject not begun", "algebra") == [warnings, counts, others, syllabus]
+    # A page without a result yet offers no text that sends students to it.
     assert parts("a subject not begun", "sequences_series") == [others]
 
 
@@ -418,19 +424,22 @@ def test_an_edition_with_one_subject_lists_no_other_subjects(states: dict[str, _
 
     subjects = [subject for subject in plain.subjects if subject["key"] == "algebra"]
     alone = replace(plain, subjects=subjects)
-    assert shown(alone) == (["#counts"], ["Counts and intervals"])
+    assert shown(alone) == (
+        ["#counts", "#syllabus"],
+        ["Counts and intervals", "A text for your syllabus"],
+    )
     # Before its first answer such a page has no part, and so no bar.
     unasked = replace(alone, models=[replace(model, subjects={}) for model in alone.models])
     assert shown(unasked) == ([], [])
     # The subjects of physics and chemistry are other subjects, too.
     more = replace(alone, units=states["every test"].report.units)
-    assert shown(more)[0] == ["#counts", "#others"]
+    assert shown(more)[0] == ["#counts", "#others", "#syllabus"]
     # So are those of geometry.
     more = replace(alone, geometry=states["every test"].report.geometry)
-    assert shown(more)[0] == ["#counts", "#others"]
+    assert shown(more)[0] == ["#counts", "#others", "#syllabus"]
     # And those of probability and statistics.
     more = replace(alone, statistics=states["every test"].report.statistics)
-    assert shown(more)[0] == ["#counts", "#others"]
+    assert shown(more)[0] == ["#counts", "#others", "#syllabus"]
 
 
 def test_the_other_subjects_follow_the_sets_of_the_report(states: dict[str, _State]) -> None:
@@ -481,7 +490,7 @@ def test_the_other_subjects_follow_the_sets_of_the_report(states: dict[str, _Sta
         key: [link.text for link in shown[key].all("nav", "onpage")[0].all("a")] for key in geometry
     }
     assert bars == {
-        "plane_geometry": ["Counts and intervals", "Other subjects"],
+        "plane_geometry": ["Counts and intervals", "Other subjects", "Syllabus text"],
         "solid_geometry": ["Other subjects"],
     }
     [so_far] = shown["solid_geometry"].all("p", "so-far")
@@ -544,7 +553,8 @@ def test_the_buttons_copy_what_is_on_the_page(
     for (state, path), (page, tree) in built.items():
         ids = {node.attrs["id"]: node for node in tree.walk() if node.attrs.get("id")}
         buttons = [node for node in tree.all("button") if node.attrs.get("data-copy")]
-        assert bool(buttons) == (_kind(path) in {"cite", "use"}), (state, path)
+        kinds = {"cite", "use"} | ({"subject"} if 'id="counts"' in page else set())
+        assert bool(buttons) == (_kind(path) in kinds), (state, path)
         for button in buttons:
             assert ids[button.attrs["data-copy"]].text, (state, path)
             assert "hidden" in button.attrs

@@ -22,6 +22,10 @@ name that effort is shown as the model's run at its default effort, beside its
 run at the effort of ``generate``.  A run whose settings name no effort is at
 the default of the provider in any case.
 
+``max_tokens_why`` says in a sentence why ``max_tokens`` of ``generate``, the room for
+a reply, is as large as it is, such as a limit of the host.  It asks nothing: the page
+of the data shows it when replies of the model were cut off.
+
 ``harder_edition`` names an edition of harder questions.  Once a model has
 answered every question of the guide, it is asked these; they have a table of
 their own on the page.
@@ -106,6 +110,7 @@ _MODEL_KEYS = {
     "pictures",
     "chat",
     "default_effort",
+    "max_tokens_why",
 }
 _PRICE_KEYS = {"input", "output"}
 _CHAT_KEYS = {"checked", "offers"}
@@ -188,6 +193,8 @@ class Entry:
     #: The effort at which the model answers when nobody chooses one, in the way the
     #: guide asks it, or an empty text.
     default_effort: str = ""
+    #: Why a reply has the room that `generate` gives it, in a sentence, or an empty text.
+    max_tokens_why: str = ""
 
     @property
     def simulated(self) -> bool:
@@ -223,6 +230,8 @@ class Entry:
             label["chat"] = self.chat.record()
         if self.default_effort:
             label["default_effort"] = self.default_effort
+        if self.max_tokens_why:
+            label["max_tokens_why"] = self.max_tokens_why
         # A run with other settings than these gets no further answer: the pages say so.
         # A model that is switched on gets a run with these settings, if it has none.
         label["asks"] = self.settings
@@ -440,6 +449,10 @@ def _entry(raw: Any, limits: dict[str, Limit]) -> Entry:
         if not isinstance(raw.get(name, {}), dict):
             raise RegistryError(f"{where}: {name} must be a table")
     _generate(raw.get("generate", {}), where)
+    if "max_tokens_why" in raw and raw.get("generate", {}).get("max_tokens") is None:
+        raise RegistryError(
+            f"{where}: max_tokens_why says why generate.max_tokens is as it is, and it is not set"
+        )
     price = budget = None
     if cost == "paid":
         if "price" not in raw or "budget_usd" not in raw:
@@ -475,6 +488,11 @@ def _entry(raw: Any, limits: dict[str, Limit]) -> Entry:
         default_effort=(
             _text(raw["default_effort"], f"{where}: default_effort").lower()
             if "default_effort" in raw
+            else ""
+        ),
+        max_tokens_why=(
+            _text(raw["max_tokens_why"], f"{where}: max_tokens_why")
+            if "max_tokens_why" in raw
             else ""
         ),
     )

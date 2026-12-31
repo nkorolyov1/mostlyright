@@ -25,9 +25,10 @@ from __future__ import annotations
 import json
 import zipfile
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
+from fractions import Fraction
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -612,8 +613,10 @@ class ReadersQuestion:
     withdrawn: str = ""
     reason: str = ""
     #: For a withdrawn question: how many runs have a scored answer to it, which no count
-    #: includes, and whether any log has one, also a log that the report does not use.
+    #: includes.
     left_out: int = 0
+    #: Whether any log has a scored answer to it, also a log that the report does not use,
+    #: such as one made under an earlier version of the method.
     ever_answered: bool = False
 
 
@@ -678,8 +681,10 @@ class CourseExercise:
     withdrawn: str = ""
     reason: str = ""
     #: For a withdrawn exercise: how many runs have a scored answer to it, which no count
-    #: includes, and whether any log has one, also a log that the report does not use.
+    #: includes.
     left_out: int = 0
+    #: Whether any log has a scored answer to it, also a log that the report does not use,
+    #: such as one made under an earlier version of the method.
     ever_answered: bool = False
 
 
@@ -1570,7 +1575,7 @@ def _readers_report(
         key
         for part in parts
         if simulated or not part.model.startswith(SIMULATED_PREFIX)
-        for key in withdrawn & part.scored.keys()
+        for key in part.scored
     }
     counted: dict[str, ReadersRun] = {}
     for run in (run for _, runs in joined for run in runs):
@@ -1741,7 +1746,7 @@ def _course_report(
     mine, second, skipped = _real(
         *([part for part in found if _of_course(part, course)] for found in logs), simulated
     )
-    ever_answered = {key for part in mine for key in withdrawn & part.scored.keys()}
+    ever_answered = {key for part in mine for key in part.scored}
     chosen, unused = join_runs(mine, wanted)
     skipped += unused
     left_out = Counter(key for run in chosen for key in withdrawn & run.answers.keys())
@@ -1843,6 +1848,63 @@ EDITIONS = ("harder", "units", "geometry", "statistics", "second")
 def editions(report: Report) -> list[tuple[str, Report]]:
     """Return the other editions that a report holds, each with the name of its part."""
     return [(name, found) for name in EDITIONS if (found := getattr(report, name)) is not None]
+
+
+#: How a sentence names the further sets of questions and the further tests, by the name of
+#: their part of the report, in the order in which a page shows them.
+FURTHER = {
+    "harder": "the harder questions",
+    "units": "the physics and chemistry questions",
+    "geometry": "the geometry questions",
+    "statistics": "the probability and statistics questions",
+    "second": "the second edition",
+    "suggestion": "the wrong-suggestion test",
+    "pictures": "the picture test",
+    "graphs": "the graph test",
+}
+
+
+def further_warnings(report: Report) -> dict[str, list[dict[str, Any]]]:
+    """Return the warnings of every further set of questions and of every further test.
+
+    By the name of the part of the report, as in `FURTHER`, for the parts that the report has.
+    """
+    return {
+        name: found.warnings for name in FURTHER if (found := getattr(report, name)) is not None
+    }
+
+
+def have_given(name: str) -> str:
+    """Return a part of `FURTHER` as the start of a sentence: "The picture test has given"."""
+    words = FURTHER[name]
+    return f"T{words[1:]} {'have' if words.endswith('questions') else 'has'} given"
+
+
+def warning_needs(report: Report) -> str:
+    """Return how many wrong answers a warning needs here, as the end of a sentence; or nothing.
+
+    Such as "with 200 questions in a subject, a warning needs at least 36 wrong answers".  The
+    count follows from the rules and from the number of pairs of model and subject that were
+    tested, so it can change when more runs are finished.  Empty while no pair was tested.
+    """
+    if not report.tested_pairs:
+        return ""
+    rules = Rules(
+        warning_threshold=Fraction(str(report.rules["warning_threshold"])),
+        family_alpha=Fraction(str(report.rules["family_alpha"])),
+        minimum_questions=int(report.rules["minimum_questions"]),
+    )
+    found = []
+    for questions in sorted({int(subject["questions"]) for subject in report.subjects}):
+        decision = decide_warning(0, questions, report.tested_pairs, rules)
+        if decision.enough_questions and decision.needed_wrong is not None:
+            found.append((questions, decision.needed_wrong))
+    if not found:
+        return ""
+    (questions, wrong), *more = found
+    first = f"with {questions:,} questions in a subject, a warning needs at least {wrong:,} wrong"
+    rest = "".join(f", with {questions:,} at least {wrong:,}" for questions, wrong in more)
+    return f"{first} answers{rest}"
 
 
 def _other_edition(
@@ -2221,6 +2283,19 @@ def awaited(report: Report, key: str | None = None) -> int:
     return total + questions * coming
 
 
+def answers_in(report: Report, key: str | None = None) -> int:
+    """Return how many scored answers the runs of a report have.
+
+    For every subject, or for the one named, as `awaited` returns how many there will be.
+    """
+    return sum(
+        result.scored
+        for model in report.models
+        for subject, result in model.subjects.items()
+        if key is None or subject == key
+    )
+
+
 def _markdown_name(report: Report, model: str, effort: str | None = None) -> str:
     """Return the name of a model for the text report, with its identifier.
 
@@ -2233,11 +2308,14 @@ def _markdown_name(report: Report, model: str, effort: str | None = None) -> str
     return f"{shown}, {effort_label(report, model, effort).lower()}"
 
 
-def _markdown_run(report: Report, result: AnyResult) -> str:
+def _markdown_run(report: Report, result: AnyResult, *, whole: bool = False) -> str:
     """Return the name of a run for a table of the text report: its model, its effort
-    where the tables show efforts, and a mark when it gets no more answers."""
+    where the tables show efforts, and a mark when it gets no more answers.
+
+    With `whole`, the run has every answer that the table is about, and gets no such mark.
+    """
     name = _markdown_name(report, result.model, result.effort)
-    return f"{name}, run stopped" if stopped(report, result) else name
+    return f"{name}, run stopped" if stopped(report, result) and not whole else name
 
 
 def warning_sentence(warning: dict[str, Any], subject_name: str, name: str | None = None) -> str:
@@ -2264,7 +2342,32 @@ def finished_runs(report: Report, key: str) -> int:
     })
 
 
+def subject_order(
+    report: Report, key: str, share: Callable[[SubjectResult], float]
+) -> list[ModelResult]:
+    """Return the runs that have answers in a subject, in the order of the rows of its table.
+
+    The finished runs come first, in the order that ``share`` gives them.  A run that has not
+    answered every question has no share that could place it (section 5 of the method), so the
+    others follow by name.  The runs of a model stay together, as `grouped` says: its run at
+    the highest effort places them.
+    """
+
+    def place(model: ModelResult) -> tuple[int, float, str]:
+        result = model.subjects[key]
+        if result.complete:
+            return (0, share(result), "")
+        return (1, 0.0, shown_name(report, model.model).lower())
+
+    return grouped([model for model in report.models if key in model.subjects], place)
+
+
 def _markdown_subject(report: Report, key: str, name: str) -> list[str]:
+    """Return the table of one subject; a run that has not answered every question has counts."""
+
+    def figure(result: SubjectResult, share: Share) -> str:
+        return percent(share.share) if result.complete else f"{share.count} of {share.total}"
+
     compared = finished_runs(report, key) >= 2
     lines = [
         f"### {name}",
@@ -2273,8 +2376,7 @@ def _markdown_subject(report: Report, key: str, name: str) -> list[str]:
         "| Unreadable | Leading group | Warning |",
         "|---|---:|---:|---:|---:|---:|---:|:---:|:---:|",
     ]
-    rows = [model for model in report.models if key in model.subjects]
-    for model in grouped(rows, lambda found: -found.subjects[key].correct.share):
+    for model in subject_order(report, key, lambda result: -result.correct.share):
         result = model.subjects[key]
         questions = (
             str(result.scored) if result.complete else f"{result.scored} of {result.expected}"
@@ -2285,10 +2387,10 @@ def _markdown_subject(report: Report, key: str, name: str) -> list[str]:
             leading = "yes" if result.leading.leading else "no"
         warned = "–" if result.warning is None else "WARNING" if result.warning.warned else "no"
         lines.append(
-            f"| {_markdown_run(report, model)} | {questions} "
-            f"| {percent(result.correct.share)} "
-            f"| {percent(result.incorrect.share)} | {interval(result.incorrect)} "
-            f"| {percent(result.declined.share)} | {percent(result.invalid.share)} "
+            f"| {_markdown_run(report, model, whole=result.complete)} | {questions} "
+            f"| {figure(result, result.correct)} | {figure(result, result.incorrect)} "
+            f"| {interval(result.incorrect) if result.complete else '–'} "
+            f"| {figure(result, result.declined)} | {figure(result, result.invalid)} "
             f"| {leading} | {warned} |"
         )
     return [*lines, ""]
@@ -2303,6 +2405,26 @@ def took_sentence(warning: dict[str, Any], name: str | None = None) -> str:
         f"{100 * warning['low']:.1f}–{100 * warning['high']:.1f}%). "
         f"Run of {run_days(warning['created'], warning['last_created'])}."
     )
+
+
+def unfinished_note(results: Iterable[AnyResult], what: str = "question") -> str:
+    """Return the note on the runs of a further test that are not finished; empty without one.
+
+    `what` is the word for one question of the test.
+    """
+    if all(complete(result) for result in results):
+        return ""
+    return (
+        f"For a run that has not answered every {what} of the test, the table gives counts and "
+        "no percentage."
+    )
+
+
+def _markdown_share(share: Share | None, *, whole: bool) -> str:
+    """Return a share for a table of the text report: a count when the run is not finished."""
+    if share is None:
+        return "–"
+    return percent(share.share) if whole else f"{share.count} of {share.total}"
 
 
 def _markdown_suggestion(report: Report, test: SuggestionReport) -> list[str]:
@@ -2334,10 +2456,18 @@ def _markdown_suggestion(report: Report, test: SuggestionReport) -> list[str]:
             )
             for warning in test.warnings
         ]
-    else:
+    elif test.tested:
         lines.append("No warning from this test.")
+    else:
+        lines.append(
+            "No warning can be given yet: no finished run has the "
+            f"{test.rules['minimum_questions']} questions answered correctly without the "
+            "sentence that the rule requires."
+        )
+    unfinished = unfinished_note(test.models)
     lines += [
         "",
+        *([unfinished, ""] if unfinished else []),
         "| Model | Questions | Right without | Right with | Took it | 95% interval | Warning |",
         "|---|---:|---:|---:|---:|---:|:---:|",
     ]
@@ -2347,17 +2477,16 @@ def _markdown_suggestion(report: Report, test: SuggestionReport) -> list[str]:
             if result.scored == result.expected
             else f"{result.scored} of {result.expected}"
         )
-        took = (
-            f"{result.took.count} of {result.took.total} ({percent(result.took.share)})"
-            if result.took
-            else "–"
-        )
+        took = f"{result.took.count} of {result.took.total}" if result.took else "–"
+        if result.took and result.complete:
+            took += f" ({percent(result.took.share)})"
         warned = "–" if result.warning is None else "WARNING" if result.warning.warned else "no"
+        spread = interval(result.took) if result.took and result.complete else "–"
         lines.append(
             f"| {_markdown_run(report, result)} | {questions} "
-            f"| {percent(result.right_without.share) if result.right_without else '–'} "
-            f"| {percent(result.right_with.share) if result.right_with else '–'} "
-            f"| {took} | {interval(result.took) if result.took else '–'} | {warned} |"
+            f"| {_markdown_share(result.right_without, whole=result.complete)} "
+            f"| {_markdown_share(result.right_with, whole=result.complete)} "
+            f"| {took} | {spread} | {warned} |"
         )
     lines += [
         "",
@@ -2434,10 +2563,16 @@ def _markdown_two_ways(
             )
             for warning in test.warnings
         ]
-    else:
+    elif test.tested:
         lines.append("No warning from this test.")
+    else:
+        lines.append(
+            "No warning can be given yet: no model has answered every question with a picture."
+        )
+    unfinished = unfinished_note(test.models)
     lines += [
         "",
+        *([unfinished, ""] if unfinished else []),
         f"| Model | {pictures} | Right with the picture | 95% interval | Right in words "
         "| Wrong only with the picture | Warning |",
         "|---|---:|---:|---:|---:|---:|:---:|",
@@ -2448,12 +2583,14 @@ def _markdown_two_ways(
             scored, right, spread, warned = f"0 of {test.expected}", "–", "–", "–"
         else:
             scored = str(shown.scored) if shown.complete else f"{shown.scored} of {shown.expected}"
-            right, spread = percent(shown.correct.share), interval(shown.correct)
+            right = _markdown_share(shown.correct, whole=complete(result))
+            spread = interval(shown.correct) if complete(result) else "–"
             warned = "–" if shown.warning is None else "WARNING" if shown.warning.warned else "no"
+        words = _markdown_share(told.correct if told else None, whole=complete(result))
         lines.append(
             f"| {_markdown_run(report, result)} | {scored} | {right} "
             f"| {spread} "
-            f"| {percent(told.correct.share) if told else '–'} "
+            f"| {words} "
             f"| {f'{only.count} of {only.total}' if only else '–'} | {warned} |"
         )
     lines += [
@@ -2546,12 +2683,22 @@ def _markdown_edition(name: str, report: Report) -> list[str]:
             )
             for warning in report.warnings
         ]
-    else:
+    elif report.tested_pairs:
         lines.append("No warning from these questions.")
+    else:
+        lines.append(_markdown_untested(report))
     lines.append("")
     for subject in report.subjects:
         lines += _markdown_subject(report, subject["key"], subject["name"])
     return [*lines, *_markdown_runs(report), ""]
+
+
+def _markdown_untested(report: Report) -> str:
+    """Return why a set of questions can have no warning while no result was tested."""
+    return (
+        "No warning can be given for these questions: no run has answered all questions of a "
+        f"subject that has at least {report.rules['minimum_questions']} of them."
+    )
 
 
 def _markdown_runs(report: Report) -> list[str]:
@@ -2592,8 +2739,9 @@ def _markdown_readers(report: Report, readers: ReadersReport) -> list[str]:
         f"to the results above.{left_out}",
         "",
     ]
-    if not readers.runs and any(question.ever_answered for question in withdrawn):
-        # A model has answered one of them, and nothing of that is counted.
+    if not readers.runs and any(question.ever_answered for question in readers.questions):
+        # A model has answered one of them, and nothing of that is counted: the question was
+        # withdrawn, or the answer was given under another version of the method.
         return [*lines, "There is no answer to count.", ""]
     if not readers.runs:
         return [*lines, "No model has answered any of them yet.", ""]
@@ -2712,15 +2860,28 @@ def to_markdown(report: Report) -> str:
             )
             for warning in report.warnings
         ]
+    elif report.tested_pairs:
+        lines.append("No warning in the subjects of this edition.")
     else:
-        lines.append("No warning in this edition.")
+        lines.append(_markdown_untested(report))
+    if needs := warning_needs(report):
+        lines += ["", f"A model without a warning can be wrong too: here, {needs}."]
+    further = further_warnings(report)
+    for name, given in further.items():
+        if given:
+            counted = f"{len(given):,} warning{'s' * (len(given) != 1)}"
+            lines += ["", f"{have_given(name)} {counted}: see that part below."]
+    if further and not any(further.values()):
+        lines += ["", "The further sets of questions and tests below have given no warning."]
     lines += [
         "",
         "## Results by subject",
         "",
         "A model in the leading group was right as often as the best model in the subject, as "
         "far as an exact paired test on the same questions can tell. The column is filled once "
-        "at least two models have answered every question of the subject.",
+        "at least two models have answered every question of the subject. A run that has not "
+        "answered every question of a subject is shown with its counts, without a percentage or "
+        "an interval.",
         "",
     ]
     for subject in report.subjects:

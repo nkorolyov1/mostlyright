@@ -15,7 +15,7 @@ import tomllib
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from importlib import resources
 from typing import Any, TypeVar
 
@@ -535,6 +535,13 @@ class Daily:
     #: The key is the name of the edition's part of the report, such as harder or second;
     #: empty for the edition of the guide.
     all_questions: Mapping[str, tuple[PracticeQuestion, ...]] = field(default_factory=dict)
+    #: When the latest answer to the questions of each edition was given, as `latest` has it,
+    #: by the digest of the edition.  An edition without an answer is not in it.
+    latest_by: Mapping[str, str] = field(default_factory=dict)
+    #: The digest of every edition of the report to whose questions the logs hold scored answers
+    #: that are not counted, such as those of an earlier version of the method; and in the same
+    #: way "pictures" and "graphs" for the two tests with pictures.
+    left_out: frozenset[str] = frozenset()
 
 
 def _allowed(report: Report) -> Callable[[str], bool]:
@@ -848,13 +855,9 @@ def _in_two_ways(
     """
     if test is None:
         return
-    allowed = _allowed(report)
-    version = test.version
-    counted = [part for part in parts if part.test_version == version and allowed(part.model)]
-    runs = {run.row: run for run in join_runs(counted, report.condition)[0]}
     replies: dict[str, dict[str, list[Reply]]] = {}
     found: dict[str, _Drawn] = {}
-    for run in (runs[result.row] for result in test.models if result.row in runs):
+    for run in _runs_of(report, test, parts):
         for answer in run.answers.values():
             if answer.exercise is None:
                 continue
@@ -867,6 +870,15 @@ def _in_two_ways(
     for key, exercise in sorted(found.items()):
         if replies[key][PICTURE]:
             yield exercise, tuple(replies[key][PICTURE]), tuple(replies[key][WORDS])
+
+
+def _runs_of(report: Report, test: PictureReport | GraphReport, parts: list[Part]) -> list[Run]:
+    """Return the runs that a test with pictures shows, joined from the logs of the test."""
+    allowed = _allowed(report)
+    version = test.version
+    counted = [part for part in parts if part.test_version == version and allowed(part.model)]
+    runs = {run.row: run for run in join_runs(counted, report.condition)[0]}
+    return [runs[result.row] for result in test.models if result.row in runs]
 
 
 def picture_questions(report: Report, parts: list[Part]) -> tuple[PictureQuestion, ...]:
@@ -1036,6 +1048,60 @@ def events(snapshots: list[Snapshot], subjects: list[str], *, part: str = "") ->
     return [replace(event, part=part) for event in reversed(found)]
 
 
+def _moment(when: str) -> float:
+    """Return an ISO date and time as seconds, or 0 when it cannot be read.
+
+    One without a time zone is in UTC, as for `report.utc_day`.
+    """
+    try:
+        found = datetime.fromisoformat(when)
+    except ValueError:
+        return 0.0
+    return (found if found.tzinfo is not None else found.replace(tzinfo=UTC)).timestamp()
+
+
+def _latest(times: Iterable[str]) -> str:
+    """Return the latest of some ISO dates and times, or an empty text when there is none.
+
+    Logs that were made on two computers can give their times in two zones, so the moments
+    are compared and not the texts.
+    """
+    return max(times, default="", key=_moment)
+
+
+def _more_than_counted(parts: Iterable[Part], runs: Iterable[Run]) -> list[Part]:
+    """Return the logs that hold a scored answer which is not counted in any of these runs."""
+    counted = Counter(id(part) for run in runs for part in run.found.values())
+    return [part for part in parts if len(part.scored) > counted[id(part)]]
+
+
+def _left_out(
+    report: Report,
+    parts: Iterable[Part],
+    asked: Mapping[str, list[Run]],
+    **tests: list[Part] | None,
+) -> frozenset[str]:
+    """Return which sets of questions have answers that are not counted (see `Daily.left_out`).
+
+    `parts` are the logs of the task, and `asked` has the runs that come from them for each
+    edition of the report, by its digest.  The logs of the two tests with pictures stand under
+    the names of these tests.
+    """
+    more = _more_than_counted(parts, (run for runs in asked.values() for run in runs))
+    found = {part.condition.edition_sha256 for part in more} & asked.keys()
+    allowed, edition = _allowed(report), report.condition.edition_sha256
+    for name, logs in tests.items():
+        test = getattr(report, name)
+        theirs = [
+            part
+            for part in logs or []
+            if allowed(part.model) and part.condition.edition_sha256 == edition
+        ]
+        if test is not None and _more_than_counted(theirs, _runs_of(report, test, theirs)):
+            found.add(name)
+    return frozenset(found)
+
+
 def build_daily(
     parts: list[Part],
     report: Report,
@@ -1067,7 +1133,8 @@ def build_daily(
     runs, _ = join_runs(counted, report.condition)
     subjects = [subject["key"] for subject in report.subjects]
     changes = events(history(counted, report.condition, rules), subjects)
-    used = [part for run in runs for part in run.used]
+    # The runs of each edition, by the digest of the edition.
+    asked = {report.condition.edition_sha256: runs}
     harder = None
     every = {"": edition_questions(report, runs, edition)}
     practice = answered_questions(every[""])
@@ -1080,7 +1147,7 @@ def build_daily(
     }
     for name, other in editions(report):
         theirs, _ = join_runs(counted, other.condition)
-        used += [part for run in theirs for part in run.used]
+        asked[other.condition.edition_sha256] = theirs
         every[name] = edition_questions(other, theirs, given[name])
         if name == "harder":
             harder = harder_question(other, theirs, today, harder_edition)
@@ -1092,7 +1159,11 @@ def build_daily(
     # The newest day first; within a day, the changes of the first table come first, then
     # those of the other editions in their order.
     changes.sort(key=lambda event: event.day, reverse=True)
-    latest = max((part.completed or part.created for part in used), default=report.latest_run)
+    latest_by = {
+        digest: _latest(part.completed or part.created for run in its for part in run.used)
+        for digest, its in asked.items()
+        if its
+    }
     days = schedule(first_wrong(runs, allowed), today)
     last_shown = {key: (day, turns) for day, key, turns in days}
     notes = _notes(report.condition)
@@ -1104,7 +1175,7 @@ def build_daily(
     graphs = graph_questions(report, graph_parts or [])
     return Daily(
         today=today,
-        latest=latest,
+        latest=_latest(latest_by.values()) or report.latest_run,
         question=questions[days[-1][1]] if days else None,
         events=tuple(changes),
         shown=tuple((day, key) for day, key, _ in reversed(days)),
@@ -1116,4 +1187,6 @@ def build_daily(
         graphs=graphs,
         graph=picture_of(today, graphs),
         all_questions={name: found for name, found in every.items() if found},
+        latest_by=latest_by,
+        left_out=_left_out(report, counted, asked, pictures=picture_parts, graphs=graph_parts),
     )

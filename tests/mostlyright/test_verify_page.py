@@ -13,7 +13,7 @@ import shutil
 import subprocess
 from html import unescape
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -40,6 +40,8 @@ class _Told:
     """As much of a report as the part "Your own question" reads."""
 
     condition = _Condition()
+    #: Nothing is known of the models, so nothing of their chat apps either.
+    labels: ClassVar[dict[str, dict[str, Any]]] = {}
 
 
 _RUN = """

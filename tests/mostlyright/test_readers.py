@@ -851,7 +851,7 @@ def test_the_counts_leave_a_withdrawn_question_out(tmp_path: Path, guide: Path) 
     assert found.batches[0]["withdrawn"] == 0 and "withdrawn" not in to_markdown(report)
     assert all(
         (question.withdrawn, question.reason, question.left_out, question.ever_answered)
-        == ("", "", 0, False)
+        == ("", "", 0, True)
         for question in found.questions
     )
     report, found = _withdrawn_report(folder, logs, FIRST, (3,))
@@ -900,7 +900,8 @@ def test_a_run_with_answers_to_withdrawn_questions_alone_is_no_row(
 
 def test_an_answer_in_a_log_that_is_not_used_is_known(tmp_path: Path, guide: Path) -> None:
     # A new version of the method leaves the earlier logs unused, and a withdrawn question is
-    # not asked again: it was answered all the same.
+    # not asked again: it was answered all the same.  So was a question in force that the
+    # models have still to answer again.
     folder = tmp_path / "batch"
     path = write_batch(folder, SECOND)
     logs = _copied(guide, tmp_path / "logs")
@@ -914,4 +915,7 @@ def test_an_answer_in_a_log_that_is_not_used_is_known(tmp_path: Path, guide: Pat
     assert report.readers is not None
     gone, open_now = report.readers.questions
     assert (gone.left_out, gone.ever_answered) == (0, True)
-    assert not open_now.ever_answered and report.readers.runs == []
+    assert (open_now.answers, open_now.ever_answered) == ([], True)
+    assert report.readers.runs == []
+    assert "There is no answer to count." in to_markdown(report)
+    assert "No model has answered any of them" not in to_markdown(report)

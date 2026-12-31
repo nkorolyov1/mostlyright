@@ -352,7 +352,8 @@ def test_the_page_has_a_table_of_physics_and_chemistry(logs: Path, files: dict[s
     section = _section(page)
     assert (
         f"{IN_UNITS} other questions, of first-year physics and chemistry, where an answer is a "
-        f"number with its unit. {CHECKED} Their results are never added to the table above."
+        f"number with its unit. {CHECKED} Their results are never added to those of another "
+        "table."
     ) in section
     assert "in the same subjects" not in section and "checked in the same way" not in section
     assert f"All {2 * IN_UNITS} answers of 2 models are in." in section
@@ -525,8 +526,9 @@ def test_every_page_of_the_site_leads_to_physics_and_chemistry(
         )
         assert sorted(shown) == expected and len(shown) == 10
         assert "Give one number with its unit" in practice
-    assert "Its questions cover circular motion, conservation of energy" in text("subjects/physics")
-    assert "Its questions cover amounts of substance, electrolysis" in text("subjects/chemistry")
+    covered = "The questions of this subject cover"
+    assert f"{covered} circular motion, conservation of energy" in text("subjects/physics")
+    assert f"{covered} amounts of substance, electrolysis" in text("subjects/chemistry")
     # Each names the courses of US colleges that teach its topics.
     for subject, courses in (
         ("physics", "General Physics I"),

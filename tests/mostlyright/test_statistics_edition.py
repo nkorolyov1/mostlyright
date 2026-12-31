@@ -373,7 +373,7 @@ def test_the_page_has_a_table_of_the_set(logs: Path, files: dict[str, Path]) -> 
         "exact number or a pair of exact numbers."
     ) in section
     assert "in the same subjects" not in section
-    assert "never added to" in section and "within 1%" not in section
+    assert "never added to those of another table." in section and "within 1%" not in section
     assert f"All {2 * IN_STATISTICS} answers of 2 models are in." in section
     assert "With only 12 questions in a subject, the table gives counts" in section
     heads = [_text(cell) for cell in re.findall(r'<th scope="col"[^>]*>(.*?)</th>', section)]
@@ -562,7 +562,9 @@ def test_the_pages_say_how_far_the_models_have_got(logs: Path, files: dict[str, 
     }
     main_page = {name: pages(models) for name, models in states.items()}
     assert "So far 0 of 24 answers are in, from 1 model." in main_page["none"][0]
-    assert "So far 12 of 24 answers are in, from 1 model." in main_page["one subject"][0]
+    assert (
+        "So far 12 of 24 answers are in, from one of the guide\u2019s two models."
+    ) in main_page["one subject"][0]
     assert "So far 36 of 48 answers are in, from 2 models." in main_page["one of two"][0]
     assert "All 48 answers of 2 models are in." in main_page["all"][0]
     nothing = "No model has answered a question of this subject yet."
@@ -570,7 +572,10 @@ def test_the_pages_say_how_far_the_models_have_got(logs: Path, files: dict[str, 
         assert nothing in main_page["none"][1][key]
         assert "All 24 answers are in." in main_page["all"][1][key]
     assert nothing in main_page["one subject"][1]["statistics"]
-    assert nothing not in main_page["one subject"][1]["probability"]
+    assert (
+        "One of the guide\u2019s two models has answered these questions so far; all its 12 answers "
+        "are in."
+    ) in main_page["one subject"][1]["probability"]
     waiting = "So far 12 of 24 answers are in, from 1 of 2 models."
     assert waiting in main_page["one of two"][1]["statistics"]
     # What an answer is does not depend on how many there are.
@@ -678,7 +683,7 @@ def test_every_page_of_the_site_leads_to_the_set(
         assert text(listed).count('<div class="exercise">') == 12
     for subject in every:
         assert others(f"subjects/{subject}") == every - {subject}, subject
-    assert "Its questions cover Bayes\u2019 rule, binomial probabilities" in text(
+    assert "The questions of this subject cover Bayes\u2019 rule, binomial probabilities" in text(
         "subjects/probability"
     )
     for folder in ("data", "cite", "method"):

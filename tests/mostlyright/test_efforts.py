@@ -321,7 +321,8 @@ def test_a_run_that_is_no_longer_continued_is_marked_as_stopped(tmp_path: Path) 
         '<span class="cell-state">Not asked</span>',
         '<span class="cell-state">Not asked yet</span>',
         '<span class="cell-state">Measuring</span>',
-        f"So far {120 + 40 + 120:,} of their {240 + 120 + 240:,} answers are in.",
+        f"So far {120 + 40 + 120:,} of their {240 + 120 + 240:,} answers are in, from three runs "
+        "(a run is one model at one effort).",
     ):
         assert text in page, text
     # A stopped run has no bar that fills up, and its count is not one "so far".
@@ -381,13 +382,15 @@ def test_a_run_that_is_still_to_come_is_awaited(tmp_path: Path) -> None:
     found = render_page(report, every_day=True)
     assert "So far 480 of their 720 answers are in. New answers come every day." in found
     assert "answers are in." in found and "All 480 answers are in." not in found
-    assert subject_state(report, "algebra") == "In progress, 2 of 2 models"
+    assert subject_state(report, "algebra") == "In progress: answers from 2 of 2 models"
     # Its first answer at High changes neither total.
     first = _part("google/a", "2026-12-22T10:00:00+00:00", HIGH, wrong=0, right=1)
     begun = _collected(tmp_path, [*done, first], asks)
     assert not to_come(begun, "google/a")
     assert awaited(begun) == 3 * 240
-    assert "So far 481 of their 720 answers are in." in render_page(begun)
+    assert (
+        "So far 481 of their 720 answers are in, from three runs (a run is one model at one effort)."
+    ) in render_page(begun)
     # A model that is switched off in the file of models gets no run from it.
     off = {"google/a": {**asks["google/a"], "enabled": False}}
     report = _collected(tmp_path, done, off)
@@ -402,19 +405,23 @@ def test_a_run_that_is_still_to_come_is_awaited(tmp_path: Path) -> None:
     assert [model.row for model in report.models if stopped(report, model)] == ["google/a"]
     assert awaited(report) == 120 + 240
     found = render_page(report, every_day=True)
-    assert "360 answers are in, and no more are expected." in found
+    # Another model can still be asked, so the page speaks of these alone.
+    assert "360 answers are in, and no more are expected from the models asked so far." in found
     assert "All 360 answers" not in found and "answers are in." not in found
     assert "New answers come every day." not in found
     assert subject_state(report, "algebra") == "All 2 models finished"
     assert subject_state(report, "integral_calc") == "1 of 2 models finished"
     alone = _collected(tmp_path, [done[0]], off)
     assert subject_state(alone, "algebra") == "Every question answered"
-    assert subject_state(alone, "integral_calc") == "Not asked yet"
+    # Its run gets no more answers: the subject is not asked, as its box says.
+    assert subject_state(alone, "integral_calc") == "Not asked"
     half = _collected(
         tmp_path, [_part("google/a", "2026-12-21T10:00:00+00:00", {}, wrong=0, right=60)], off
     )
     assert subject_state(half, "algebra") == "Run stopped"
-    assert "60 answers are in, and no more are expected." in render_page(half)
+    assert "60 answers are in, and no more are expected from the models asked so far." in (
+        render_page(half)
+    )
 
 
 def test_the_table_of_runs_in_progress_names_the_effort(tmp_path: Path) -> None:
@@ -667,7 +674,8 @@ def test_the_question_of_the_day_has_the_replies_of_both_runs(folder: Path) -> N
         f'<span class="who">{WEAK}</span><span class="effort">High effort</span>',
         f'<span class="who">{WEAK}</span><span class="effort">Default effort</span>',
         f"Read how {WEAK} at ",
-        "So far 600 of their 3,600 answers are in. New answers come every day.",
+        "So far 600 of their 3,600 answers are in, from three runs (a run is one model at one "
+        "effort). New answers come every day.",
         "<dd>2 models, 600 answers checked.</dd>",
     ):
         assert text in page, text
@@ -681,7 +689,7 @@ def test_the_question_of_the_day_has_the_replies_of_both_runs(folder: Path) -> N
     # The other pages count two models, with three runs.
     pages = render_site(report, found, site=Site("https://example.org/guide/"))
     subject = next(text for text in pages.values() if "<h1>Integral calculus</h1>" in text)
-    assert "All 600 answers are in." in subject
+    assert "All 600 answers are in, from three runs (one model at two efforts)." in subject
     assert '<span class="effort">High effort</span>' in subject
     method = pages["method/index.html"]
     assert "A model can be asked at more than one effort." in method

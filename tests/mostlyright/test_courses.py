@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -730,10 +731,30 @@ def test_a_course_that_no_model_has_answered_is_listed(
     [found] = _reported(logs, load_course(str(course))).courses
     assert found.results is None and found.log_files == []
     assert [exercise.answers for exercise in found.exercises] == [[], [], [], [], []]
+    assert not any(exercise.ever_answered for exercise in found.exercises)
     assert [bool(exercise.student) for exercise in found.exercises] == [True] * 5
     assert "No model has answered any of them yet." in to_markdown(
         _reported(logs, load_course(str(course)))
     )
+
+
+def test_the_answers_to_a_course_in_logs_that_are_not_used_are_known(
+    tmp_path: Path, guide: Path, course: Path
+) -> None:
+    # A new version of the method leaves the earlier logs unused, until the models have
+    # answered the exercises again.
+    logs = _copied(guide, tmp_path / "logs")
+    ask(logs, str(course), "mockllm/one", {})
+    parts = read_parts(logs)
+    for part in parts[0]:
+        if part.condition.edition == "course-0001":
+            part.condition = replace(part.condition, method_version="0")
+    report = collect(logs, edition="demo", courses=[load_course(str(course))], parts=parts)
+    [found] = report.courses
+    assert found.results is None and not any(exercise.answers for exercise in found.exercises)
+    assert all(exercise.ever_answered for exercise in found.exercises)
+    assert "There is no answer to count." in to_markdown(report)
+    assert "No model has answered any of them" not in to_markdown(report)
 
 
 def test_the_commands_take_a_course(
