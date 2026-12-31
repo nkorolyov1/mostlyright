@@ -37,7 +37,7 @@ from html import escape
 from importlib import resources
 from itertools import combinations
 from math import ceil
-from typing import Any, TypeVar
+from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from . import fonts
@@ -925,12 +925,9 @@ def reply_name(report: Report, reply: Reply | ReadersRun | CourseSecond) -> str:
     return f'<span class="who">{name}</span>{_effort(report, reply.model, reply.effort)}'
 
 
-_Run = TypeVar("_Run", ModelResult, SuggestionResult, PictureResult, GraphResult, Reply, ReadersRun)
-#: A run with its logs and its settings: all of these but a reply.
-_Ran = TypeVar("_Ran", ModelResult, SuggestionResult, PictureResult, GraphResult)
-
-
-def paired(results: Iterable[_Run]) -> Iterator[tuple[_Run, str]]:
+def paired[Run: (ModelResult, SuggestionResult, PictureResult, GraphResult, Reply, ReadersRun)](
+    results: Iterable[Run],
+) -> Iterator[tuple[Run, str]]:
     """Yield each result with the start of its row in a table.
 
     A run that follows another run of its model is marked: a wide table then names the
@@ -4807,11 +4804,11 @@ _RUN_COLUMNS = (
 )
 
 
-def _runs_table(
-    results: Sequence[_Ran],
+def _runs_table[Run: (ModelResult, SuggestionResult, PictureResult, GraphResult)](
+    results: Sequence[Run],
     report: Report,
     log_links: str | None,
-    scored: Callable[[_Ran], int],
+    scored: Callable[[Run], int],
     *,
     settings: bool = True,
     labelled: bool = False,
@@ -4834,7 +4831,7 @@ def _runs_table(
         for name, kind, width in columns
     )
 
-    def cells(result: _Ran) -> str:
+    def cells(result: Run) -> str:
         found = {
             "Run": long_days(result.created, result.last_created),
             "Settings": "" if isinstance(result, SuggestionResult) else _settings(result),

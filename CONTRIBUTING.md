@@ -48,8 +48,8 @@ uv run inspect-evals-lint --all
 
 The same checks run on every pull request
 ([tests.yml](.github/workflows/tests.yml)), with the slow tests
-(`uv run pytest -m slow`) and the tests on the oldest Python that the package
-supports.
+(`uv run pytest -m slow`). `uv sync` also fetches Python 3.14, the version
+that the project uses, where it is missing.
 
 A few rules keep the results trustworthy:
 

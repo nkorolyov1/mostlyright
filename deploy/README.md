@@ -30,8 +30,8 @@ the file that holds them.
 
 ## Install or update
 
-The server needs Linux with systemd, Python 3.11 or newer with the `venv`
-module, and `rsync`.
+The server needs Linux with systemd, Python 3.14 or newer with the `venv`
+module (Ubuntu 26.04 brings it), and `rsync`.
 
 The two service files of this folder, `mostlyright-run.service` and
 `mostlyright-page.service`, carry the options of the guide at mostlyright.org:

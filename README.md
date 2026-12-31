@@ -144,7 +144,8 @@ uv run mostlyright simulate --out out
 
 This runs four simulated models through the `pilot` edition in about a
 minute and writes `out/report/index.html`. No API key is needed. The page
-says on every figure that the data is simulated.
+says on every figure that the data is simulated. The program needs Python
+3.14, which `uv` fetches where it is missing.
 
 ## Running real models
 
@@ -1353,14 +1354,10 @@ replies of Inspect's own mock model does, Inspect first downloads a tokenizer
 file (about 4 MB). The other tests that `uv run pytest` runs, and
 `mostlyright simulate`, work without a network.
 
-The file `.python-version` makes uv build the environment with Python 3.14,
-the version the project is developed with. The package supports Python 3.11
-and newer, the same floor as Inspect, and is tested on 3.11 and on 3.14. To
-run the tests on the oldest version without touching the environment:
-
-```bash
-uv run --isolated --python 3.11 --extra dev pytest
-```
+There is one version of Python for everything, 3.14: the program is written,
+tested and run with it, and the package needs it or a newer one. The file
+`.python-version` makes uv build the environment with it. With pip, install
+that Python first: pip refuses the package on an older one.
 
 After a release, raise the version to the next development number, such as
 `0.2.0.dev0`, in `pyproject.toml` and in `src/mostlyright/__init__.py`, and run

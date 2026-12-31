@@ -35,7 +35,7 @@ from fractions import Fraction
 from functools import cache
 from itertools import combinations
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from inspect_ai.log import list_eval_logs, read_eval_log, read_eval_log_sample_summaries
 
@@ -255,10 +255,7 @@ def effort_rank(effort: str) -> tuple[int, str]:
     return (place + (not effort), effort)
 
 
-_Result = TypeVar("_Result")
-
-
-def grouped(results: Sequence[_Result], key: Callable[[_Result], Any]) -> list[_Result]:
+def grouped[Result](results: Sequence[Result], key: Callable[[Result], Any]) -> list[Result]:
     """Return results in order, the runs of a model together and its highest effort first.
 
     The models come in the order that ``key`` gives to their runs at the highest effort,
@@ -1595,17 +1592,14 @@ def _graph_result(run: Run, rules: Rules) -> GraphResult:
     )
 
 
-_Shown = TypeVar("_Shown", PictureResult, GraphResult)
-
-
-def _shown_report(
+def _shown_report[Shown: (PictureResult, GraphResult)](
     parts: list[Part],
     condition: Condition,
     rules: Rules,
     *,
     name: str,
     version: str,
-    result: Callable[[Run, Rules], _Shown],
+    result: Callable[[Run, Rules], Shown],
 ) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
     """Build the results of a test with pictures, and say which of its logs were not used.
 

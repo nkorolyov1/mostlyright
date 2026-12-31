@@ -23,8 +23,8 @@ from pathlib import Path, PureWindowsPath
 from typing import IO, Any
 from urllib.parse import unquote
 
-# Inspect packs its logs with Zstandard.  The module zipfile reads that from Python 3.14 on;
-# for the versions before, loading Inspect's own reader of logs teaches it to.
+# Inspect packs its logs with Zstandard, a document of more than 200 MiB in several frames.
+# Loading its own reader of logs teaches the module zipfile to read those too.
 import inspect_ai.log  # ruff: ignore[unused-import]
 
 from .naming import EARLIER_PROGRAM, PROGRAM

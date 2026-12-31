@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from importlib import resources
-from typing import Any, TypeVar
+from typing import Any
 
 from .answers.check import AnswerSpec, browser_check
 from .answers.quantity import shown_quantity
@@ -838,15 +838,12 @@ def answered_questions(found: Iterable[PracticeQuestion]) -> tuple[PracticeQuest
     return tuple(question for question in found if question.replies)
 
 
-_Drawn = TypeVar("_Drawn", Exercise, GraphExercise)
-
-
-def _in_two_ways(
+def _in_two_ways[Drawn: (Exercise, GraphExercise)](
     report: Report,
     test: PictureReport | GraphReport | None,
     parts: list[Part],
-    read: Callable[[Mapping[str, Any]], _Drawn],
-) -> Iterator[tuple[_Drawn, tuple[Reply, ...], tuple[Reply, ...]]]:
+    read: Callable[[Mapping[str, Any]], Drawn],
+) -> Iterator[tuple[Drawn, tuple[Reply, ...], tuple[Reply, ...]]]:
     """Yield every question of a test with pictures that a model has answered with its picture.
 
     With each question come the final answers to it with the picture, and in words.
@@ -856,7 +853,7 @@ def _in_two_ways(
     if test is None:
         return
     replies: dict[str, dict[str, list[Reply]]] = {}
-    found: dict[str, _Drawn] = {}
+    found: dict[str, Drawn] = {}
     for run in _runs_of(report, test, parts):
         for answer in run.answers.values():
             if answer.exercise is None:
@@ -913,10 +910,9 @@ def graph_questions(report: Report, parts: list[Part]) -> tuple[GraphQuestion, .
     )
 
 
-_Shown = TypeVar("_Shown", PictureQuestion, GraphQuestion)
-
-
-def picture_of(day: str, found: tuple[_Shown, ...]) -> _Shown | None:
+def picture_of[Shown: (PictureQuestion, GraphQuestion)](
+    day: str, found: tuple[Shown, ...]
+) -> Shown | None:
     """Return the picture of a day: one that a model misread, or any when none was misread.
 
     The graph of a day is chosen in the same way among the questions of the graph test.

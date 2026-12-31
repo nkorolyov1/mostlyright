@@ -77,6 +77,9 @@ on the guide's page Method.
   are.
 - `docs/DATA.md` describes the published files key by key, and says when the
   number `format` of a file changes.
+- The package needs Python 3.14 or newer, the one version that it is developed,
+  tested and run with; release 0.1.0 took 3.11. `uv` fetches that Python where
+  it is missing.
 - `mostlyright --version` says the version of the program. Between two releases
   it is a development number, now 0.2.0.dev0, so that the data files do not name
   the archived release as the program that wrote them.

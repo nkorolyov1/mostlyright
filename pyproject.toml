@@ -18,7 +18,7 @@ license-files = [
     "src/mostlyright/fonts/OFL-Besley.txt",
     "src/mostlyright/fonts/OFL-LibreFranklin.txt",
 ]
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 authors = [{ name = "Mykola Korolov" }]
 keywords = ["evaluation", "benchmark", "education", "mathematics", "inspect-ai"]
 classifiers = [
@@ -76,7 +76,9 @@ markers = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+# The package runs on Python 3.14.  Its code keeps to the syntax of 3.12, the version with
+# which the register of Inspect evals reads a repository.
+target-version = "py312"
 preview = true
 
 [tool.ruff.lint]

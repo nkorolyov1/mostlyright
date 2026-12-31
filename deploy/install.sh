@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install or update Mostly Right on a Linux server that has systemd and Python 3.11 or newer.
+# Install or update Mostly Right on a Linux server that has systemd and Python 3.14 or newer.
 #
 # Run it as root from the folder that holds this script, the wheel of the
 # package and requirements.txt (see deploy/README.md for how that folder is
@@ -12,6 +12,9 @@ prefix=/opt/mostlyright
 
 [ "$(id -u)" -eq 0 ] || { echo "run this script as root" >&2; exit 1; }
 ls "$here"/mostlyright-*.whl >/dev/null 2>&1 || { echo "no wheel beside this script" >&2; exit 1; }
+python=$prefix/venv/bin/python; [ -x "$python" ] || python=python3
+"$python" -c 'import sys; sys.exit(sys.version_info < (3, 14))' || {
+    echo "Python 3.14 or newer is needed, and $python is $("$python" --version 2>&1)" >&2; exit 1; }
 
 echo "1/4 Python environment in $prefix/venv"
 mkdir -p "$prefix"
