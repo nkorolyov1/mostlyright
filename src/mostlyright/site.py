@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from html import escape, unescape
 from importlib import resources
 from typing import Any
+from urllib.parse import urlsplit
 
 from .daily import (
     GEOMETRY_SUBJECT_TEMPLATES,
@@ -337,6 +338,16 @@ def _described(inner: str) -> str | None:
     """Return the lead of a page as plain text, for its description; None without a lead."""
     found = _LEAD.search(inner)
     return unescape(_TAG.sub("", found.group(1))) if found is not None else None
+
+
+def _named(inner: str, said: str, name: str) -> str | None:
+    """Return the lead of a page as its description, with a name in place of the words `said`.
+
+    On the page the lead stands under the name of its subject; in a link preview it stands
+    alone, where “this subject” would say nothing.
+    """
+    words = _described(inner)
+    return words.replace(said, name) if words is not None else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1414,6 +1425,11 @@ def _listing(report: Report, daily: Daily, place: _Place, *, of_topic: bool) -> 
         inner,
         _by_month(_dated(report, daily, shown, root)),
         within=True,
+        described=(
+            _named(inner, about, f"on {place.words}")
+            if of_topic
+            else _named(inner, about, f"in {place.subject}")
+        ),
     )
 
 
@@ -1946,6 +1962,7 @@ def _subject_page(
         within=True,
         bar=_bar(parts),
         after='<div id="tip" role="tooltip"></div>',
+        described=_named(inner, "of this subject", f"in {name}"),
     )
 
 
@@ -2216,8 +2233,18 @@ def _practice_page(
         for question in found
     )
     main = _practice_box(items, len(found), wrong, report_note(site.report_link, site.contact))
-    head = f"<style>{COPY_STYLE}</style>"
-    return _Page(title, "", root, "practice", inner, main, within=True, desk=True, head=head)
+    return _Page(
+        title,
+        "",
+        root,
+        "practice",
+        inner,
+        main,
+        within=True,
+        desk=True,
+        head=f"<style>{COPY_STYLE}</style>",
+        described=_named(inner, "of this subject", f"in {name}"),
+    )
 
 
 def _pictures_page(
@@ -2483,6 +2510,7 @@ def _list_page(found: _Set, daily: Daily, key: str, name: str, *, site: Site) ->
         within=True,
         bar=_bar(parts),
         head=f"<style>{COPY_STYLE}</style>",
+        described=_named(inner, "of this subject", f"in {name}"),
     )
 
 
@@ -5597,9 +5625,9 @@ def _about(
     )
     who = f"{made}{code}{words}{write}"
     how = (
-        "<p>Each model is given the same questions. Every answer is checked by computation, "
-        "not by another AI model, and every question, reply and verdict is published in the "
-        'logs. The <a href="../method/">method</a> gives the rules, and '
+        "<p>Within a set, every model is given the same questions. Every answer is checked by "
+        "computation, not by another AI model, and every question, reply and verdict is "
+        'published in the logs. The <a href="../method/">method</a> gives the rules, and '
         '<a href="../data/">data and logs</a> the files.</p>'
     )
     privacy = f"<p>{escape(PRIVACY)}</p>{visits_note(table) if counted else ''}"
@@ -5760,6 +5788,38 @@ def render_site(
             ),
             site.address,
             path,
+            author=author,
+            day=version_day(report, daily),
+            feed=daily is not None,
         )
         for path, page in pages.items()
     }
+
+
+#: The page that the web server shows for an address that leads nowhere.  The example of the
+#: settings of a web server, deploy/Caddyfile.example, names it.
+MISSING = "404.html"
+
+
+def missing_page(site: Site, *, code_link: str | None = None) -> str:
+    """Return the page for an address that leads nowhere.
+
+    It is shown under any address, so its links and its typefaces start from the top of the
+    site.  Search engines are asked not to list it.
+    """
+    root = urlsplit(site.address or "/").path
+    page = _Page(
+        "This page does not exist",
+        "missing/",
+        root,
+        "missing",
+        "<h1>This page does not exist</h1>"
+        '<p class="lead">The address may be mistyped or cut short.</p>',
+        _Part(
+            "Where to go from here",
+            body=f'<p>The results are on the <a href="{escape(root, quote=True)}">main page</a>. '
+            "The questions and the method are in the menu above.</p>",
+        ).html(),
+        head='<meta name="robots" content="noindex">',
+    )
+    return framed(_written(page, ""), root, code_link=code_link, contact=site.contact)

@@ -183,7 +183,7 @@ html{-webkit-text-size-adjust:100%}
   color-scheme:light;
   --surface:#ffffff;--ink:#1b2540;--ink-2:#586176;--hairline:#e1e5ed;--axis:#b7bfcc;
   --rule:#1b2540;--grid:#e1e8f3;--band:#f6f8fc;
-  --wrong:#257de0;--declined:#f47230;--unreadable:#00b894;--track:#d8dde6;
+  --wrong:#257de0;--declined:#ec6622;--unreadable:#00a583;--track:#d8dde6;
   --critical:#dc3c3d;--critical-ink:#a3211f;--critical-wash:#fdeeed;
   --good:#1e7a40;--good-wash:#e8f4ec;
   --notice:#fbb315;--notice-ink:#0b0b0b;--wash:rgba(27,37,64,.04);
@@ -338,6 +338,9 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .plot-axis span{position:absolute;top:.4rem;transform:translateX(-50%)}
 .plot-axis span:first-child{transform:none}
 .plot-axis span:last-child{transform:translateX(-100%)}
+@media (max-width:28rem){
+  .plot-axis span:first-child:nth-last-child(n+5)~span:nth-child(even){visibility:hidden}
+}
 
 .found{margin:4rem 0 0}
 .found h2{margin:0 0 .5rem}
@@ -386,6 +389,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
   font-variant-numeric:tabular-nums}
 .guide .counted .score{font-size:1.0625rem;white-space:nowrap}
 .cell-note{display:block;margin-top:.3rem;font:.8125rem/1.35 var(--sans);color:var(--ink-2)}
+.guide td.num .cell-note{margin-top:.125rem;white-space:nowrap}
 .guide .cell-wrong{color:var(--wrong-ink);font-weight:700}
 .cell-state{display:block;font:600 .875rem/1.3 var(--sans);color:var(--ink-2)}
 .idle .cell-state{font-weight:400}
@@ -419,7 +423,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .details{margin-top:5rem;border-top:2px solid var(--rule)}
 .guide .details>h2:first-child{margin-top:1.75rem}
 
-#tip{position:fixed;left:0;top:0;z-index:10;pointer-events:none;visibility:hidden;
+#tip{position:fixed;left:0;top:0;z-index:10;visibility:hidden;
   background:var(--ink);color:var(--surface);font:.8125rem/1.4 var(--sans);
   padding:.5rem .65rem;border-radius:6px;max-width:19rem}
 #tip.on{visibility:visible}
@@ -478,7 +482,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .reveal{border-top:2px solid var(--rule);border-bottom:1px solid var(--hairline)}
 .reveal>summary{font:600 1rem/1.4 var(--sans);padding:.8rem 0}
 .reveal-body{padding:0 0 1rem}
-.guide .right{margin:.25rem 0 .75rem}
+.guide .right{margin:-.125rem 0 .375rem}
 .guide .replies{margin:0 0 1rem;width:100%}
 .guide .replies td.given{white-space:normal;overflow-wrap:anywhere}
 .guide .replies th:first-child{padding-left:.625rem}
@@ -489,13 +493,15 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .o-declined,.o-invalid{color:var(--ink-2);font-weight:600}
 .working,.where{margin:.5rem 0 0;border-top:1px solid var(--hairline)}
 .working>summary,.where>summary{font:.9375rem/1.4 var(--sans);padding:.6rem 0}
-.where p,.reveal .right{overflow-x:auto}
+.where p,.reveal .right{overflow-x:auto;padding-block:.375rem}
+.guide .where p{margin:.625rem 0}
 .guide pre.reply{font:.8125rem/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   white-space:pre-wrap;overflow-wrap:anywhere;max-height:28rem;overflow:auto;margin:0 0 .5rem;
   padding:.75rem 1rem;background:var(--wash);border-radius:4px}
 .reply-note,.checked-by{font:.8125rem/1.45 var(--sans);color:var(--ink-2);margin:0 0 .75rem}
 .guide .today-turns{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:.75rem 0 0}
-.guide .report-mistake{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:1rem 0 0}
+.guide .report-mistake{font:.875rem/1.5 var(--sans);color:var(--ink-2);margin:1rem 0 0;
+  overflow-wrap:anywhere}
 .guide [hidden]{display:none!important}
 .try{margin:0 0 1.25rem}
 .try label{display:block;font:600 .9375rem/1.4 var(--sans);margin:0 0 .375rem}
@@ -580,7 +586,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
   gap:.125rem .5rem;font:.9375rem/1.5 var(--sans);color:var(--ink-2)}
 .guide .trail li{max-width:none}
 .trail li+li::before{content:"\u203a";margin-right:.5rem}
-.trail a{color:var(--ink-2);text-decoration-color:var(--axis);text-underline-offset:.2em}
+.trail a{color:var(--ink-2);text-decoration-color:var(--ink-2);text-underline-offset:.2em}
 .trail a:hover{color:var(--ink);text-decoration-color:currentColor}
 .guide .by-subject{font:.9375rem/1.6 var(--sans);margin:1.25rem 0 0}
 .guide h1.day-title{max-width:none}
@@ -616,7 +622,7 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .pick-list a:hover .pick-name,.pick-list a:focus-visible .pick-name{text-decoration:underline;
   text-decoration-thickness:2px;text-underline-offset:.2em}
 .pick-list a:hover .pick-dots{border-bottom-color:var(--ink-2)}
-.guide .card thead th a{text-decoration-color:var(--axis);text-underline-offset:.2em}
+.guide .card thead th a{text-decoration-color:var(--ink-2);text-underline-offset:.2em}
 .guide .card thead th a:hover{text-decoration-color:currentColor}
 .guide .topics{margin:0 0 1rem;max-width:40rem}
 .guide .card-one{width:auto;min-width:min(100%,36rem)}
@@ -665,7 +671,8 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 .sheet-tag{display:inline-flex;align-items:center;min-height:1.875rem;padding:0 .75rem;
   border-radius:999px;background:var(--accent);color:var(--accent-ink);font-weight:700}
 .guide .sheet-about{font-size:.9375rem;color:var(--ink-2)}
-.sheet-task{font-size:1.3125rem;line-height:1.7;overflow-x:auto}
+.sheet-task{font-size:1.3125rem;line-height:1.7;overflow-x:auto;padding-block:.375rem;
+  margin-block:-.375rem}
 .sheet-marks{display:flex;flex-wrap:wrap;align-items:center;gap:.625rem .875rem;padding:.875rem 0;
   border-top:1px solid var(--hairline);border-bottom:1px solid var(--hairline);
   font:600 1rem/1.4 var(--sans)}
@@ -724,20 +731,66 @@ body.guide{margin:0;background:var(--surface);color:var(--ink);font:1.0625rem/1.
 @media (max-width:62rem){.hero{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:40rem){
   .hero{gap:2.25rem;padding:.5rem 0 .75rem}
+  .menu ul{gap:.125rem 1rem}
   .guide a.button{min-height:3rem;font-size:1.0625rem}
   .sheet-page{padding:1.25rem 1.125rem 1.125rem}
   .sheet-task{font-size:1.125rem}
   .guidance section{padding:1.25rem}
 }
-@media print{#tip{display:none}.guide main{max-width:none}
-  .menu,.side-browse,.hero-go,.foot-menu{display:none}}
+/* On paper nothing is cut off or left empty, and what works on a screen only is left out.
+   An upright sheet has smaller type and narrower cells, so that every table fits it. */
+@media print{
+  #tip,.menu,.side-browse,.hero-go,.hero-apps,.foot-menu,.try,.guide button,.guide a.button{
+    display:none}
+  .guide details:not([open])>summary{display:none}
+  .guide main{max-width:none}
+  .scroll,.card-scroll,.exercise,.sheet-task,.where p,.reveal .right{overflow:visible}
+  .band,.exercise{background-image:none}
+  .dot,.whisker,.split span,.sw,.bar,.bar i,.marks i,.plot-lines i{
+    -webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .guide h2,.guide h3,.guide caption{break-after:avoid}
+  .guide tr,.plot,.exercise,.sheet-page,.guide .warnings li,.found-list li,.foot{
+    break-inside:avoid}
+  /* The row of a second effort can stand at the top of the next sheet: there it names its model. */
+  .guide tr.again>th .who{position:static;width:auto;height:auto;overflow:visible;
+    clip-path:none;white-space:normal}
+  .foot{background:none;border-top:1px solid var(--rule)}
+  .foot .wrap{padding-top:.5rem;padding-bottom:0}
+  .foot-name{display:none}
+  .guide .foot p,.guide .foot .foot-name,.guide .foot .foot-note{color:var(--ink)}
+}
+@media print and (max-width:50rem){
+  html{font-size:80%}
+  .guide main{padding-bottom:1rem}
+  .guide .scroll>table :is(th,td){white-space:normal;min-width:0;max-width:none;
+    padding-left:.25rem;padding-right:.25rem}
+  .guide .scroll>table :is(th,td):first-child{padding-left:0}
+  .guide .card td,.guide .card tbody th,.guide .card thead th,.guide .card thead th:first-child{
+    min-width:0;padding-left:.25rem;padding-right:.25rem}
+  .guide .card tbody th,.guide .card thead th:first-child{padding-left:0}
+  /* A share keeps its mark on its line. */
+  .guide .card:not(.card-one) td{min-width:5.25rem}
+  .guide .card:not(.card-one) thead th{font-size:.8125rem}
+  .guide .card:not(.card-one) tbody th .who{white-space:normal}
+  .guide .scroll>.wide{font-size:.6875rem}
+  .guide .scroll>.wide :is(th,td){padding-left:.125rem;padding-right:.125rem}
+  .guide .wide .effort{font-size:.625rem}
+}
+/* Under a contrast theme the marks of the charts keep their colours: they are grounds, which
+   the browser would replace by that of the page. */
+@media (forced-colors:active){
+  .dot,.whisker,.split span,.sw,.bar,.bar i,.marks i{forced-color-adjust:none}
+}
 """
 
 _SCRIPT = """
 (function () {
   var tip = document.getElementById("tip");
   if (!tip) { return; }
-  function show(el, x, y) {
+  var row = null;
+  /* The note stands beside the pointer, as high as its row: the pointer can go on to the
+     note, and down to the next row without meeting it. */
+  function show(el, x) {
     var lines;
     try { lines = JSON.parse(el.getAttribute("data-tip")); } catch (error) { return; }
     while (tip.firstChild) { tip.removeChild(tip.firstChild); }
@@ -747,25 +800,32 @@ _SCRIPT = """
       tip.appendChild(node);
     });
     tip.classList.add("on");
+    row = el;
     var box = tip.getBoundingClientRect();
-    var left = Math.min(Math.max(8, x + 12), window.innerWidth - box.width - 8);
-    var top = y + 16;
-    if (top + box.height > window.innerHeight - 8) { top = y - box.height - 12; }
-    tip.style.left = left + "px";
+    var left = x + 12;
+    if (left + box.width > window.innerWidth - 8) { left = x - box.width - 12; }
+    var top = Math.min(el.getBoundingClientRect().top, window.innerHeight - box.height - 8);
+    tip.style.left = Math.max(8, left) + "px";
     tip.style.top = Math.max(8, top) + "px";
   }
-  function hide() { tip.classList.remove("on"); }
+  function hide() { row = null; tip.classList.remove("on"); }
+  /* A finger leaves the row as soon as it lifts: its note stays until the next touch. */
+  function leave(event) {
+    var to = event.relatedTarget;
+    var stays = to && (tip.contains(to) || (row && row.contains(to)));
+    if (!stays && event.pointerType !== "touch") { hide(); }
+  }
   document.querySelectorAll("[data-tip]").forEach(function (el) {
-    el.addEventListener("pointermove", function (event) {
-      show(el, event.clientX, event.clientY);
+    el.addEventListener("pointerenter", function (event) {
+      if (row !== el) { show(el, event.clientX); }
     });
-    el.addEventListener("pointerleave", hide);
-    el.addEventListener("focus", function () {
-      var box = el.getBoundingClientRect();
-      show(el, box.left + box.width / 2, box.bottom - 10);
-    });
-    el.addEventListener("blur", hide);
+    el.addEventListener("pointerleave", leave);
   });
+  tip.addEventListener("pointerleave", leave);
+  document.addEventListener("pointerdown", function (event) {
+    if (row && !row.contains(event.target) && !tip.contains(event.target)) { hide(); }
+  });
+  window.addEventListener("scroll", hide, { passive: true, capture: true });
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") { hide(); }
   });
@@ -4388,7 +4448,7 @@ def _plot(report: Report, key: str, name: str, rows: list[ModelResult], top: flo
         parts.append(
             f'<div class="plot-name" style="grid-row:{index + 2}">{_name(model, report, key=key)}'
             f"{flag}</div>"
-            f'<div class="plot-track" style="grid-row:{index + 2}" tabindex="0" role="img" '
+            f'<div class="plot-track" style="grid-row:{index + 2}" role="img" '
             f'aria-label="{label}" data-tip="{tip}">'
             f'<span class="whisker" style="left:{low};width:{width}" data-end="{high}"></span>'
             f'<span class="dot" style="left:{_position(wrong.share, top)}"></span></div>'
@@ -4421,7 +4481,7 @@ def _split(result: SubjectResult) -> str:
         if share.count
     )
     return (
-        f'<div class="split" tabindex="0" role="img" aria-label="{escape(", ".join(lines))}" '
+        f'<div class="split" role="img" aria-label="{escape(", ".join(lines))}" '
         f'data-tip="{_tip(*lines)}">{segments}</div>'
     )
 
@@ -4438,12 +4498,15 @@ def _subject_row(
 
     The leading group is given only when ``compared``, as in the table at the top.  A run
     that has not answered every question gets counts, without a share, an interval or the
-    bar that draws the shares (see `_unfinished_cell`).
+    bar that draws the shares (see `_unfinished_cell`).  Under each share of the other runs
+    stands its count, so that the table holds every number that the notes of the chart show.
     """
     scope = "" if result.complete else f" ({result.scored} of {result.expected} questions)"
 
     def figure(share: Share) -> str:
-        return percent(share.share) if result.complete else _counted(share)
+        if not result.complete:
+            return _counted(share)
+        return f'{percent(share.share)}<span class="cell-note">{_counted(share)}</span>'
 
     spread = interval(result.incorrect) if result.complete else "\u2013"
     split = _split(result) if result.complete else "\u2013"
@@ -6567,21 +6630,34 @@ def _feed_text(event: Event, report: Report) -> str:
     return "\n".join(lines)
 
 
-def render_feed(report: Report, daily: Daily, *, author: str | None = None) -> str:
-    """Return the changes of the results as an Atom feed, which lives beside the page."""
+def render_feed(
+    report: Report,
+    daily: Daily,
+    *,
+    author: str | None = None,
+    address: str | None = None,
+) -> str:
+    """Return the changes of the results as an Atom feed, which lives beside the page.
+
+    The newest change comes first.  With the public address of the main page every link is a
+    whole address, and a change in one subject leads to the page of that subject.
+    """
     subjects = _subject_names(report)
+    home = escape(address or "./", quote=True)
     entries = []
-    for event in daily.events:
+    for event in sorted(daily.events, key=lambda found: _stamp(found.when), reverse=True):
         keys = [event.subject] if event.subject else [key for key, _ in event.finished]
         category = "".join(
             f'<category term="{escape(key)}" label="{escape(subjects.get(key, key))}"/>'
             for key in keys
         )
+        folder = subject_address(keys[0]) if address and len(set(keys)) == 1 else None
+        link = f"{home}{escape(folder or '', quote=True)}"
         entries.append(
             "<entry>"
             f"<title>{escape(event_words(event, report)[0], quote=False)}</title>"
             f"<id>{_feed_id(report.condition.edition_sha256 + '/' + event.key)}</id>"
-            '<link rel="alternate" type="text/html" href="./"/>'
+            f'<link rel="alternate" type="text/html" href="{link}"/>'
             f"<updated>{_stamp(event.when)}</updated>{category}"
             f'<content type="text">{escape(_feed_text(event, report), quote=False)}</content>'
             "</entry>"
@@ -6593,8 +6669,9 @@ def render_feed(report: Report, daily: Daily, *, author: str | None = None) -> s
         f"<title>{escape(NAME)}: what\u2019s new</title>"
         f"<subtitle>{escape(HEADLINE)}</subtitle>"
         f"<id>{_feed_id('feed/' + report.condition.edition_sha256)}</id>"
-        '<link rel="alternate" type="text/html" href="./"/>'
-        '<link rel="self" type="application/atom+xml" href="feed.xml"/>'
+        f'<link rel="alternate" type="text/html" href="{home}"/>'
+        '<link rel="self" type="application/atom+xml" '
+        f'href="{escape(address or "", quote=True)}feed.xml"/>'
         f"<updated>{_stamp(updated)}</updated>"
         f"<author><name>{escape(author or NAME, quote=False)}</name></author>"
         f"{''.join(entries)}</feed>\n"
@@ -6643,11 +6720,23 @@ ANSWERS_SCRIPT = """
 #: stands for the identifier of the question, and {anchor} for the id of the element.
 COPY_SCRIPT = r"""
 (function () {
+  /* What a click did, for a reader who hears the page. */
+  var said = document.createElement("span");
+  said.className = "vh";
+  said.setAttribute("role", "status");
+  (document.getElementById("content") || document.body).appendChild(said);
+  function say(words) {
+    said.textContent = "";
+    window.setTimeout(function () { said.textContent = words; }, 50);
+  }
   /* Copy a text.  Where the browser has no clipboard, or gives no leave to use it, the text
      is selected on the page instead: `shown` returns the element that holds it. */
   function copy(button, text, shown) {
-    function done() { button.textContent = "Copied"; }
-    function select() { window.getSelection().selectAllChildren(shown()); }
+    function done() { button.textContent = "Copied"; say("Copied"); }
+    function select() {
+      window.getSelection().selectAllChildren(shown());
+      say("The text is selected. Copy it from here.");
+    }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(done, select);
     } else {
@@ -6831,7 +6920,15 @@ def framed(
     return f"{start}{end}{mark}{rest}" if mark else page
 
 
-def addressed(page: str, address: str | None, path: str) -> str:
+def addressed(
+    page: str,
+    address: str | None,
+    path: str,
+    *,
+    author: str | None = None,
+    day: str | None = None,
+    feed: bool = False,
+) -> str:
     """Return a page with its public address in its head.
 
     A search engine then knows which address is the page's own, and a link
@@ -6842,6 +6939,11 @@ def addressed(page: str, address: str | None, path: str) -> str:
         page: a page that `document` returned.
         address: the public address of the main page, ending in a slash.
         path: the file of the page, relative to the main page, such as `data/index.html`.
+        author: who makes the guide.  A program that keeps references takes the author and
+            the date from the head of a page.
+        day: the day of this version, as an ISO date: the one that a citation names.
+        feed: whether the site has a feed of its changes.  A feed reader then finds it from
+            the address of any page; a browser does not fetch it.
     """
     if not address:
         return page
@@ -6851,8 +6953,22 @@ def addressed(page: str, address: str | None, path: str) -> str:
         f'<meta property="og:url" content="{own}">'
         f'<meta property="og:image" content="{escape(address, quote=True)}apple-touch-icon.png">'
     )
+    if author:
+        tags += f'<meta name="author" content="{escape(author, quote=True)}">'
+    if day:
+        tags += f'<meta name="dc.date" content="{escape(day, quote=True)}">'
+    if feed:
+        tags += feed_tag("../" * path.count("/"))
     start, mark, rest = page.partition("<title>")
     return f"{start}{tags}{mark}{rest}" if mark else page
+
+
+def feed_tag(root: str) -> str:
+    """Return the element by which a feed reader finds the feed from a page of the site."""
+    return (
+        '<link rel="alternate" type="application/atom+xml" '
+        f'title="{NAME}: what\u2019s new" href="{root}feed.xml">'
+    )
 
 
 def structured(data: Mapping[str, Any]) -> str:
@@ -7039,7 +7155,14 @@ def render_page(
     )
     if site is not None:
         page = framed(page, "", code_link=code_link, contact=site.contact)
-    return addressed(page, address, "index.html")
+    return addressed(
+        page,
+        address,
+        "index.html",
+        author=author,
+        day=version_day(report, daily),
+        feed=feed_link is not None,
+    )
 
 
 #: One word for a subject whose name is longer than a short description has room for.

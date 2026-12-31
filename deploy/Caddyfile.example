@@ -25,6 +25,14 @@ guide.example.org {
     file_server {
         hide .mostlyright-site
     }
+    # For an address that does not exist, the page that is written for it.  The answer
+    # keeps its status, 404.  Its kind is named, because for a file of an edition that
+    # is not there the rule above has already named it as plain text.
+    handle_errors 404 {
+        rewrite * /404.html
+        header Content-Type "text/html; charset=utf-8"
+        file_server
+    }
 
     # Counting visits (README, "Counting visits"): leave these lines out to note
     # nothing.  A note holds the time; the request, which is its method, the

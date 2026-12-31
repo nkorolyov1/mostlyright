@@ -285,10 +285,13 @@ fonts from the site itself (`font-src 'self'`, as in `Caddyfile.example`);
 without that the pages are shown in the typefaces of the reader's device.
 
 `--address` is the public address of the main page; the citations carry it.
-With it, every page names its own address in its head, and two files for
-search engines are written beside the main page: `sitemap.xml`, the list of
-the pages, and `robots.txt`, which names that list (only when the address is
-the top of a site). Without it, `--pages` writes the same pages with citations
+With it, every page names its own address in its head, and `sitemap.xml`, the
+list of the pages for search engines, is written beside the main page. When
+the address is the top of a site, two more files are: `robots.txt`, which names
+that list, and `404.html`, the page for an address that does not exist.
+`Caddyfile.example` shows how the web server gives it; ask for such an address
+once after a change of the settings, and see that the answer is this page and
+its status 404. Without `--address`, `--pages` writes the same pages with citations
 that name no address. A question's page is never removed: when it is no longer among the
 questions of the day, it stays as it was last written. When the method or the
 pages change, add the change to `src/mostlyright/changes.toml`, the newest

@@ -42,14 +42,17 @@ INNER_STYLE = """
 .guide .part-body h3{font:800 1.1875rem/1.3 var(--display);margin:2.25rem 0 .5rem}
 
 .guide .part-body p{margin:0 0 .875rem}
+.guide .part-body p a{overflow-wrap:anywhere}
 
 .guide .part-body figure{margin-top:0}
 
 .guide .part-body p.by-type{margin-top:1.75rem}
 
 @media (min-width:62.0625rem){
-  .part-head{position:sticky;top:1.5rem}
-  .has-bar .part-head{top:4.75rem}
+  /* A heading stays in view beside the text of its part.  Over a wide table that follows
+     below the text it would slide, so there it stays in its place. */
+  .part:not(:has(>.part-wide))>.part-head{position:sticky;top:1.5rem}
+  .has-bar .part:not(:has(>.part-wide))>.part-head{top:4.75rem}
 }
 
 @media (max-width:62rem){
@@ -71,7 +74,7 @@ INNER_STYLE = """
 
 .guide .onpage li{max-width:none}
 
-.onpage a{text-decoration-color:var(--axis);text-underline-offset:.3em}
+.onpage a{text-decoration-color:var(--ink-2);text-underline-offset:.3em}
 
 .onpage a:hover{text-decoration-color:currentColor}
 
@@ -89,18 +92,27 @@ INNER_STYLE = """
 .subject-title{display:flex;align-items:center;justify-content:space-between;gap:1rem;
   margin:0 0 .875rem}
 
-.guide .subject-title h1{margin:0}
+.guide .subject-title h1{margin:0;flex-shrink:1000}
 
 @media (max-width:62rem){
   .subject-hero{grid-template-columns:minmax(0,1fr)}
-  .guide .art.hero-art{width:5.625rem;height:3rem}
 }
 
 .guide .subject-hero .lead{font-size:1.25rem}
 
 .subject-hero>:only-child{grid-column:1 / -1}
 
-.guide .art.hero-art{display:block;flex:none;width:7.5rem;height:4rem;margin:0;order:0}
+/* The drawing gives way to a long name, and on the narrowest phones there is no room for it. */
+.guide .art.hero-art{display:block;flex:0 1 auto;min-width:0;width:7.5rem;height:4rem;margin:0;
+  order:0}
+
+@media (max-width:62rem){
+  .guide .art.hero-art{width:5.625rem;height:3rem}
+}
+
+@media (max-width:21.5rem){
+  .guide .art.hero-art{display:none}
+}
 
 .guide .subject-hero .topics{margin:0 0 .875rem}
 
@@ -166,6 +178,7 @@ INNER_STYLE = """
   .guide .card-one tbody td,.guide .card-one tbody td.idle{display:block;width:auto;
     padding:.3rem 8.5rem .3rem .5rem;border:0}
   .guide .card-one tbody td.idle{padding-left:0}
+  .guide .part-body .card-one tbody td{width:auto}
 }
 
 /* The notes to the marks of the table, in columns under the band */
@@ -249,8 +262,8 @@ INNER_STYLE = """
 
 .pile.practising .practice-item+.practice-item{border-top:0;padding-top:0}
 
-.pile .exercise,.sheet-one .exercise{background:none;border:0;border-radius:0;padding:0;
-  margin:0 0 1.125rem;font-size:1.3125rem;line-height:1.7}
+.pile .exercise,.sheet-one .exercise{background:none;border:0;border-radius:0;padding:.375rem 0;
+  margin:-.375rem 0 .75rem;font-size:1.3125rem;line-height:1.7}
 
 .pile .picture,.sheet-one .picture{margin:.25rem 0 1rem}
 
@@ -300,7 +313,7 @@ INNER_STYLE = """
 
 .guide .listed>li:last-child{border-bottom:0;margin-bottom:0}
 
-.listed .exercise{background:none;border:0;border-radius:0;padding:0;margin:0 0 .375rem;
+.listed .exercise{background:none;border:0;border-radius:0;padding:.375rem 0;margin:-.375rem 0 0;
   font-size:1.125rem;line-height:1.7}
 
 .guide .listed .practice-note{margin:0 0 .25rem}
@@ -562,6 +575,22 @@ INNER_STYLE = """
     white-space:nowrap;overflow-wrap:normal}
   .guide .runs td.num::before{position:static;display:block;width:auto;line-height:1.3}
 }
+
+/* On paper: no bar of links, no head that stays in view, and less room between the parts. */
+@media print{
+  .onpage,.guide .go,.listed-go,.listed-links{display:none}
+  .part-head,.guide .tally :is(th,td){position:static}
+  .listed>li{break-inside:avoid}
+}
+
+@media print and (max-width:50rem){
+  .part{padding:1rem 0 1.25rem}
+  .desk-grid,.k-question .desk-grid{padding-top:1rem;padding-bottom:0}
+  .desk .side{margin-top:1rem}
+  .guide .pile,.guide .sheet-one{padding-bottom:.75rem}
+  .guide.inner main{padding-bottom:1rem}
+  .side-part{margin-bottom:1.25rem}
+}
 """  # ruff: ignore[line-too-long]
 
 #: The list of the questions that readers sent in, on its page alone: a question has its
@@ -604,6 +633,9 @@ VERIFY_STYLE = """
 .verify-choice label:hover{background:var(--accent-wash)}
 .verify-choice label:has(input:checked){background:var(--accent);color:var(--accent-ink)}
 .verify-choice label:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:3px}
+@media (forced-colors:active){
+  .verify-choice label:has(input:checked){forced-color-adjust:none}
+}
 .guide .verify-ask{font:800 1.625rem/1.2 var(--display);margin:0 0 1.25rem;max-width:none}
 .verify-fields{display:grid;grid-template-columns:minmax(0,9rem) minmax(0,1fr);
   gap:1.125rem 1.25rem}
@@ -717,7 +749,7 @@ COPY_STYLE = """
 
 .guide .copy-line+.reply,.guide .listed-links+.reply{margin:.75rem 0 0}
 
-@media print{.guide button.copy-question{display:none}}
+@media print{.guide .copy-line{display:none}}
 """
 
 #: The page of a course that was sent in: the line on the second asking of an exercise, and

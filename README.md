@@ -938,9 +938,9 @@ Every page says in its head what it is about, for search engines and link
 previews: the pages around the main page with their lead. With `--address`,
 each page also names its own address there, the main page describes the guide
 and the page of data its data as structured data (schema.org, as JSON-LD), and
-two files are written beside the main page: `sitemap.xml`, which lists every
-page, and, when the address is the top of a site, `robots.txt`, which names
-that list.
+`sitemap.xml`, which lists every page, is written beside the main page. When
+the address is the top of a site, `robots.txt`, which names that list, and
+`404.html`, the page for an address that does not exist, are written there too.
 
 Every page carries the sign of the guide, a percent sign whose slash is a tick
 and whose upper ring is filled in, in the ink of the pages on a yellow tile

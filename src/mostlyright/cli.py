@@ -734,6 +734,27 @@ def _first_runs(
     )
 
 
+def _write_at_address(out: Path, site: Site, pages: Sequence[str], code_link: str | None) -> None:
+    """Write the files that a site has beside its pages when it knows its own address.
+
+    `sitemap.xml` lists every page for search engines.  At the top of a site, where alone a
+    browser or a robot looks for them, `robots.txt` says where that list is, and `404.html` is
+    the page for an address that does not exist.
+    """
+    from .page import sitemap
+    from .site import MISSING, missing_page
+
+    if not site.address:
+        return
+    _write(out / "sitemap.xml", sitemap(site.address, pages))
+    if urlsplit(site.address).path == "/":
+        _write(out / MISSING, missing_page(site, code_link=code_link))
+        _write(
+            out / "robots.txt",
+            f"User-agent: *\nAllow: /\n\nSitemap: {site.address}sitemap.xml\n",
+        )
+
+
 def write_report(
     log_dir: Path,
     out: Path,
@@ -795,7 +816,7 @@ def write_report(
     from .daily import build_daily
     from .fonts import files as font_files
     from .icon import files as icon_files
-    from .page import render_feed, render_page, sitemap, version_day
+    from .page import render_feed, render_page, version_day
     from .report import (
         GRAPH_TASK_NAME,
         PICTURE_TASK_NAME,
@@ -939,19 +960,12 @@ def write_report(
         for name, font in font_files().items():
             (out / name).parent.mkdir(parents=True, exist_ok=True)
             _write(out / name, font)
-        if site.address:
-            # For search engines: every page, and where the list of them is.  A file
-            # robots.txt counts only at the top of a site.
-            _write(out / "sitemap.xml", sitemap(site.address, ["index.html", *pages]))
-            if urlsplit(site.address).path == "/":
-                _write(
-                    out / "robots.txt",
-                    f"User-agent: *\nAllow: /\n\nSitemap: {site.address}sitemap.xml\n",
-                )
+        _write_at_address(out, site, ["index.html", *pages], code_link)
     _write(out / "report.json", to_json(report))
     _write(out / "report.md", to_markdown(report))
     if daily is not None:
-        _write(out / "feed.xml", render_feed(report, daily, author=author))
+        address = site.address if site is not None else None
+        _write(out / "feed.xml", render_feed(report, daily, author=author, address=address))
     _write(out / "index.html", page)
     models, warnings = len({model.model for model in report.models}), len(report.warnings)
     tests = "".join(

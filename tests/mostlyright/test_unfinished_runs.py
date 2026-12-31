@@ -372,6 +372,12 @@ def test_the_page_of_a_subject_counts_the_answers_of_an_unfinished_run(report: R
     assert MEASURING in _text(page) and INCOMPLETE in _text(page)
 
 
+def _shares(counts: tuple[int, int, int, int], interval: str, leading: str) -> list[str]:
+    """Return the cells of a finished run of 200 questions: each share with its count."""
+    wrong, *others = (f"{count / 2:.1f}% {count} of 200" for count in counts)
+    return [wrong, interval, *others, "", leading, "No"]
+
+
 def test_the_table_of_all_outcomes_gives_counts_and_no_interval(report: Report) -> None:
     dash = "\u2013"
     page = _site(report)[ALGEBRA]
@@ -381,7 +387,7 @@ def test_the_table_of_all_outcomes_gives_counts_and_no_interval(report: Report) 
     assert list(_rows(first).items()) == [
         (
             "Model A High effort",
-            ["0.0%", "0.0\u20131.9%", "0.0%", "0.0%", "100.0%", "", "Yes", "No"],
+            _shares((0, 0, 0, 200), "0.0\u20131.9%", "Yes"),
         ),
         (
             "Model A Default effort, run stopped (135 of 200 questions)",
@@ -389,7 +395,7 @@ def test_the_table_of_all_outcomes_gives_counts_and_no_interval(report: Report) 
         ),
         (
             "Model C Default effort",
-            ["5.0%", "2.7\u20139.0%", "0.0%", "0.0%", "95.0%", "", "No", "No"],
+            _shares((10, 0, 0, 190), "2.7\u20139.0%", "No"),
         ),
         (
             "Model B Default effort (164 of 200 questions)",

@@ -127,12 +127,16 @@ def test_the_button_says_what_it_did() -> None:
     text = "Compute $x$.\n\nQuestion a/1, at #q-1"
     line = "copy-line"
     name = "Copy the question"
-    assert clicks(page) == [Click("a/1", name, "Copied", False, "button", line, text, None, 0)]
-    # Without a clipboard the text is shown and selected, once, and the button says no more.
+    assert clicks(page) == [
+        Click("a/1", name, "Copied", False, "button", line, text, None, 0, "Copied")
+    ]
+    # Without a clipboard the text is shown and selected, once, and the button says no more;
+    # a reader who hears the page is told that the text is selected.
+    told = "The text is selected. Copy it from here."
     for clipboard in ("refuses", "none"):
         for times in (1, 3):
             assert clicks(page, clipboard, times) == [
-                Click("a/1", name, name, False, "button", line, None, text, 1)
+                Click("a/1", name, name, False, "button", line, None, text, 1, told)
             ]
 
 

@@ -39,6 +39,7 @@ class Element {
   get textContent() { return this.childNodes.map((child) => child.textContent).join(""); }
   set textContent(value) { this.childNodes = [new Words(value)]; }
   hasAttribute(name) { return name in this.marks; }
+  setAttribute(name, value) { this.marks[name] = value; }
   getAttribute(name) { return name in this.marks ? this.marks[name] : null; }
   addEventListener(type, heard) { this.on[type] = heard; }
   appendChild(node) { node.parent = this; this.childNodes.push(node); }
@@ -83,6 +84,7 @@ function grown(part, parent) {
 
 const page = grown(["", {}, given.page], null);
 const document = {
+  body: page,
   createElement: (tag) => new Element(tag),
   getElementById: (name) => [...page.walk()].find((node) => node.id === name) || null,
   querySelector: (selector) => page.querySelector(selector),
@@ -90,7 +92,10 @@ const document = {
 };
 let copied = null;
 let selected = null;
-const window = { getSelection: () => ({ selectAllChildren: (node) => { selected = node; } }) };
+const window = {
+  getSelection: () => ({ selectAllChildren: (node) => { selected = node; } }),
+  setTimeout: (act) => { act(); },
+};
 const clipboards = {
   works: { writeText: (text) => { copied = text; return Promise.resolve(); } },
   refuses: { writeText: () => Promise.reject(new Error("no leave")) },
@@ -116,6 +121,9 @@ new Function("document", "window", "navigator", given.script)(
       name: before, after: button.textContent, hidden: button.hidden, kind: button.type || "",
       line: button.parent.className, copied, selected: selected && selected.textContent,
       shown: line ? line.filter((node) => node.tag === "pre").length : 0,
+      // The script hangs the element that a reader hears onto the body.
+      said: page.childNodes.filter((node) => node.nodeType === 1 && node.getAttribute("role"))
+        .map((node) => node.textContent).join(),
     });
   }
   process.stdout.write(JSON.stringify(seen));
@@ -142,6 +150,8 @@ class Click:
     selected: str | None
     #: How many boxes with a text to select stand beside the line of the button.
     shown: int
+    #: What the page tells a reader who hears it.
+    said: str
 
 
 class _Tree(HTMLParser):

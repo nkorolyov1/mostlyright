@@ -45,6 +45,7 @@ from mostlyright.page import (
     addressed,
     citation,
     document,
+    feed_tag,
     framed,
     mail_link,
     menu,
@@ -289,7 +290,8 @@ def test_the_pages_link_to_each_other_and_to_nothing_missing(
     for page in sorted(out.rglob("*.html")):
         text = page.read_text(encoding="utf-8")
         assert icon.icon_links() in text and icon.logo() in text, page
-        # Besides its icons, a page has one link element: the one that names its own address.
+        # Besides its icons, a page has two link elements: one names its own address, and by
+        # the other a feed reader finds the feed; a browser does not fetch either.
         own = f'<link rel="canonical" href="{_own_address(page, out)}">'
         assert text.count(own) == 1, page
         # Its typefaces are files of the guide itself, named by the way from the page to them.
@@ -300,6 +302,8 @@ def test_the_pages_link_to_each_other_and_to_nothing_missing(
         for name, *_ in fonts.FACES:
             assert (page.parent / up / fonts.FOLDER / name).resolve().is_file(), (page, name)
         rest = text.replace(icon.icon_links(), "").replace(own, "").replace(faces, "")
+        assert rest.count(feed_tag(up)) == 1, page
+        rest = rest.replace(feed_tag(up), "")
         for absent in ("<link", " src=", 'src="', "url(", "http://"):
             assert absent not in rest, (page, absent)
         # Every page ends with the same foot, before the scripts.
@@ -1188,10 +1192,10 @@ def test_a_subject_page_names_the_us_courses_of_its_topics(site_logs: Path) -> N
         "improper integrals. In US colleges these topics usually belong to Calculus I and "
         "Calculus II.</p>"
     ) in page
-    # The description of the page for search engines is its lead.
+    # The description of the page for search engines is its lead, with the name of the subject.
     assert (
         '<meta name="description" content="How often each AI model answered the 200 questions '
-        "of this subject right, wrong or not at all."
+        "in Integral calculus right, wrong or not at all."
     ) in page
 
 

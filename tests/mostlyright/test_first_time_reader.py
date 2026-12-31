@@ -1203,6 +1203,7 @@ _CLICK = r"""
 const { scripts, id, words, clipboard } = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const source = { textContent: words };
 const did = { copied: [], selected: 0 };
+const told = { textContent: "", setAttribute() {} };
 let click = null;
 const button = {
   hidden: true, textContent: "Copy the text",
@@ -1210,12 +1211,15 @@ const button = {
   addEventListener: (type, act) => { if (type === "click") { click = act; } },
 };
 globalThis.document = {
+  body: { appendChild() {} },
+  createElement: () => told,
   getElementById: (name) => (name === id ? source : null),
   querySelector: () => null,
   querySelectorAll: (selector) => (selector === "button[data-copy]" ? [button] : []),
 };
 globalThis.window = {
   getSelection: () => ({ selectAllChildren: (node) => { did.selected += node === source; } }),
+  setTimeout: (act) => act(),
 };
 const taken = {
   allowed: { writeText: (text) => { did.copied.push(text); return Promise.resolve(); } },
@@ -1226,7 +1230,8 @@ Object.defineProperty(globalThis, "navigator", { value: { clipboard: taken[clipb
 for (const script of scripts) { (0, eval)(script); }
 const shown = !button.hidden;
 click();
-setImmediate(() => console.log(JSON.stringify({ shown, says: button.textContent, ...did })));
+setImmediate(() => console.log(JSON.stringify(
+  { shown, says: button.textContent, told: told.textContent, ...did })));
 """
 
 
@@ -1242,11 +1247,13 @@ def test_the_button_on_the_page_of_a_subject_copies_the_text(tmp_path: Path) -> 
     assert len(scripts) == 1
     words = _syllabus_words(page)
     assert f"({ADDRESS}subjects/algebra/)" in words and "<" not in words
+    selected = "The text is selected. Copy it from here."
     for clipboard, expected in (
-        ("allowed", {"shown": True, "says": "Copied", "copied": [words], "selected": 0}),
-        # Without a clipboard the text is selected, for the reader to copy it.
-        ("refused", {"shown": True, "says": "Copy the text", "copied": [], "selected": 1}),
-        ("none", {"shown": True, "says": "Copy the text", "copied": [], "selected": 1}),
+        ("allowed", {"says": "Copied", "told": "Copied", "copied": [words], "selected": 0}),
+        # Without a clipboard the text is selected, for the reader to copy it, and a reader
+        # who hears the page is told so.
+        ("refused", {"says": "Copy the text", "told": selected, "copied": [], "selected": 1}),
+        ("none", {"says": "Copy the text", "told": selected, "copied": [], "selected": 1}),
     ):
         given = {"scripts": scripts, "id": "syllabus-words", "words": words, "clipboard": clipboard}
         done = subprocess.run(
@@ -1257,4 +1264,4 @@ def test_the_button_on_the_page_of_a_subject_copies_the_text(tmp_path: Path) -> 
             check=True,
             timeout=60,
         )
-        assert json.loads(done.stdout) == expected, clipboard
+        assert json.loads(done.stdout) == {"shown": True, **expected}, clipboard
